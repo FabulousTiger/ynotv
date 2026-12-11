@@ -13,6 +13,7 @@ interface FilterBarProps {
   filters: SearchPanelFilters;
   onChange: (filters: SearchPanelFilters) => void;
   providerStyles: ProviderStyles;
+  compact?: boolean;
 }
 
 function Chip({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: ReactNode }) {
@@ -32,7 +33,20 @@ function countBy<T>(rows: SearchRow[], keyFor: (row: SearchRow) => T) {
   return counts;
 }
 
-export function FilterBar({ rows, filters, onChange, providerStyles }: FilterBarProps) {
+export function FilterBar(props: FilterBarProps) {
+  const { t } = useTranslation('probe');
+  if (!props.compact) return <FilterControls {...props} />;
+  const { providers, match, status, categories, highFps, hd } = props.filters;
+  const count = providers.length + match.length + status.length + categories.length + Number(highFps) + Number(hd);
+  return (
+    <details className="spp-filter-dropdown">
+      <summary className="spp-chip">{count ? t('panelCountedLabel', { label: t('panelFilters'), count }) : t('panelFilters')}</summary>
+      <FilterControls {...props} />
+    </details>
+  );
+}
+
+function FilterControls({ rows, filters, onChange, providerStyles }: FilterBarProps) {
   const { t } = useTranslation('probe');
   const providers = countBy(rows, (row) => row.sourceId);
   const names = new Map(rows.map((row) => [row.sourceId, row.providerName]));

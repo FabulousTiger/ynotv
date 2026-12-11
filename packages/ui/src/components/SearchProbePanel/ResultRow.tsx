@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import { useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from '../../utils/dateTime';
 import { useEpgClockFormat } from '../../stores/uiStore';
@@ -17,6 +19,8 @@ interface ResultRowProps {
   onPlay: () => void;
   onSend: () => void;
   onReprobe: () => void;
+  compact?: boolean;
+  manual?: { onMoveBy: (delta: number) => void; onPin: () => void };
 }
 
 export function QualityChips({ probe }: { probe: ProbeChannelResult }) {
@@ -38,10 +42,12 @@ export function QualityChips({ probe }: { probe: ProbeChannelResult }) {
   );
 }
 
-export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onReprobe }: ResultRowProps) {
+export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onReprobe, compact, manual }: ResultRowProps) {
   const { t } = useTranslation('probe');
   const clockFormat = useEpgClockFormat();
   const detailId = useId();
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id: row.key, disabled: !manual });
   const status = probing ? 'waiting' : statusOf(row);
   const reason = row.probe && status === 'dead' ? deadReason(row.probe) : undefined;
   const reasonLabels = {
@@ -53,22 +59,56 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
   };
   const nowTitle = row.nowProgramTitle ?? (row.match === 'live' ? row.matchedProgramTitle : undefined);
   const nextTitle = row.nextProgramTitle ?? (row.match === 'upcoming' ? row.matchedProgramTitle : undefined);
-  const hasDetail = Boolean(nowTitle || nextTitle);
+  const formatProgram = (title: string | undefined, start: number | undefined) => {
+    if (!title) return undefined;
+    if (start === undefined) return title;
+    return t('panelProgramAt', { title, time: formatTime(new Date(start), {
+      hour: '2-digit', minute: '2-digit', hour12: clockFormat !== '24h',
+    }) });
+  };
+  const now = formatProgram(nowTitle, row.nowProgramStartMs ?? (row.match === 'live' ? row.matchStartMs : undefined));
+  const next = formatProgram(nextTitle, row.nextProgramStartMs ?? (row.match === 'upcoming' ? row.matchStartMs : undefined));
+  const detail = [
+    now && t('panelNowProgram', { title: now }),
+    next && t('panelNextProgram', { title: next }),
+  ].filter(Boolean);
+  const hasMatchChip = row.match === 'live' || (row.match === 'upcoming' && row.matchStartMs !== undefined);
+  const chipCount = 1 + Number(Boolean(row.categoryLabel)) + Number(hasMatchChip) +
+    (row.probe && status === 'alive'
+      ? Number(Boolean(row.probe.height)) + Number(Boolean(row.probe.fps)) + Number(effectiveVideoBitrate(row.probe) !== undefined)
+      : 1);
 
   return (
-    <div className={`spp-row spp-row-${status}`}>
+    <div className={`spp-row spp-row-${status}`} ref={manual ? setNodeRef : undefined}
+      style={manual ? { transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 2 : undefined } : undefined}
+      onKeyDown={manual ? (event) => {
+        if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        manual.onMoveBy(event.key === 'ArrowUp' ? -1 : 1);
+      } : undefined}>
+      {manual && (
+        <button type="button" className="spp-chip spp-drag-handle" ref={setActivatorNodeRef} {...attributes} {...listeners}
+          title={t('panelReorderInstructions')} aria-label={t('panelReorderRow', { name: row.name })}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+            <path d="M3 1h2v2H3zm4 0h2v2H7zM3 5h2v2H3zm4 0h2v2H7zM3 9h2v2H3zm4 0h2v2H7z" />
+          </svg>
+        </button>
+      )}
       <button type="button" className="spp-row-main" onClick={onPlay}
-        aria-label={row.name} aria-describedby={hasDetail ? detailId : undefined}>
+        aria-label={row.name} aria-describedby={detail.length ? detailId : undefined} title={detail.join('\n') || undefined}>
         <span className="spp-row-line">
           <span className="spp-row-name">{row.name}</span>
-          {row.match === 'live' && <span className="spp-badge spp-live">{t('panelLiveBadge')}</span>}
-          {row.match === 'upcoming' && row.matchStartMs !== undefined && (
+          {compact && <span className="spp-badge" aria-label={t('panelChipCount', { count: chipCount })}>{chipCount}</span>}
+          {!compact && row.match === 'live' && <span className="spp-badge spp-live">{t('panelLiveBadge')}</span>}
+          {!compact && row.match === 'upcoming' && row.matchStartMs !== undefined && (
             <span className="spp-badge">{formatTime(new Date(row.matchStartMs), {
               hour: '2-digit', minute: '2-digit', hour12: clockFormat !== '24h',
             })}</span>
           )}
         </span>
-        <span className="spp-row-line">
+        {!compact && <span className="spp-row-line">
           <ProviderTag sourceId={row.sourceId} name={row.providerName || t('panelUnknownProvider')} color={color} compact />
           <CategoryChip label={row.categoryLabel} />
           {probing ? (
@@ -80,11 +120,10 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
           ) : (
             <span className="spp-badge">{t('panelWaiting')}</span>
           )}
-        </span>
-        {hasDetail && (
+        </span>}
+        {detail.length > 0 && (
           <span className="spp-row-detail" id={detailId}>
-            {nowTitle && <span>{t('panelNowProgram', { title: nowTitle })}</span>}
-            {nextTitle && <span>{t('panelNextProgram', { title: nextTitle })}</span>}
+            {detail.map((line) => <span key={line}>{line}</span>)}
           </span>
         )}
       </button>
@@ -94,9 +133,22 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
           <button type="button" className="spp-play" onClick={onSend} disabled={!canSend}
             title={canSend ? t('panelPlaySlot') : t('panelSlotUnavailable')} aria-label={t('panelPlaySlot')}>2</button>
         </span>
-        <button type="button" className="spp-chip spp-reprobe" onClick={onReprobe} disabled={probing}>
-          {t('rankReprobe')}
+        <button type="button" className="spp-chip spp-reprobe" onClick={onReprobe} disabled={probing}
+          aria-label={t('rankReprobe')} title={t('rankReprobe')}>
+          {compact ? (
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M14 2v4h-4m4 0A6 6 0 1 0 14 10" />
+            </svg>
+          ) : t('rankReprobe')}
         </button>
+        {manual && (
+          <button type="button" className="spp-chip spp-pin" onClick={manual.onPin}
+            aria-label={t('panelPinRow', { name: row.name })} title={t('panelPinRow', { name: row.name })}>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M5 2h6l-1 4 2 3H4l2-3zm3 7v5" />
+            </svg>
+          </button>
+        )}
       </div>
     </div>
   );

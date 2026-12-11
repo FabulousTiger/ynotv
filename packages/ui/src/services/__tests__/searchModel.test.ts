@@ -1,9 +1,18 @@
 import { expect, it } from 'vitest';
 import { sortByProbe } from '../probeRank';
 import {
-  duplicateMergeKey, filterRows, groupRows, manualKey, mergeManualOrder, orderRows, pinFirst, statusOf,
+  duplicateMergeKey, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
   type SearchRow,
 } from '../searchModel';
+
+it('moves newly ranked rows to the requested visible slot while preserving hidden keys', () => {
+  const saved = ['a', 'hidden', 'b'];
+  const visible = ['a', 'b', 'new'];
+  expect(moveManualRow(saved, visible, 'new', 0)).toEqual(['new', 'hidden', 'a', 'b']);
+  expect(moveManualRow(saved, visible, 'a', 2)).toEqual(['b', 'hidden', 'new', 'a']);
+  expect(moveManualRow(saved, visible, 'a', -1)).toBe(saved);
+  expect(moveManualRow(saved, visible, 'missing', 0)).toBe(saved);
+});
 import type { ProbeChannelResult } from '../stream-probe';
 
 function row(id: string, fields: Partial<SearchRow> = {}, probe?: Partial<ProbeChannelResult>): SearchRow {

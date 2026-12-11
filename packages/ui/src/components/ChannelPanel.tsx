@@ -543,6 +543,7 @@ export function ChannelPanel({
 }: ChannelPanelProps) {
   const { t } = useTranslation();
   const searchPanelEnabled = useSearchPanelStore((state) => state.enabled);
+  const isLegacySearchMode = isSearchMode && !searchPanelEnabled;
   const infoPaneTab = useSearchPanelStore((state) => state.tab);
   const setInfoPaneTab = useSearchPanelStore((state) => state.setTab);
   const infoPaneId = useId();
@@ -582,7 +583,7 @@ export function ChannelPanel({
   const allChannelsCapped = !categoryId && totalChannelCount > ALL_CHANNELS_SOFT_CAP;
   // Optimization: Skip loading the main channel grid when in Search or Watchlist mode, when the panel is hidden
   // This prevents loading 40k+ channels in the background which causes UI lag
-  const shouldSkipGrid = !visible || isSearchMode || isWatchlistMode || allChannelsCapped;
+  const shouldSkipGrid = !visible || isLegacySearchMode || isWatchlistMode || allChannelsCapped;
   const channels = useChannels(categoryId, channelSortOrder, { skip: shouldSkipGrid });
 
   // Distinct non-empty source ids in the current category. Used to decide
@@ -965,12 +966,11 @@ export function ChannelPanel({
   const searchPanelActive = searchPanelEnabled && Boolean(isSearchMode);
   const previousPanelSearch = useRef(false);
   useEffect(() => {
-    const searching = Boolean(isSearchMode);
-    if (searchPanelEnabled && previousPanelSearch.current !== searching) {
-      setInfoPaneTab(searching ? 'search' : 'info');
+    if (previousPanelSearch.current !== searchPanelActive) {
+      setInfoPaneTab(searchPanelActive ? 'search' : 'info');
     }
-    previousPanelSearch.current = searching;
-  }, [isSearchMode, searchPanelEnabled, setInfoPaneTab]);
+    previousPanelSearch.current = searchPanelActive;
+  }, [searchPanelActive, setInfoPaneTab]);
 
   const searchPanelRows = useMemo(() => {
     if (!searchPanelActive) return [];
@@ -1306,7 +1306,7 @@ export function ChannelPanel({
   const searchScrollRAFRef = useRef(0);
 
   useEffect(() => {
-    if (!isSearchMode || !searchScroller) {
+    if (!isLegacySearchMode || !searchScroller) {
       setShowSearchScrollTop(false);
       return;
     }
@@ -1326,7 +1326,7 @@ export function ChannelPanel({
       searchScroller.removeEventListener('scroll', handleScroll);
       if (searchScrollRAFRef.current) cancelAnimationFrame(searchScrollRAFRef.current);
     };
-  }, [isSearchMode, searchScroller]);
+  }, [isLegacySearchMode, searchScroller]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -1752,7 +1752,7 @@ export function ChannelPanel({
       categoryNameMap: categoryNameMapRef.current,
       sourceNames,
       isWatchlistMode,
-      isSearchMode,
+      isSearchMode: isLegacySearchMode,
       fallbackCategoryName: categoryName,
       translations: {
         favorites: i18n.t('live:favorites', { defaultValue: 'Favorites' }),
@@ -1768,7 +1768,7 @@ export function ChannelPanel({
     categories,
     sourceNames,
     isWatchlistMode,
-    isSearchMode,
+    isLegacySearchMode,
     categoryName,
     i18n.language,
   ]);
@@ -1783,7 +1783,7 @@ export function ChannelPanel({
       categoryNameMap: categoryNameMapRef.current,
       sourceNames,
       isWatchlistMode,
-      isSearchMode,
+      isSearchMode: isLegacySearchMode,
       showFullPath: epgShowFullChannelPath,
       fallbackCategoryName: categoryName,
       translations: {
@@ -1800,7 +1800,7 @@ export function ChannelPanel({
     categories,
     sourceNames,
     isWatchlistMode,
-    isSearchMode,
+    isLegacySearchMode,
     epgShowFullChannelPath,
     categoryName,
     i18n.language,
@@ -1811,9 +1811,9 @@ export function ChannelPanel({
   const [epgSyncStatus, setEpgSyncStatus] = useState<{ completed: number; total: number } | null>(null);
 
   const shouldFetchShortEpgForVisibleRange = useMemo(() => {
-    if (isSearchMode || isWatchlistMode || shortEpgSourceIds.size === 0) return false;
+    if (isLegacySearchMode || isWatchlistMode || shortEpgSourceIds.size === 0) return false;
     return filteredChannels.some((channel) => shortEpgSourceIds.has(channel.source_id));
-  }, [filteredChannels, shortEpgSourceIds, isSearchMode, isWatchlistMode]);
+  }, [filteredChannels, shortEpgSourceIds, isLegacySearchMode, isWatchlistMode]);
 
   const shouldTrackVisibleRange = epgLazyLoadingEnabled || shouldFetchShortEpgForVisibleRange;
 
@@ -1821,7 +1821,7 @@ export function ChannelPanel({
   // Include selectedChannel (from currentChannel prop) in case it's from a different category/source
   const streamIds = useMemo(() => {
     let activeChannels = filteredChannels;
-    if (epgLazyLoadingEnabled && !isSearchMode && !isWatchlistMode) {
+    if (epgLazyLoadingEnabled && !isLegacySearchMode && !isWatchlistMode) {
       const buffer = 15; // 15 channels buffer above/below for smooth scrolling
       const start = Math.max(0, visibleIndices.startIndex - buffer);
       const end = Math.min(filteredChannels.length, visibleIndices.endIndex + buffer);
@@ -1833,7 +1833,7 @@ export function ChannelPanel({
       ids.push(selectedChannel.stream_id);
     }
     return ids;
-  }, [filteredChannels, selectedChannel?.stream_id, visibleIndices, epgLazyLoadingEnabled, isSearchMode, isWatchlistMode]);
+  }, [filteredChannels, selectedChannel?.stream_id, visibleIndices, epgLazyLoadingEnabled, isLegacySearchMode, isWatchlistMode]);
 
   // Fetch programs (either ALL at once or lazy-loaded by time window)
   const rangePrograms = useProgramsInRange(streamIds, loadStart, loadEnd, { skip: !layoutSettingsLoaded || !epgLazyLoadingEnabled });
@@ -2664,7 +2664,7 @@ export function ChannelPanel({
   useEffect(() => {
     if (!visible) return;
     if (!selectedChannel || !filteredChannels.length || !virtuosoRef.current) return;
-    if (isSearchMode || isWatchlistMode) return;
+    if (isLegacySearchMode || isWatchlistMode) return;
 
     if (blockAutoScrollRef.current) {
       blockAutoScrollRef.current = false;
@@ -2718,7 +2718,7 @@ export function ChannelPanel({
         behavior: 'smooth',
       });
     }
-  }, [selectedChannel?.stream_id, highlightChannel?.stream_id, filteredChannels.length, isSearchMode, isWatchlistMode, visible, epgThreeColumn]);
+  }, [selectedChannel?.stream_id, highlightChannel?.stream_id, filteredChannels.length, isLegacySearchMode, isWatchlistMode, visible, epgThreeColumn]);
 
   // Update last channel ID when selected channel changes
   useEffect(() => {
@@ -3200,7 +3200,7 @@ export function ChannelPanel({
                         editor — the same view as right-click → Edit EPG. Hidden in
                         Search/Watchlist mode, where the guide's rows are not a
                         category's channels. */}
-                    {!epgHiddenButtons.includes('epg-editor') && !isSearchMode && !isWatchlistMode && channels.length > 0 && (
+                    {!epgHiddenButtons.includes('epg-editor') && !isLegacySearchMode && !isWatchlistMode && channels.length > 0 && (
                       <button
                         className="guide-epg-shift-btn"
                         onClick={() => setEpgEditorList({ channels, name: epgEditorListName })}
@@ -3737,7 +3737,7 @@ export function ChannelPanel({
     </div>
   );
 
-  const renderStandardInfoPane = (infoContent: React.ReactNode) => {
+  const renderTabbedInfoPane = (infoContent: React.ReactNode) => {
     if (!searchPanelEnabled) return infoContent;
 
     return (
@@ -3754,6 +3754,7 @@ export function ChannelPanel({
             <SearchProbePanel
               rows={searchPanelRows}
               query={isSearchMode ? searchQuery ?? '' : ''}
+              scope={searchScope}
               probe={searchPanelProbe}
               onPlayMain={handleSearchChannelClick}
               onSendToSlot={(slot, channel) => void onSendToSlot?.(slot, channel)}
@@ -3766,10 +3767,13 @@ export function ChannelPanel({
     );
   };
 
+  const needsSearchDock = searchPanelActive && (guideTransparent ||
+    (!epgThreeColumn && (epgView === 'alternate' || showMultiviewGrid || showMultiviewSplit)));
+
   return (
     <div
       ref={gridContainerRef}
-      className={`guide-panel ${visible ? 'visible' : 'hidden'} ${categoryStripOpen ? 'with-categories' : ''} ${guideTransparent ? 'guide-transparent-mode' : ''} ${epgThreeColumn ? 'alt-view-active' : ''} ${isThreeColumnRow ? 'alt-row-layout' : ''}`}
+      className={`guide-panel ${visible ? 'visible' : 'hidden'} ${categoryStripOpen ? 'with-categories' : ''} ${guideTransparent ? 'guide-transparent-mode' : ''} ${epgThreeColumn ? 'alt-view-active' : ''} ${isThreeColumnRow ? 'alt-row-layout' : ''}${needsSearchDock ? ' with-search-dock' : ''}${searchPanelEnabled && infoPaneTab === 'search' ? ' search-tab-active' : ''}`}
     >
       {/* Top Section: Preview & Info — hidden in transparent guide mode */}
       {!guideTransparent && (
@@ -3798,7 +3802,7 @@ export function ChannelPanel({
               )}
             </div>
             <div className="guide-info-pane alt-mode">
-              {renderAltRightPane()}
+              {renderTabbedInfoPane(renderAltRightPane())}
             </div>
           </>
         ) : showMultiviewGrid ? (
@@ -3820,10 +3824,10 @@ export function ChannelPanel({
             {(epgThreeColumn || epgView !== 'alternate') && (
               <div className={`guide-info-pane ${showMultiviewSplit ? 'multiview-split-active' : ''} ${epgThreeColumn ? 'alt-mode' : ''}`}>
                 {epgThreeColumn ? (
-                  renderAltRightPane()
+                  renderTabbedInfoPane(renderAltRightPane())
                 ) : showMultiviewSplit ? (
                   <div id="epg-slot-container-2" className="guide-preview-split-cell" />
-                ) : renderStandardInfoPane(selectedChannel ? (
+                ) : renderTabbedInfoPane(selectedChannel ? (
                   <>
                     <div className="guide-program-title">
                       {selectedProgram ? selectedProgram.title : (selectedChannel.alias || selectedChannel.name || i18n.t('common:noProgramName'))}
@@ -3918,7 +3922,7 @@ export function ChannelPanel({
           />
         )}
         {/* Channel Column Resizer */}
-        {!isSearchMode && !isWatchlistMode && (
+        {!isLegacySearchMode && !isWatchlistMode && (
           <div
             className="epg-channel-resizer"
             onMouseDown={handleChannelColResizeMouseDown}
@@ -3948,7 +3952,7 @@ export function ChannelPanel({
                   <span className="btn-label">{t('showSource')}</span>
                 </button>
               </>
-            ) : isSearchMode ? (
+            ) : isLegacySearchMode ? (
               <>
                 <span className="guide-search-title">🔍 {t('searchResults')}</span>
                 <span className="guide-search-query">"{searchQuery}"</span>
@@ -4108,7 +4112,7 @@ export function ChannelPanel({
           </div>
           <div className="guide-header-right">
             {/* Catch-up only filter toggle (Settings -> Navigation -> EPG) */}
-            {epgCatchupFilterEnabled && !isSearchMode && !isWatchlistMode && (
+            {epgCatchupFilterEnabled && !isLegacySearchMode && !isWatchlistMode && (
               <button
                 className={`guide-nav-btn guide-catchup-filter-btn ${catchupOnly ? 'active' : ''}`}
                 onClick={() => setCatchupOnly((prev) => !prev)}
@@ -4127,7 +4131,7 @@ export function ChannelPanel({
               </button>
             )}
             {/* Resolution Filter Menu (Settings -> LiveTV -> Resolution filter) */}
-            {epgResolutionFilterEnabled && !isSearchMode && !isWatchlistMode && (
+            {epgResolutionFilterEnabled && !isLegacySearchMode && !isWatchlistMode && (
               <div
                 className="epg-resolution-dropdown-container"
                 onMouseEnter={() => setShowResolutionMenu(true)}
@@ -4170,7 +4174,7 @@ export function ChannelPanel({
               </div>
             )}
             {/* A-Z Alphabet Jumper Menu (shown only when channelSortOrder === 'alphabetical') */}
-            {channelSortOrder === 'alphabetical' && !isSearchMode && !isWatchlistMode && !epgHiddenButtons.includes('alphabet-jumper') && (
+            {channelSortOrder === 'alphabetical' && !isLegacySearchMode && !isWatchlistMode && !epgHiddenButtons.includes('alphabet-jumper') && (
               <div
                 className="epg-alphabet-dropdown-container"
                 onMouseEnter={() => setShowAlphabetMenu(true)}
@@ -4249,7 +4253,7 @@ export function ChannelPanel({
                 </span>
               </button>
             )}
-            {(!isSearchMode || effectiveSearchTab === 'all' || (effectiveSearchTab === 'channels' && searchScope !== 'epg')) && (
+            {(!isLegacySearchMode || effectiveSearchTab === 'all' || (effectiveSearchTab === 'channels' && searchScope !== 'epg')) && (
               <div className="guide-nav">
                 <button className="guide-nav-btn" onClick={goBack} title={t('previousHour')}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
@@ -4267,7 +4271,7 @@ export function ChannelPanel({
         {/* Channel search — in 3-column view the time header (which hosts the
             search on the timeline views) is hidden, so render it here above the
             channel list. */}
-        {epgThreeColumn && !isSearchMode && !isWatchlistMode && !allChannelsCapped && !epgHiddenButtons.includes('channel-search') && (
+        {epgThreeColumn && !isLegacySearchMode && !isWatchlistMode && !allChannelsCapped && !epgHiddenButtons.includes('channel-search') && (
           <div className="guide-alt-channel-search">
             <div className={`channel-search-input-wrapper ${channelSearchFocused ? 'focused' : ''}`}>
               <svg className="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -4301,10 +4305,10 @@ export function ChannelPanel({
         {/* Time Scale - hidden in watchlist mode; in search mode only shown when the
             Channels tab is active and channel matches are present (EPG program
             results have no timeline) */}
-        {!isWatchlistMode && (!isSearchMode || (effectiveSearchTab === 'all' && allChannels.length > 0) || (effectiveSearchTab === 'channels' && searchScope !== 'epg' && searchChannels && searchChannels.length > 0)) && (
+        {!isWatchlistMode && (!isLegacySearchMode || (effectiveSearchTab === 'all' && allChannels.length > 0) || (effectiveSearchTab === 'channels' && searchScope !== 'epg' && searchChannels && searchChannels.length > 0)) && (
           <div className="guide-time-header">
             <div className="guide-time-header-spacer" style={{ width: 'var(--epg-channel-column-width, 264px)' }}>
-              {!isSearchMode && !allChannelsCapped && !epgHiddenButtons.includes('channel-search') && (
+              {!isLegacySearchMode && !allChannelsCapped && !epgHiddenButtons.includes('channel-search') && (
                 <div className="channel-search-container">
                   <div className={`channel-search-input-wrapper ${channelSearchFocused ? 'focused' : ''}`}>
                     <svg className="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -4464,7 +4468,7 @@ export function ChannelPanel({
                 </div>
               )}
             </div>
-          ) : isSearchMode ? (
+          ) : isLegacySearchMode ? (
             /* Search Results View - tabbed: Channels (EPG timeline), Live Now EPG,
                 Upcoming EPG. Only the picked tab renders (Channels is the default). */
             <div className="guide-search-results guide-channels">
@@ -4698,7 +4702,7 @@ export function ChannelPanel({
           )}
           {/* Current time indicator - spans through all channel rows, but stops
               at the last rendered row instead of the bottom of the panel */}
-          {!isSearchMode && !isWatchlistMode && currentTimeIndicatorPosition !== null && (
+          {!isLegacySearchMode && !isWatchlistMode && currentTimeIndicatorPosition !== null && (
             <div
               className="guide-current-time-indicator"
               style={{
@@ -4708,7 +4712,7 @@ export function ChannelPanel({
             />
           )}
           {/* Scroll to Top button (Nuvio-style) for virtualized search results */}
-          {isSearchMode && (
+          {isLegacySearchMode && (
             <button
               className={`guide-scroll-top ${showSearchScrollTop ? 'visible' : ''}`}
               onClick={() => searchScroller?.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -4722,6 +4726,16 @@ export function ChannelPanel({
           )}
         </div>
       </div>
+
+      {needsSearchDock && (
+        <aside className="guide-info-pane guide-search-dock">
+          {renderTabbedInfoPane(
+            <div className="guide-program-title">
+              {selectedProgram?.title || selectedChannel?.alias || selectedChannel?.name || t('selectAChannel')}
+            </div>
+          )}
+        </aside>
+      )}
 
       {/* Channel Manager Modal */}
       {managingCategory && (

@@ -155,6 +155,7 @@ import { useStremioWatchStore } from './stores/stremioWatchStore';
 import { useStremioAuthStore } from './stores/stremioAuthStore';
 import { useNuvioAuthStore } from './stores/nuvioAuthStore';
 import { useUIStore } from './stores/uiStore';
+import { useSearchPanelStore } from './stores/searchPanelStore';
 import { fetchSubtitles } from './services/stremio-addon';
 import { downloadAddonSubtitle } from './services/stremio-subs';
 import { addonSubError, addonSubLangSummary, addonSubLog } from './services/addonSubtitleLog';
@@ -3338,7 +3339,11 @@ function useTmdbPresencePoster(
   // Query that a Sports channel click pushed into the guide search, and the
   // snapshot of matches handed to the Probe & rank dialog
   const [sportsSearchOrigin, setSportsSearchOrigin] = useState<string | null>(null);
+  const searchPanelEnabled = useSearchPanelStore((state) => state.enabled);
   const [sportsRankChannels, setSportsRankChannels] = useState<StoredChannel[] | null>(null);
+  useEffect(() => {
+    if (searchPanelEnabled) setSportsRankChannels(null);
+  }, [searchPanelEnabled]);
   const [channelProbeInitialSourceId, setChannelProbeInitialSourceId] = useState<string | null>(null);
   const [channelProbeInitialCategoryId, setChannelProbeInitialCategoryId] = useState<string | null>(null);
   const [channelProbeInitialChannels, setChannelProbeInitialChannels] = useState<StoredChannel[] | undefined>(undefined);
@@ -7183,13 +7188,13 @@ function useTmdbPresencePoster(
         onClose={() => setShowControllerSearch(false)}
       />
 
-      <SportsProbeRankModal
+      {!searchPanelEnabled && <SportsProbeRankModal
         isOpen={sportsRankChannels !== null}
         query={sportsSearchOrigin ?? ''}
         channels={sportsRankChannels ?? []}
         onPlayChannel={handlePlayChannelWrapper}
         onClose={() => setSportsRankChannels(null)}
-      />
+      />}
 
       {/* Channel Stream Probe / IPTV Checker Modal */}
       <ChannelProbeModal
@@ -7318,7 +7323,7 @@ function useTmdbPresencePoster(
 
       {/* Channel Panel */}
       <ChannelPanel
-        categoryId={isSearchMode || isWatchlistMode ? null : categoryId}
+        categoryId={(isSearchMode && !searchPanelEnabled) || isWatchlistMode ? null : categoryId}
         visible={activeView === 'guide'}
         categoryStripOpen={categoriesOpen && !categorySidebarAutohide}
         onPlayChannel={handlePlayChannelWrapper}
@@ -7339,6 +7344,7 @@ function useTmdbPresencePoster(
         searchQuery={debouncedSearchQuery}
         searchChannels={searchChannels}
         onProbeRank={
+          !searchPanelEnabled &&
           sportsSearchOrigin !== null &&
           debouncedSearchQuery === sportsSearchOrigin &&
           sportsRankChannels === null

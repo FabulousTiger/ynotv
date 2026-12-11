@@ -19,19 +19,23 @@ beforeEach(() => {
 });
 
 describe('searchPanelStore', () => {
-  it('defaults to disabled on the Info tab', async () => {
+  it('defaults to enabled on the Info tab even with the old disabled preference', async () => {
+    vi.mocked(readAppKvSync).mockImplementation((key) => key === 'search-panel' ? '{"enabled":false}' : null);
     const { useSearchPanelStore, searchPanelPersistence } = await import('../searchPanelStore');
     await searchPanelPersistence.whenReady;
-    expect(useSearchPanelStore.getState()).toMatchObject({ enabled: false, tab: 'info' });
+    expect(useSearchPanelStore.getState()).toMatchObject({ enabled: true, tab: 'info' });
   });
 
   it('sanitizes garbage and preserves valid fields', async () => {
     const { emptyPanelFilters, sanitizeSearchPanel } = await import('../searchPanelStore');
-    const defaults = { enabled: false, tab: 'info', group: 'none', order: 'quality', filters: emptyPanelFilters };
+    const defaults = {
+      enabled: true, tab: 'info', group: 'none', order: 'quality', filters: emptyPanelFilters,
+      compact: false, splitWeights: {}, manualOrders: {},
+    };
     for (const value of [null, true, 'search', [], { enabled: 'true', tab: 'bogus' }]) {
       expect(sanitizeSearchPanel(value)).toEqual(defaults);
     }
-    expect(sanitizeSearchPanel({ enabled: true, tab: 42 })).toEqual({ ...defaults, enabled: true });
+    expect(sanitizeSearchPanel({ enabled: false, tab: 42 })).toEqual({ ...defaults, enabled: false });
     expect(sanitizeSearchPanel({ enabled: 1, tab: 'search', extra: 1 })).toEqual({ ...defaults, tab: 'search' });
   });
 
@@ -44,7 +48,8 @@ describe('searchPanelStore', () => {
         categories: ['', 'Sports', 'Sports', null], highFps: true, hd: 'true',
       },
     })).toEqual({
-      enabled: false, tab: 'info', group: 'event', order: 'quality',
+      enabled: true, tab: 'info', group: 'event', order: 'manual',
+      compact: false, splitWeights: {}, manualOrders: {},
       filters: { providers: ['a'], match: ['name'], status: [], categories: [''], highFps: true, hd: false },
     });
   });
@@ -53,25 +58,57 @@ describe('searchPanelStore', () => {
     const { useSearchPanelStore, searchPanelPersistence } = await import('../searchPanelStore');
     await searchPanelPersistence.whenReady;
     useSearchPanelStore.getState().setTab('search');
-    expect(useSearchPanelStore.getState()).toMatchObject({ enabled: false, tab: 'search' });
+    expect(useSearchPanelStore.getState()).toMatchObject({ enabled: true, tab: 'search' });
     useSearchPanelStore.getState().setTab('info');
     expect(useSearchPanelStore.getState().tab).toBe('info');
+    await searchPanelPersistence.flush();
+  });
+
+  it('sanitizes compact mode, split weights and manual orders', async () => {
+    const { sanitizeSearchPanel } = await import('../searchPanelStore');
+    expect(sanitizeSearchPanel({
+      compact: 'true',
+      splitWeights: { a: 2, zero: 0, nan: NaN, inf: Infinity, neg: -1, str: '2', ' ': 1 },
+      manualOrders: { keep: ['a', 'a', false, NaN, ' ', 'b'], bad: 2, empty: [], ' ': ['a'] },
+    })).toMatchObject({ compact: false, splitWeights: { a: 2, zero: 0 }, manualOrders: { keep: ['a', 'b'] } });
+  });
+
+  it('keeps the 50 most recently saved manual orders and resets individual groups', async () => {
+    const { useSearchPanelStore, sanitizeSearchPanel, searchPanelPersistence } = await import('../searchPanelStore');
+    await searchPanelPersistence.whenReady;
+    const { setManualOrder } = useSearchPanelStore.getState();
+    for (let i = 0; i < 50; i++) setManualOrder(`query-${i}`, ['a']);
+    setManualOrder('query-0', ['b']);
+    setManualOrder('query-50', ['c']);
+    const { manualOrders } = useSearchPanelStore.getState();
+    expect(Object.keys(manualOrders)).toHaveLength(50);
+    expect(manualOrders).toMatchObject({ 'query-0': ['b'], 'query-50': ['c'] });
+    expect(manualOrders).not.toHaveProperty('query-1');
+    expect(sanitizeSearchPanel({ manualOrders: { oldest: ['x'], ...manualOrders } }).manualOrders).toEqual(manualOrders);
+    setManualOrder('query-0', []);
+    expect(useSearchPanelStore.getState().manualOrders).not.toHaveProperty('query-0');
     await searchPanelPersistence.flush();
   });
 
   it('round trips all preferences through KV persistence', async () => {
     const { emptyPanelFilters, useSearchPanelStore, searchPanelPersistence } = await import('../searchPanelStore');
     await searchPanelPersistence.whenReady;
-    useSearchPanelStore.getState().setEnabled(true);
+    useSearchPanelStore.getState().setEnabled(false);
     useSearchPanelStore.getState().setTab('search');
     useSearchPanelStore.getState().setGroup('category');
     useSearchPanelStore.getState().setOrder('source');
+    useSearchPanelStore.getState().setCompact(true);
+    useSearchPanelStore.getState().setSplitWeights({ a: 2, b: 0 });
+    useSearchPanelStore.getState().setManualOrder('query', ['a', 'b']);
     const filters = { ...emptyPanelFilters, providers: ['a'], categories: ['Sports'], hd: true };
     useSearchPanelStore.getState().setFilters(filters);
     await searchPanelPersistence.flush();
 
-    const savedPreferences = { enabled: true, tab: 'search', group: 'category', order: 'source', filters };
-    expect(writeAppKv).toHaveBeenCalledWith('search-panel', JSON.stringify(savedPreferences));
+    const savedPreferences = {
+      enabled: false, tab: 'search', group: 'category', order: 'source',
+      compact: true, splitWeights: { a: 2, b: 0 }, manualOrders: { query: ['a', 'b'] }, filters,
+    };
+    expect(writeAppKv).toHaveBeenCalledWith('search-panel-v2', JSON.stringify(savedPreferences));
     const [, saved] = vi.mocked(writeAppKv).mock.calls[0]!;
     vi.mocked(loadAppKv).mockResolvedValue(saved);
     vi.resetModules();

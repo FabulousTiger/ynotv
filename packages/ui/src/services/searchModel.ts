@@ -19,7 +19,9 @@ export interface SearchRow {
   matchedProgramTitle?: string;
   matchedProgramEndMs?: number;
   nowProgramTitle?: string;
+  nowProgramStartMs?: number;
   nextProgramTitle?: string;
+  nextProgramStartMs?: number;
   official?: boolean;
   probe?: ProbeChannelResult;
 }
@@ -130,6 +132,15 @@ export function mergeManualOrder(saved: string[], visibleOrder: string[]): strin
 
 export function pinFirst(order: string[], pinned: Set<string>): string[] {
   return [...order.filter((key) => pinned.has(key)), ...order.filter((key) => !pinned.has(key))];
+}
+
+export function moveManualRow(saved: string[], visible: string[], key: string, target: number): string[] {
+  const from = visible.indexOf(key);
+  if (from < 0 || target < 0 || target >= visible.length || from === target) return saved;
+  const next = [...visible];
+  next.splice(from, 1);
+  next.splice(target, 0, key);
+  return mergeManualOrder(mergeManualOrder(saved, visible), next);
 }
 
 export function duplicateMergeKey(row: SearchRow): string {

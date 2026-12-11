@@ -521,6 +521,22 @@
   flex-shrink: 0;
 }
 
+.guide-panel.with-search-dock {
+  --search-dock-width: clamp(14rem, 32%, 28rem);
+  padding-inline-end: var(--search-dock-width, 20rem);
+}
+
+.guide-info-pane.guide-search-dock {
+  inset-inline: auto 0;
+  box-sizing: border-box;
+  width: var(--search-dock-width, 20rem);
+  padding: 0.5rem;
+}
+
+[data-theme] .guide-panel.guide-transparent-mode.with-search-dock .guide-grid-section {
+  right: var(--search-dock-width, 20rem) !important;
+}
+
 .guide-info-failover-corner {
   position: absolute;
   bottom: 24px;
@@ -3348,6 +3364,10 @@ html[data-theme]:has(.guide-transparent-mode) .category-strip {
 }
 .guide-panel.alt-view-active .guide-header-right .guide-close {
   display: none;
+}
+
+.guide-panel.alt-view-active.search-tab-active .guide-header-right .guide-close {
+  display: inline-flex;
 }
 
 /* Transparent 3-column overlay: the strip's ✕ normally lives in the right

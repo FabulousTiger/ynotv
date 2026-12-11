@@ -1,20 +1,24 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StoredChannel } from '../../db';
 import type { useProbeRun } from '../../hooks/useProbeRun';
 import type { ProviderStyles } from '../../hooks/useProviderStyles';
 import { estimateRemainingSeconds, formatDuration } from '../../services/probeRank';
-import { filterRows, groupRows, orderRows, statusOf, type SearchRow } from '../../services/searchModel';
+import { filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
 import { panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
 import { CategoryChip } from '../CategoryChip';
 import { ProviderTag } from '../ProviderTag';
 import { FilterBar } from './FilterBar';
+import { ManualRows } from './ManualRows';
+import { ProviderPanes } from './ProviderPanes';
+import { ProviderStatusStrip } from './ProviderStatusStrip';
 import { QualityChips, ResultRow } from './ResultRow';
 import './SearchProbePanel.css';
 
 interface SearchProbePanelProps {
   rows: SearchRow[];
   query: string;
+  scope: string;
   probe: ReturnType<typeof useProbeRun>;
   onPlayMain: (channel: StoredChannel) => void;
   onSendToSlot: (slot: number, channel: StoredChannel) => void;
@@ -23,29 +27,83 @@ interface SearchProbePanelProps {
 }
 
 export function SearchProbePanel({
-  rows, query, probe, onPlayMain, onSendToSlot, canSendToSlot, providerStyles,
+  rows, query, scope, probe, onPlayMain, onSendToSlot, canSendToSlot, providerStyles,
 }: SearchProbePanelProps) {
   const { t } = useTranslation('probe');
-  const { group, order, filters, setGroup, setOrder, setFilters } = useSearchPanelStore();
+  const { group, order, filters, compact, manualOrders, setGroup, setOrder, setFilters, setCompact, setManualOrder } = useSearchPanelStore();
+  const root = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  const isCompact = compact || narrow;
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < 360));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const currentRows = useMemo(() => rows.map((row) => ({
     ...row,
     probe: probe.probingIds[row.channel.stream_id] ? undefined : probe.effective[row.channel.stream_id] ?? row.probe,
   })), [rows, probe.effective, probe.probingIds]);
   const groups = useMemo(
-    () => groupRows(filterRows(currentRows, toSearchFilters(filters)), group),
+    () => groupRows(filterRows(currentRows, toSearchFilters(filters)), group).filter((section) => section.rows.length),
     [currentRows, filters, group]
   );
   const groupLabels = {
     none: t('panelGroupNone'), provider: t('panelProvider'), category: t('panelCategory'), event: t('panelGroupEvent'),
   };
-  const orderLabels = { quality: t('panelOrderQuality'), name: t('panelOrderName'), source: t('panelOrderSource') };
+  const orderLabels = {
+    quality: t('panelOrderQuality'), manual: t('panelOrderManual'), name: t('panelOrderName'), source: t('panelOrderSource'),
+  };
   const { running, doneCount, total, elapsedSec } = probe;
   const eta = running ? estimateRemainingSeconds(elapsedSec, doneCount, total) : null;
   const canSend = canSendToSlot(2);
   const hasSearch = Boolean(query.trim() || rows.length || running);
 
+  const sections = groups.map((section) => {
+    const key = manualKey(query, scope, group, section.id);
+    const saved = manualOrders[key] ?? [];
+    const ordered = orderRows(section.rows, order, saved);
+    const best = group === 'none' ? undefined : (order === 'quality' ? ordered : orderRows(section.rows, 'quality'))[0];
+    const name = section.label || t('panelUnknownProvider');
+    const manual = order === 'manual';
+    const keys = manual ? ordered.map((row) => row.key) : [];
+    const move = (id: string, target: number) => {
+      const next = moveManualRow(saved, keys, id, target);
+      if (next !== saved) setManualOrder(key, next);
+    };
+    const resultRows = ordered.map((row, index) => (
+      <ResultRow key={row.key} row={row} color={providerStyles.colorFor(row.sourceId)}
+        probing={Boolean(probe.probingIds[row.channel.stream_id])} canSend={canSend} compact={isCompact}
+        onPlay={() => onPlayMain(row.channel)} onSend={() => onSendToSlot(2, row.channel)}
+        onReprobe={() => probe.reprobe(row.channel)}
+        manual={manual ? {
+          onMoveBy: (delta) => move(row.key, index + delta),
+          onPin: () => setManualOrder(key, pinFirst(mergeManualOrder(saved, keys), new Set([row.key]))),
+        } : undefined} />
+    ));
+    const heading = (
+      <div className="spp-group-heading" role={group === 'none' ? undefined : 'heading'}
+        aria-level={group === 'none' ? undefined : 3}>
+        {group === 'provider' && <ProviderTag sourceId={section.id} name={name} color={providerStyles.colorFor(section.id)} />}
+        {group === 'category' && <CategoryChip label={section.label || t('panelUncategorized')} />}
+        {group === 'event' && <span>{section.label || t('panelNoEvent')}</span>}
+        {group !== 'none' && <span className="spp-group-count">{t('panelResults', { count: section.rows.length })}</span>}
+        {best?.probe && statusOf(best) === 'alive' && (
+          <span className="spp-group-quality">{t('panelBest')} <QualityChips probe={best.probe} /></span>
+        )}
+        {manual && <button type="button" className="spp-chip" disabled={!saved.length}
+          onClick={() => setManualOrder(key, [])}>{t('panelResetOrder')}</button>}
+      </div>
+    );
+    return {
+      id: section.id, name, heading,
+      rows: manual ? <ManualRows key={key} rows={ordered} onMove={move}>{resultRows}</ManualRows> : resultRows,
+    };
+  });
+
   return (
-    <div className="search-probe-panel">
+    <div ref={root} className={`search-probe-panel${isCompact ? ' spp-compact' : ''}`}>
       <header className="spp-header">
         <div className="spp-header-line">
           <div className="spp-summary">
@@ -75,7 +133,8 @@ export function SearchProbePanel({
 
       {rows.length > 0 && (
         <>
-          <FilterBar rows={currentRows} filters={filters} onChange={setFilters} providerStyles={providerStyles} />
+          <ProviderStatusStrip rows={rows} providerStyles={providerStyles} />
+          <FilterBar rows={currentRows} filters={filters} onChange={setFilters} providerStyles={providerStyles} compact={isCompact} />
           <div className="spp-controls spp-control-line">
             <div className="spp-control-line" role="group" aria-label={t('panelGroup')}>
               <span>{t('panelGroup')}</span>
@@ -93,43 +152,26 @@ export function SearchProbePanel({
                 </button>
               ))}
             </div>
+            <button type="button" className="spp-chip" aria-pressed={compact} onClick={() => setCompact(!compact)}>
+              {t('panelCompact')}
+            </button>
           </div>
         </>
       )}
 
-      <div className="spp-results">
-        {!groups.some((section) => section.rows.length) && (
-          <p className="spp-empty">{!hasSearch ? t('panelHint') : rows.length ? t('rankEmpty') : t('panelNoResults')}</p>
-        )}
-        {groups.filter((section) => section.rows.length > 0).map((section) => {
-          const ordered = orderRows(section.rows, order);
-          const best = group === 'none' ? undefined : (order === 'quality' ? ordered : orderRows(section.rows, 'quality'))[0];
-          return (
+      {group === 'provider' && sections.length > 0 ? <ProviderPanes panes={sections} /> : (
+        <div className="spp-results">
+          {!sections.length && (
+            <p className="spp-empty">{!hasSearch ? t('panelHint') : rows.length ? t('rankEmpty') : t('panelNoResults')}</p>
+          )}
+          {sections.map((section) => (
             <section key={section.id}>
-              {group !== 'none' && (
-                <h3 className="spp-group-heading">
-                  {group === 'provider'
-                    ? <ProviderTag sourceId={section.id} name={section.label || t('panelUnknownProvider')}
-                      color={providerStyles.colorFor(section.id)} />
-                    : group === 'category'
-                      ? <CategoryChip label={section.label || t('panelUncategorized')} />
-                      : <span>{section.label || t('panelNoEvent')}</span>}
-                  <span>{t('panelResults', { count: section.rows.length })}</span>
-                  {best?.probe && statusOf(best) === 'alive' && (
-                    <span className="spp-group-quality">{t('panelBest')} <QualityChips probe={best.probe} /></span>
-                  )}
-                </h3>
-              )}
-              {ordered.map((row) => (
-                <ResultRow key={row.key} row={row} color={providerStyles.colorFor(row.sourceId)}
-                  probing={Boolean(probe.probingIds[row.channel.stream_id])} canSend={canSend}
-                  onPlay={() => onPlayMain(row.channel)} onSend={() => onSendToSlot(2, row.channel)}
-                  onReprobe={() => probe.reprobe(row.channel)} />
-              ))}
+              {(group !== 'none' || order === 'manual') && section.heading}
+              {section.rows}
             </section>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
