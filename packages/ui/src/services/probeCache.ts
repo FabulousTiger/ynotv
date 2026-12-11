@@ -37,11 +37,7 @@ export function isTransientFailure(result: ProbeChannelResult): boolean {
   return result.status === 'dead' && (result.http_status === 429 || TRANSIENT_REASON.test(result.error_reason ?? ''));
 }
 
-/**
- * Whether a result can use the regular cache TTL: any finished result that is
- * not a transient failure. Plain dead results stay cached (dead-last sorting
- * relies on them); transient failures get the short TTL in `isFresh`.
- */
+/** Finished and not transient: regular TTL (plain dead results stay cached, dead-last sorting needs them). */
 export function shouldCacheResult(result: ProbeChannelResult): boolean {
   if (result.status === 'pending' || result.status === 'probing') return false;
   return !isTransientFailure(result);

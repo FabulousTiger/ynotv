@@ -17,7 +17,7 @@ import {
   isNoSignal,
 } from '../services/probeRank';
 import { ageMinutes, cacheKey, isFresh, mergeEffectiveResults } from '../services/probeCache';
-import { createProbeRun, type ProbeRun } from '../services/probeRun';
+import { createProbeRun, drainCancelled, type ProbeRun } from '../services/probeRun';
 import { useProbeCacheStore } from '../stores/probeCacheStore';
 import './SportsProbeRankModal.css';
 
@@ -89,8 +89,7 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
   const probeOne = useCallback(
     async (channel: StoredChannel, run: ProbeRun) => {
       const inFlight = inFlightRef.current;
-      const draining = [...inFlight].filter(([, owner]) => owner.cancelled).map(([probe]) => probe);
-      if (draining.length > 0) await Promise.allSettled(draining);
+      await drainCancelled(inFlight);
       if (run.cancelled) return;
 
       setProbingIds((prev) => ({ ...prev, [channel.stream_id]: true }));
