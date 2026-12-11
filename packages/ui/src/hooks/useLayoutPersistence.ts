@@ -1,6 +1,7 @@
 import { useCallback, useRef, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { isValidIdentity, swapSlotContents, type SlotIdentity } from '../services/slotTarget';
+import { connections } from '../services/connectionManager';
 import {
   useMultiview,
   type LayoutMode,
@@ -270,10 +271,9 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
       if (!slot?.channelUrl) return;
       const swapped = swapSlotContents(mainSlotRef.current, slot);
 
+      await baseSwapWithMain(slotId, currentSlots);
       mainSlotRef.current = swapped.main;
       onLoadMainChannel?.(...slotLoadArgs(swapped.main));
-
-      await baseSwapWithMain(slotId, currentSlots);
 
       if (enabled) {
         // Update slotsRef synchronously to swap old main stream into target slot before save
@@ -363,9 +363,14 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
         if (onLoadMainChannel) {
           onLoadMainChannel(...slotLoadArgs(state.mainChannel));
         } else {
-          await invoke('mpv_load', { url: state.mainChannel.channelUrl }).catch(
-            (e) => console.warn('[useLayoutPersistence] Failed to restore main:', e)
-          );
+          const identity = state.mainChannel.identity;
+          const lease = isValidIdentity(identity)
+            ? connections.acquirePlayback(identity.sourceId, 'main', identity.streamId).lease
+            : undefined;
+          await invoke('mpv_load', { url: state.mainChannel.channelUrl }).catch((e) => {
+            lease?.release();
+            console.warn('[useLayoutPersistence] Failed to restore main:', e);
+          });
         }
         mainSlotRef.current = { ...state.mainChannel };
         baseNotifyMainLoaded(...slotLoadArgs(state.mainChannel));

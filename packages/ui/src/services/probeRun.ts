@@ -1,5 +1,6 @@
 export interface ProbeRun {
   id: number;
+  readonly signal: AbortSignal;
   cancel(): void;
   readonly cancelled: boolean;
   guard<T>(fn: () => T): T | undefined;
@@ -14,17 +15,18 @@ export async function drainCancelled(inFlight: Map<Promise<unknown>, ProbeRun>):
 let nextId = 0;
 
 export function createProbeRun(): ProbeRun {
-  let cancelled = false;
+  const controller = new AbortController();
   return {
     id: ++nextId,
+    signal: controller.signal,
     cancel() {
-      cancelled = true;
+      controller.abort();
     },
     get cancelled() {
-      return cancelled;
+      return controller.signal.aborted;
     },
     guard(fn) {
-      if (!cancelled) return fn();
+      if (!controller.signal.aborted) return fn();
     },
   };
 }

@@ -12,6 +12,8 @@ import { addToRecentChannels } from '../utils/recentChannels';
 import { EpgEditorModal } from './EpgEditorModal';
 import { useEpgClockFormat } from '../stores/uiStore';
 import { quickProbeChannel, formatProbeResultSummary, activeQuickProbes } from '../services/stream-probe';
+import { withProviderProbe } from '../services/providerProbe';
+import { PROVIDER_IN_USE } from '../services/connectionManager';
 import { useToastStore } from '../stores/toastStore';
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../i18n';
@@ -226,16 +228,17 @@ export function ChannelContextMenu({
         }
 
         activeQuickProbes.add(channel.stream_id);
-        useToastStore.getState().addToast(
-            i18n.t('contextMenu.quickProbing', {
-                name: displayName,
-                defaultValue: 'Probing {{name}}…',
-            }),
-            'success'
-        );
-
         try {
-            const result = await quickProbeChannel(channel);
+            const result = await withProviderProbe(channel.source_id, (run) => {
+                useToastStore.getState().addToast(
+                    i18n.t('contextMenu.quickProbing', {
+                        name: displayName,
+                        defaultValue: 'Probing {{name}}…',
+                    }),
+                    'success'
+                );
+                return quickProbeChannel(channel, { run });
+            });
             if (result.status === 'alive') {
                 const summary = formatProbeResultSummary(result);
                 useToastStore.getState().addToast(
@@ -259,7 +262,7 @@ export function ChannelContextMenu({
         } catch (err) {
             const errMsg = err instanceof Error ? err.message : String(err);
             useToastStore.getState().addToast(
-                i18n.t('contextMenu.quickProbeFailed', {
+                errMsg === PROVIDER_IN_USE ? errMsg : i18n.t('contextMenu.quickProbeFailed', {
                     name: displayName,
                     error: errMsg,
                     defaultValue: 'Probe failed for {{name}}: {{error}}',

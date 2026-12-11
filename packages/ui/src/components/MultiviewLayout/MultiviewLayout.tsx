@@ -437,6 +437,7 @@ export function MultiviewLayout({
                 >
                     <HlsMultiviewCell
                         slotId={slot.id as 2 | 3 | 4}
+                        identity={slot.identity}
                         channelName={slot.channelName}
                         channelUrl={slot.channelUrl}
                         sourceName={slot.sourceName}
@@ -458,6 +459,7 @@ export function MultiviewLayout({
                 >
                     <CanvasMultiviewCell
                         slotId={slot.id as 2 | 3 | 4}
+                        identity={slot.identity}
                         channelName={slot.channelName}
                         channelUrl={slot.channelUrl}
                         sourceName={slot.sourceName}

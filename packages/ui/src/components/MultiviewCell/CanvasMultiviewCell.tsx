@@ -11,11 +11,14 @@ import { invoke, Channel } from '@tauri-apps/api/core';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { PlayIcon, PauseIcon, ReloadIcon, StopIcon, VolumeIcon, AspectRatioIcon } from './MultiviewIcons';
 import { type AspectRatioMode, getAspectRatioLabel } from '../../services/tauri-bridge';
+import { connections } from '../../services/connectionManager';
+import type { SlotIdentity } from '../../services/slotTarget';
 import './multiviewCellShared.css';
 import './CanvasMultiviewCell.css';
 
 interface CanvasMultiviewCellProps {
     slotId: 2 | 3 | 4;
+    identity?: SlotIdentity | null;
     channelName: string | null;
     channelUrl: string | null;
     sourceName: string | null;
@@ -28,6 +31,7 @@ interface CanvasMultiviewCellProps {
 
 export function CanvasMultiviewCell({
     slotId,
+    identity,
     channelName,
     channelUrl,
     sourceName,
@@ -37,6 +41,8 @@ export function CanvasMultiviewCell({
     onReload,
     hidden,
 }: CanvasMultiviewCellProps) {
+    const sourceId = identity?.sourceId;
+    const streamId = identity?.streamId;
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const { t } = useTranslation('player');
@@ -144,6 +150,7 @@ export function CanvasMultiviewCell({
             }
         };
 
+        const lease = sourceId ? connections.acquirePlayback(sourceId, `slot${slotId}`, streamId).lease : undefined;
         invoke('multiview_canvas_start', {
             slotId,
             url: channelUrl,
@@ -151,6 +158,7 @@ export function CanvasMultiviewCell({
             height: reqH,
             channel,
         }).catch((err) => {
+            lease?.release();
             console.error(`[CanvasMultiviewCell] Failed to start slot ${slotId}:`, err);
         });
 
@@ -159,9 +167,9 @@ export function CanvasMultiviewCell({
         invoke('multiview_canvas_set_property', { slotId, property: 'volume', value: volume }).catch(() => {});
 
         return () => {
-            invoke('multiview_canvas_stop', { slotId }).catch(() => {});
+            invoke('multiview_canvas_stop', { slotId }).catch(() => {}).finally(() => lease?.release());
         };
-    }, [slotId, channelUrl, active, hidden]);
+    }, [slotId, channelUrl, active, hidden, sourceId, streamId]);
 
     // Handle container resize (debounced to avoid rapid reallocation during layout transitions)
     useEffect(() => {

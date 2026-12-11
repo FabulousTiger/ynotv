@@ -210,37 +210,10 @@ export async function cancelChannelProbe(): Promise<void> {
 export async function startChannelProbe(
   channels: ProbeChannelInput[],
   options: ProbeOptions = {},
-  callbacks: ProbeCallbacks = {}
+  callbacks: ProbeCallbacks = {},
+  run?: ProbeRun,
 ): Promise<ProbeSessionController> {
   const unlistens: UnlistenFn[] = [];
-
-  // Register Tauri event listeners
-  if (callbacks.onProgress) {
-    const unlistenProgress = await listen<ProbeProgress>('probe:progress', (event) => {
-      callbacks.onProgress?.(event.payload);
-    });
-    unlistens.push(unlistenProgress);
-  }
-
-  const unlistenBatch = await listen<ProbeChannelResult[]>('probe:batch', async (event) => {
-    const batch = event.payload;
-    callbacks.onBatch?.(batch);
-
-    // If auto-save badges is enabled, persist metadata directly
-    if (options.auto_save_badges !== false) {
-      saveProbedMetadataToDb(batch).catch((e) => {
-        console.error('[StreamProbe] Error auto-saving batch metadata:', e);
-      });
-    }
-  });
-  unlistens.push(unlistenBatch);
-
-  if (callbacks.onFinished) {
-    const unlistenFinished = await listen<ProbeSummary>('probe:finished', (event) => {
-      callbacks.onFinished?.(event.payload);
-    });
-    unlistens.push(unlistenFinished);
-  }
 
   const cleanup = () => {
     for (const unlisten of unlistens) {
@@ -250,6 +223,36 @@ export async function startChannelProbe(
   };
 
   try {
+    // Register Tauri event listeners
+    if (callbacks.onProgress) {
+      const unlistenProgress = await listen<ProbeProgress>('probe:progress', (event) => {
+        callbacks.onProgress?.(event.payload);
+      });
+      unlistens.push(unlistenProgress);
+    }
+
+    const unlistenBatch = await listen<ProbeChannelResult[]>('probe:batch', async (event) => {
+      if (run?.cancelled) return;
+      const batch = event.payload;
+      callbacks.onBatch?.(batch);
+
+      // If auto-save badges is enabled, persist metadata directly
+      if (options.auto_save_badges !== false) {
+        saveProbedMetadataToDb(batch, run).catch((e) => {
+          console.error('[StreamProbe] Error auto-saving batch metadata:', e);
+        });
+      }
+    });
+    unlistens.push(unlistenBatch);
+
+    if (callbacks.onFinished) {
+      const unlistenFinished = await listen<ProbeSummary>('probe:finished', (event) => {
+        callbacks.onFinished?.(event.payload);
+      });
+      unlistens.push(unlistenFinished);
+    }
+
+    if (run?.cancelled) throw new Error('Probe run cancelled');
     await invoke('start_channel_probe', {
       channels,
       options: {

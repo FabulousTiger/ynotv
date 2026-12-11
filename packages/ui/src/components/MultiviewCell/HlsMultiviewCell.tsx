@@ -18,11 +18,14 @@ import Hls from 'hls.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { PlayIcon, PauseIcon, ReloadIcon, StopIcon, VolumeIcon, AspectRatioIcon } from './MultiviewIcons';
 import { type AspectRatioMode, getAspectRatioLabel } from '../../services/tauri-bridge';
+import { connections } from '../../services/connectionManager';
+import type { SlotIdentity } from '../../services/slotTarget';
 import './multiviewCellShared.css';
 import './HlsMultiviewCell.css';
 
 interface HlsMultiviewCellProps {
     slotId: 2 | 3 | 4;
+    identity?: SlotIdentity | null;
     channelName: string | null;
     channelUrl: string | null;
     sourceName: string | null;
@@ -35,6 +38,7 @@ interface HlsMultiviewCellProps {
 
 export function HlsMultiviewCell({
     slotId,
+    identity,
     channelName,
     channelUrl,
     sourceName,
@@ -44,6 +48,8 @@ export function HlsMultiviewCell({
     onReload,
     hidden,
 }: HlsMultiviewCellProps) {
+    const sourceId = identity?.sourceId;
+    const streamId = identity?.streamId;
     const videoRef = useRef<HTMLVideoElement>(null);
     const hlsRef = useRef<Hls | null>(null);
     const fatalRetryCountRef = useRef(0);
@@ -123,6 +129,17 @@ export function HlsMultiviewCell({
             }
         }
 
+        const lease = sourceId ? connections.acquirePlayback(sourceId, `slot${slotId}`, streamId).lease : undefined;
+        const stop = () => {
+            if (fatalRetryTimerRef.current) {
+                clearTimeout(fatalRetryTimerRef.current);
+                fatalRetryTimerRef.current = null;
+            }
+            destroyHls();
+            lease?.release();
+        };
+        const onNativeError = () => stop();
+
         if (Hls.isSupported()) {
             // IPTV live streams are plain (non low-latency) HLS. lowLatencyMode +
             // backBufferLength flushing is a known source of repeated black-frame /
@@ -163,14 +180,8 @@ export function HlsMultiviewCell({
                     lastFatalAtRef.current = now;
                     fatalRetryCountRef.current += 1;
                     if (fatalRetryCountRef.current > MAX_FATAL_RETRIES) {
-                        // Give up: clear any pending retry first so it can't fire
-                        // startLoad() on the instance we're about to destroy.
-                        if (fatalRetryTimerRef.current) {
-                            clearTimeout(fatalRetryTimerRef.current);
-                            fatalRetryTimerRef.current = null;
-                        }
                         setHlsError(`Fatal stream error: ${data.details}`);
-                        destroyHls();
+                        stop();
                         return;
                     }
                     console.warn(
@@ -190,7 +201,7 @@ export function HlsMultiviewCell({
                 } else {
                     // Cannot recover (manifest/parser etc.)
                     setHlsError(`Fatal stream error: ${data.details}`);
-                    destroyHls();
+                    stop();
                 }
             });
 
@@ -203,18 +214,23 @@ export function HlsMultiviewCell({
             });
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
             // Safari native HLS support
+            video.addEventListener('error', onNativeError, { once: true });
+            video.addEventListener('ended', onNativeError, { once: true });
             video.src = streamUrl;
             video.muted = true;
             video.play().catch(() => { });
         } else {
             setHlsError('HLS is not supported in this environment.');
+            lease?.release();
         }
 
         return () => {
-            destroyHls();
+            video.removeEventListener('error', onNativeError);
+            video.removeEventListener('ended', onNativeError);
+            stop();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [channelUrl, active, hidden]);
+    }, [slotId, channelUrl, active, hidden, sourceId, streamId]);
 
     // Reset volume & mute when new channel is loaded
     useEffect(() => {

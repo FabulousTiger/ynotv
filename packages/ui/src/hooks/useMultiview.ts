@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { clearSubtitleIntent } from '../utils/subtitleIntent';
 import { isSendableSlot, swapSlotContents, type SlotIdentity } from '../services/slotTarget';
+import { connections } from '../services/connectionManager';
 
 export type LayoutMode = 'main' | 'pip' | '2x2' | 'bigbottom' | 'sbs';
 export type MultiviewEngineMode = 'mpv_canvas' | 'hls';
@@ -212,9 +213,15 @@ export function useMultiview() {
         clearSubtitleIntent();
 
         // Load the secondary stream on Main MPV
+        const previous = connections.getPlayback('main');
+        const identity = swapped.main.identity;
+        const lease = identity ? connections.acquirePlayback(identity.sourceId, 'main', identity.streamId).lease : undefined;
         try {
             await invoke('mpv_load', { url: slot.channelUrl });
-        } catch (e) {}
+        } catch (e) {
+            lease?.release();
+        }
+        previous?.release();
         mainSlotRef.current = swapped.main;
 
         // Put the old main stream into the secondary slot

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react';
 import { db, type StoredChannel, type StoredCategory, type FailoverGroupMember, type TeamChannelLink } from '../db';
 import {
-  startChannelProbe,
   probeSingleStream,
   probeStreamUserAgents,
   checkProbeFfmpegStatus,
@@ -11,11 +10,13 @@ import {
   type ProbeChannelResult,
   type ProbeProgress,
   type ProbeSummary,
-  type ProbeSessionController,
   type FfmpegStatus,
   type UserAgentProbeResult,
 } from '../services/stream-probe';
 import { resolvePlayUrl } from '../services/stream-resolver';
+import { startProviderProbeBatch } from '../services/providerProbeBatch';
+import { withProviderProbe } from '../services/providerProbe';
+import { useToastStore } from '../stores/toastStore';
 import { reorderFailoverGroupChannels } from '../services/failover-groups';
 import { useTeamChannelLinksStore } from '../stores/teamChannelLinksStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -125,7 +126,7 @@ export function ChannelProbeModal({
   const [progress, setProgress] = useState<ProbeProgress | null>(null);
   const [summary, setSummary] = useState<ProbeSummary | null>(null);
   const [results, setResults] = useState<ProbeChannelResult[]>([]);
-  const activeSessionRef = useRef<ProbeSessionController | null>(null);
+  const activeSessionRef = useRef<ReturnType<typeof startProviderProbeBatch> | null>(null);
 
   // Results table UI & sort state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -358,28 +359,20 @@ export function ChannelProbeModal({
     return computeProbeHealthScore(results);
   }, [results]);
 
-  // Start Probe
-  const handleStartProbe = useCallback(async () => {
-    if (channels.length === 0 || isScanning) return;
+  const launchScan = useCallback((candidates: StoredChannel[]) => {
+    if (candidates.length === 0 || activeSessionRef.current) return;
 
     setIsScanning(true);
     setIsPaused(false);
     setProgress(null);
     setSummary(null);
-    setResults([]);
-
-    // Clean up any previous session's listeners before starting a new probe
-    if (activeSessionRef.current) {
-      activeSessionRef.current.cleanup();
-      activeSessionRef.current = null;
-    }
 
     const sourcesMap = new Map<string, Source>(sources.map((s) => [s.id, s]));
     const globalUa = useSettingsStore.getState().globalLiveTvUserAgent;
 
     // Prepare inputs, resolving Stalker / relative Xtream URLs if needed
     const inputs: ProbeChannelInput[] = [];
-    for (const c of channels) {
+    for (const c of candidates) {
       const source = sourcesMap.get(c.source_id);
       let streamUrl = c.direct_url || '';
       const userAgent = source?.user_agent || globalUa || 'VLC/3.0.18 LibVLC/3.0.18';
@@ -408,188 +401,64 @@ export function ChannelProbeModal({
       });
     }
 
-    // Pre-resolve any Stalker channels in parallel
-    const stalkerInputs = inputs.filter((inp) => {
-      const src = sourcesMap.get(inp.source_id);
-      return src?.type === 'stalker' || inp.url.startsWith('stalker_') || inp.url.startsWith('/media/');
-    });
-
-    if (stalkerInputs.length > 0) {
-      await Promise.all(
-        stalkerInputs.map(async (inp) => {
-          try {
-            const resolved = await resolvePlayUrl(inp.source_id, inp.url);
-            inp.url = resolved.url;
-            if (resolved.userAgent) inp.user_agent = resolved.userAgent;
-          } catch (e) {
-            console.warn('[ChannelProbeModal] Failed to pre-resolve Stalker URL for', inp.name, e);
-          }
-        })
-      );
-    }
-
-    try {
-      const controller = await startChannelProbe(
-        inputs,
-        {
-          concurrency,
-          timeout_secs: timeoutSecs,
-          max_retries: maxRetries,
-          measure_bitrate: measureBitrate,
-          auto_save_badges: autoSaveBadges,
+    activeSessionRef.current = startProviderProbeBatch(
+      inputs,
+      {
+        concurrency,
+        timeout_secs: timeoutSecs,
+        max_retries: maxRetries,
+        measure_bitrate: measureBitrate,
+        auto_save_badges: autoSaveBadges,
+      },
+      {
+        onProgress: setProgress,
+        onBatch: (batch) => {
+          setResults((prev) => {
+            const updated = [...prev];
+            for (const item of batch) {
+              const idx = updated.findIndex((r) => r.stream_id === item.stream_id);
+              if (idx >= 0) updated[idx] = item;
+              else updated.push(item);
+            }
+            return updated;
+          });
         },
-        {
-          onProgress: (prog) => {
-            setProgress(prog);
-          },
-          onBatch: (batch) => {
-            setResults((prev) => {
-              const updated = [...prev];
-              for (const item of batch) {
-                const idx = updated.findIndex((r) => r.stream_id === item.stream_id);
-                if (idx >= 0) {
-                  updated[idx] = item;
-                } else {
-                  updated.push(item);
-                }
-              }
-              return updated;
-            });
-          },
-          onFinished: (sum) => {
-            setSummary(sum);
-            setIsScanning(false);
-            setIsPaused(false);
-          },
-          onError: (err) => {
-            console.error('[ChannelProbeModal] Probe error:', err);
-            setIsScanning(false);
-          },
-        }
-      );
-
-      activeSessionRef.current = controller;
-    } catch (err) {
-      console.error('[ChannelProbeModal] Failed to launch probe:', err);
-      setIsScanning(false);
-    }
-  }, [channels, isScanning, sources, concurrency, timeoutSecs, maxRetries, autoSaveBadges, measureBitrate]);
-
-  // Re-run probe on only dead/failing streams from the current scan
-  const handleRerunDeadStreams = useCallback(async () => {
-    const deadResults = results.filter((r) => r.status === 'dead' || r.status === 'geoblocked' || r.status === 'drm');
-    if (deadResults.length === 0 || isScanning) return;
-
-    const deadStreamIds = new Set(deadResults.map((r) => r.stream_id));
-    const deadCandidates = channels.filter((c) => deadStreamIds.has(c.stream_id));
-    if (deadCandidates.length === 0) return;
-
-    setIsScanning(true);
-    setIsPaused(false);
-
-    // Clean up any previous session's listeners before starting a new probe
-    if (activeSessionRef.current) {
-      activeSessionRef.current.cleanup();
-      activeSessionRef.current = null;
-    }
-
-    const sourcesMap = new Map<string, Source>(sources.map((s) => [s.id, s]));
-    const globalUa = useSettingsStore.getState().globalLiveTvUserAgent;
-
-    const inputs: ProbeChannelInput[] = [];
-    for (const c of deadCandidates) {
-      const source = sourcesMap.get(c.source_id);
-      let streamUrl = c.direct_url || '';
-      const userAgent = source?.user_agent || globalUa || 'VLC/3.0.18 LibVLC/3.0.18';
-
-      if (
-        (!streamUrl || !streamUrl.startsWith('http')) &&
-        source?.type === 'xtream' &&
-        source.url &&
-        source.username &&
-        source.password
-      ) {
-        const baseUrl = source.url.replace(/\/+$/, '');
-        const rawStreamId = c.stream_id.replace(`${c.source_id}_`, '');
-        streamUrl = `${baseUrl}/live/${encodeURIComponent(source.username)}/${encodeURIComponent(source.password)}/${rawStreamId}.ts`;
-      }
-
-      inputs.push({
-        stream_id: c.stream_id,
-        source_id: c.source_id,
-        name: c.alias || c.name,
-        url: streamUrl,
-        category_id: c.category_ids?.[0],
-        category_name: c.source_category_display,
-        user_agent: userAgent,
-      });
-    }
-
-    const stalkerInputs = inputs.filter((inp) => {
-      const src = sourcesMap.get(inp.source_id);
-      return src?.type === 'stalker' || inp.url.startsWith('stalker_') || inp.url.startsWith('/media/');
-    });
-
-    if (stalkerInputs.length > 0) {
-      await Promise.all(
-        stalkerInputs.map(async (inp) => {
-          try {
-            const resolved = await resolvePlayUrl(inp.source_id, inp.url);
-            inp.url = resolved.url;
-            if (resolved.userAgent) inp.user_agent = resolved.userAgent;
-          } catch (e) {
-            console.warn('[ChannelProbeModal] Failed to pre-resolve Stalker URL for', inp.name, e);
-          }
-        })
-      );
-    }
-
-    try {
-      const controller = await startChannelProbe(
-        inputs,
-        {
-          concurrency,
-          timeout_secs: timeoutSecs,
-          max_retries: maxRetries,
-          measure_bitrate: measureBitrate,
-          auto_save_badges: autoSaveBadges,
+        onFinished: (sum) => {
+          if (!activeSessionRef.current) return;
+          activeSessionRef.current = null;
+          setSummary(sum);
+          setIsScanning(false);
+          setIsPaused(false);
         },
-        {
-          onProgress: (prog) => {
-            setProgress(prog);
-          },
-          onBatch: (batch) => {
-            setResults((prev) => {
-              const updated = [...prev];
-              for (const item of batch) {
-                const idx = updated.findIndex((r) => r.stream_id === item.stream_id);
-                if (idx >= 0) {
-                  updated[idx] = item;
-                } else {
-                  updated.push(item);
-                }
-              }
-              return updated;
-            });
-          },
-          onFinished: (sum) => {
-            setSummary(sum);
-            setIsScanning(false);
-            setIsPaused(false);
-          },
-          onError: (err) => {
-            console.error('[ChannelProbeModal] Rerun dead scan error:', err);
-            setIsScanning(false);
-          },
+        onError: (err) => console.error('[ChannelProbeModal] Probe error:', err),
+      },
+      async (input) => {
+        const source = sourcesMap.get(input.source_id);
+        if (source?.type !== 'stalker' && !input.url.startsWith('stalker_') && !input.url.startsWith('/media/')) return;
+        try {
+          const resolved = await resolvePlayUrl(input.source_id, input.url);
+          input.url = resolved.url;
+          if (resolved.userAgent) input.user_agent = resolved.userAgent;
+        } catch (err) {
+          console.warn('[ChannelProbeModal] Failed to pre-resolve Stalker URL for', input.name, err);
         }
-      );
+      },
+      (message) => useToastStore.getState().addToast(message, 'error'),
+    );
+  }, [sources, concurrency, timeoutSecs, maxRetries, autoSaveBadges, measureBitrate]);
 
-      activeSessionRef.current = controller;
-    } catch (err) {
-      console.error('[ChannelProbeModal] Failed to launch dead rerun:', err);
-      setIsScanning(false);
-    }
-  }, [results, channels, isScanning, sources, concurrency, timeoutSecs, maxRetries, autoSaveBadges, measureBitrate]);
+  const handleStartProbe = useCallback(() => {
+    if (channels.length === 0 || activeSessionRef.current) return;
+    setResults([]);
+    launchScan(channels);
+  }, [channels, launchScan]);
+
+  const handleRerunDeadStreams = useCallback(() => {
+    const deadStreamIds = new Set(results
+      .filter((r) => r.status === 'dead' || r.status === 'geoblocked' || r.status === 'drm')
+      .map((r) => r.stream_id));
+    launchScan(channels.filter((c) => deadStreamIds.has(c.stream_id)));
+  }, [results, channels, launchScan]);
 
   // Pause / Resume / Stop
   const handleTogglePause = useCallback(async () => {
@@ -654,42 +523,43 @@ export function ChannelProbeModal({
     async (result: ProbeChannelResult) => {
       setReprobingStreamId(result.stream_id);
       try {
-        const source = sources.find((s) => s.id === result.source_id);
-        let streamUrl = result.url;
-        let userAgent =
-          source?.user_agent ||
-          useSettingsStore.getState().globalLiveTvUserAgent ||
-          'VLC/3.0.18 LibVLC/3.0.18';
+        const updated = await withProviderProbe(result.source_id, async (run) => {
+          const source = sources.find((s) => s.id === result.source_id);
+          let streamUrl = result.url;
+          let userAgent =
+            source?.user_agent ||
+            useSettingsStore.getState().globalLiveTvUserAgent ||
+            'VLC/3.0.18 LibVLC/3.0.18';
 
-        if (source?.type === 'stalker' || streamUrl.startsWith('stalker_') || streamUrl.startsWith('/media/')) {
-          try {
-            const resolved = await resolvePlayUrl(result.source_id, streamUrl);
-            streamUrl = resolved.url;
-            if (resolved.userAgent) userAgent = resolved.userAgent;
-          } catch (e) {
-            console.warn('[ChannelProbeModal] Failed to resolve play URL:', e);
+          if (source?.type === 'stalker' || streamUrl.startsWith('stalker_') || streamUrl.startsWith('/media/')) {
+            try {
+              const resolved = await resolvePlayUrl(result.source_id, streamUrl);
+              streamUrl = resolved.url;
+              if (resolved.userAgent) userAgent = resolved.userAgent;
+            } catch (e) {
+              console.warn('[ChannelProbeModal] Failed to resolve play URL:', e);
+            }
           }
-        }
 
-        const probed = await probeSingleStream(streamUrl, userAgent, timeoutSecs, measureBitrate);
-        const updated: ProbeChannelResult = {
-          ...result,
-          ...probed,
-          stream_id: result.stream_id,
-          source_id: result.source_id,
-          name: result.name,
-          url: streamUrl,
-          category_id: result.category_id,
-          category_name: result.category_name,
-        };
-
+          if (run.cancelled) throw new Error('Probe run cancelled');
+          const probed = await probeSingleStream(streamUrl, userAgent, timeoutSecs, measureBitrate);
+          const updated: ProbeChannelResult = {
+            ...result,
+            ...probed,
+            stream_id: result.stream_id,
+            source_id: result.source_id,
+            name: result.name,
+            url: streamUrl,
+            category_id: result.category_id,
+            category_name: result.category_name,
+          };
+          if (autoSaveBadges && updated.status === 'alive') await saveProbedMetadataToDb([updated], run);
+          return updated;
+        });
         setResults((prev) => prev.map((r) => (r.stream_id === result.stream_id ? updated : r)));
-
-        if (autoSaveBadges && updated.status === 'alive') {
-          await saveProbedMetadataToDb([updated]);
-        }
       } catch (err) {
         console.error('[ChannelProbeModal] Single probe failed:', err);
+        useToastStore.getState().addToast(err instanceof Error ? err.message : String(err), 'error');
       } finally {
         setReprobingStreamId(null);
       }
@@ -721,32 +591,34 @@ export function ChannelProbeModal({
       }
 
       const reqId = ++uaRequestIdRef.current;
-      const source = sources.find((s) => s.id === result.source_id);
-      let streamUrl = result.url;
-      let userAgent =
-        source?.user_agent ||
-        useSettingsStore.getState().globalLiveTvUserAgent ||
-        'VLC/3.0.18 LibVLC/3.0.18';
-
-      if (source?.type === 'stalker' || streamUrl.startsWith('stalker_') || streamUrl.startsWith('/media/')) {
-        try {
-          const resolved = await resolvePlayUrl(result.source_id, streamUrl);
-          streamUrl = resolved.url;
-          if (resolved.userAgent) userAgent = resolved.userAgent;
-        } catch (e) {
-          console.warn('[ChannelProbeModal] Failed to resolve play URL for UA comparison:', e);
-        }
-      }
-
-      if (reqId !== uaRequestIdRef.current) return;
       setUaCompare({ streamId: result.stream_id, loading: true });
       try {
-        const compared = await probeStreamUserAgents(streamUrl, userAgent, timeoutSecs);
+        const compared = await withProviderProbe(result.source_id, async (run) => {
+          const source = sources.find((s) => s.id === result.source_id);
+          let streamUrl = result.url;
+          let userAgent =
+            source?.user_agent ||
+            useSettingsStore.getState().globalLiveTvUserAgent ||
+            'VLC/3.0.18 LibVLC/3.0.18';
+
+          if (source?.type === 'stalker' || streamUrl.startsWith('stalker_') || streamUrl.startsWith('/media/')) {
+            try {
+              const resolved = await resolvePlayUrl(result.source_id, streamUrl);
+              streamUrl = resolved.url;
+              if (resolved.userAgent) userAgent = resolved.userAgent;
+            } catch (e) {
+              console.warn('[ChannelProbeModal] Failed to resolve play URL for UA comparison:', e);
+            }
+          }
+
+          if (run.cancelled || reqId !== uaRequestIdRef.current) return [];
+          return probeStreamUserAgents(streamUrl, userAgent, timeoutSecs);
+        });
         if (reqId !== uaRequestIdRef.current) return;
         setUaCompare({ streamId: result.stream_id, loading: false, results: compared });
       } catch (err) {
         if (reqId !== uaRequestIdRef.current) return;
-        setUaCompare({ streamId: result.stream_id, loading: false, error: String(err) });
+        setUaCompare({ streamId: result.stream_id, loading: false, error: err instanceof Error ? err.message : String(err) });
       }
     },
     [sources, timeoutSecs, uaCompare]

@@ -7,6 +7,7 @@ import { getFailoverCandidatesAfter, getPrimaryChannelForGroup } from '../servic
 import type { VodPlayInfo } from '../types/media';
 import { Bridge, registerOnAppClose, unregisterOnAppClose, resolveSubAssOverride } from '../services/tauri-bridge';
 import { resolvePlayUrl } from '../services/stream-resolver';
+import { connections, type Lease } from '../services/connectionManager';
 import { identityOf, isValidIdentity, type SlotIdentity } from '../services/slotTarget';
 import { addToRecentChannels } from '../utils/recentChannels';
 import { db, recordVodWatch, updateVodWatchProgress, getVodWatchProgress, recordEpisodeWatch, getEpisodeProgress, updateDvrRecordingProgress } from '../db';
@@ -225,9 +226,11 @@ function mpvObject(value: any): Record<string, any> | null {
 async function tryLoadWithFallbacks(
   primaryUrl: string,
   isLive: boolean,
-  userAgent?: string,
-  onError?: (msg: string) => void
-): Promise<{ success: boolean; url: string; error?: string }> {
+  userAgent: string | undefined,
+  attempt: { lease: Lease; ended: boolean },
+): Promise<{ success: boolean; url: string; error?: string; superseded?: boolean }> {
+  const superseded = { success: false, url: primaryUrl, superseded: true };
+  const isCurrent = () => pendingMainLoad === attempt && connections.getPlayback('main') === attempt.lease;
   logInfo('[Playback] Setting User-Agent:', userAgent || '(using default)');
 
   if (userAgent) {
@@ -238,8 +241,11 @@ async function tryLoadWithFallbacks(
     }
   }
 
+  if (!isCurrent()) return superseded;
   logInfo('[Playback] Loading URL:', primaryUrl);
+  attempt.ended = false;
   const result = await Bridge.loadVideo(primaryUrl, userAgent);
+  if (!isCurrent()) return superseded;
 
   if (result.success) {
     logInfo('[Playback] Successfully loaded:', primaryUrl);
@@ -256,7 +262,9 @@ async function tryLoadWithFallbacks(
 
   for (const fallbackUrl of fallbacks) {
     logInfo('[Playback] Trying fallback:', fallbackUrl);
+    attempt.ended = false;
     const fallbackResult = await Bridge.loadVideo(fallbackUrl, userAgent);
+    if (!isCurrent()) return superseded;
     if (fallbackResult.success) {
       logInfo('[Playback] Fallback succeeded:', fallbackUrl);
       return { success: true, url: fallbackUrl };
@@ -266,6 +274,45 @@ async function tryLoadWithFallbacks(
 
   logError('[Playback] All URLs failed. Final error:', errorMsg);
   return { success: false, url: primaryUrl, error: errorMsg };
+}
+
+let pendingMainLoad: { lease: Lease; ended: boolean } | undefined;
+
+function onMainStreamEnded() {
+  const lease = connections.getPlayback('main');
+  if (pendingMainLoad && pendingMainLoad.lease === lease) pendingMainLoad.ended = true;
+  else lease?.release();
+}
+
+async function loadMainStream(
+  providerId: string | undefined,
+  streamId: string | undefined,
+  url: string,
+  isLive: boolean,
+  userAgent?: string,
+) {
+  const { lease } = connections.acquirePlayback(providerId || 'unknown', 'main', streamId);
+  const attempt = { lease, ended: false };
+  pendingMainLoad = attempt;
+  let loaded = false;
+  try {
+    const result = await tryLoadWithFallbacks(url, isLive, userAgent, attempt);
+    loaded = result.success;
+    return result;
+  } finally {
+    if (pendingMainLoad === attempt) pendingMainLoad = undefined;
+    if (!loaded || attempt.ended) lease.release();
+  }
+}
+
+async function stopMainStream() {
+  const lease = connections.getPlayback('main');
+  pendingMainLoad = undefined;
+  try {
+    await Bridge.stop();
+  } finally {
+    lease?.release();
+  }
 }
 
 function normalizeLangCode(code?: string): string {
@@ -1030,7 +1077,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       loadingStartedAtRef.current = Date.now();
 
       // Clear last frame and reset state
-      Bridge.stop().catch(() => {});
+      stopMainStream().catch(() => {});
       setPlaying(false);
       setPosition(0);
     }
@@ -1077,13 +1124,16 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         Bridge.setCastMetadata(channel.name, 'Live TV');
       }
 
-      const result = await tryLoadWithFallbacks(
+      if (currentChannelRef.current !== channel) return false;
+      const result = await loadMainStream(
+        channel.source_id,
+        channel.stream_id,
         resolved.url,
         true,
-        resolved.userAgent,
-        (msg) => setError(msg)
+        resolved.userAgent
       );
 
+      if (result.superseded) return false;
       if (!result.success) {
         setIgnoreHttpErrors(false);
         const errMsg = translateNativeError(result.error) || i18n.t('player:failedToLoadStream');
@@ -1171,6 +1221,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     const handler = () => {
       logInfo('[Playback] Received intentional-stop signal — suppressing next stream-death retry');
       intentionallyStoppedRef.current = true;
+      connections.getPlayback('main')?.release();
       clearRetryTimers();
       clearWatchdog();
       setPlaying(false);
@@ -1216,7 +1267,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
 
     // Stop MPV immediately so the frozen video frame is cleared.
     // This is critical — without it the frozen frame sits on top of the overlay.
-    Bridge.stop().catch(() => {});
+    stopMainStream().catch(() => {});
 
     // Show overlay with ramping countdown: attempt 1=1s, 2=2s, 3=3s, 4=4s, 5+=5s
     let countdown = Math.min(attempt, 5);
@@ -1315,7 +1366,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     });
 
     // Clear the frozen frame immediately
-    Bridge.stop().catch(() => {});
+    stopMainStream().catch(() => {});
 
     // Switch immediately — the failover overlay stays visible until the new
     // stream finishes loading, so no artificial pause is needed.
@@ -1527,7 +1578,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
           // Keep the original stream URL if it cannot be augmented.
         }
       }
-      const result = await tryLoadWithFallbacks(playbackUrl, false, resolved.userAgent);
+      const result = await loadMainStream(info.source_id, info.mediaId, playbackUrl, false, resolved.userAgent);
+      if (result.superseded) return true;
       if (!result.success) {
         logWarn('[Trailer] Retry failed to load:', result.error);
         return false;
@@ -1556,6 +1608,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
 
     import('@tauri-apps/api/event').then(({ listen }) => {
       listen('mpv-stream-ended', async () => {
+        if (!Bridge.getIsCasting?.()) onMainStreamEnded();
         if (!useEventBasedReconnectRef.current) {
           logInfo('[Retry] Ignoring mpv-stream-ended event (event-based reconnect disabled)');
           return;
@@ -1605,6 +1658,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       });
 
       listen('mpv-error', () => {
+        if (!Bridge.getIsCasting?.()) onMainStreamEnded();
         if (!useEventBasedReconnectRef.current) {
           logInfo('[Retry] Ignoring mpv-error event (event-based reconnect disabled)');
           return;
@@ -2627,7 +2681,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     if (isLocal) {
       setIgnoreHttpErrors(true);
     }
-    const result = await tryLoadWithFallbacks(resolved.url, false, resolved.userAgent);
+    const result = await loadMainStream(channel.source_id, channel.stream_id, resolved.url, false, resolved.userAgent);
+    if (result.superseded) return;
       if (!result.success) {
       if (isLocal) setIgnoreHttpErrors(false);
       setError(translateNativeError(result.error) || i18n.t('player:failedToLoadCatchupStream'));
@@ -2731,7 +2786,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         // Keep the original stream URL if it cannot be augmented.
       }
     }
-    const result = await tryLoadWithFallbacks(jellyfinPlayUrl, false, resolved.userAgent);
+    const result = await loadMainStream(info.source_id, info.mediaId, jellyfinPlayUrl, false, resolved.userAgent);
+    if (result.superseded) return false;
       if (!result.success) {
       setIgnoreHttpErrors(false);
       setError(translateNativeError(result.error) || i18n.t('player:failedToLoadStream'));
@@ -3026,7 +3082,9 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       if (Bridge.getIsCasting?.()) {
         Bridge.setCastMetadata(recording.program_title, 'DVR Recording');
       }
-      const result = await Bridge.loadVideo(url);
+      const previous = connections.getPlayback('main');
+      pendingMainLoad = undefined;
+      const result = await Bridge.loadVideo(url).finally(() => previous?.release());
 
       if (result.success) {
         setCurrentChannel({
@@ -3152,7 +3210,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     
     suppressStatusUpdates?.(0);
     clearPendingSeeks();
-    await Bridge.stop();
+    await stopMainStream();
     setPlaying(false);
     setCurrentChannel(null);
     setVodInfo(null); // Clear vodInfo on stop

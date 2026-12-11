@@ -1,6 +1,7 @@
 /** Pure helpers for the probe cache and log (persisted by stores/probeCacheStore.ts). */
 
 import type { ProbeChannelResult } from './stream-probe';
+import { PROVIDER_IN_USE } from './connectionManager';
 
 /** A cached probe result stays fresh for this long. */
 export const PROBE_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -34,7 +35,9 @@ export function cacheKey(sourceId: string, streamId: string): string {
 }
 
 export function isTransientFailure(result: ProbeChannelResult): boolean {
-  return result.status === 'dead' && (result.http_status === 429 || TRANSIENT_REASON.test(result.error_reason ?? ''));
+  return result.status === 'dead' && (
+    result.http_status === 429 || result.error_reason === PROVIDER_IN_USE || TRANSIENT_REASON.test(result.error_reason ?? '')
+  );
 }
 
 /** Finished and not transient: regular TTL (plain dead results stay cached, dead-last sorting needs them). */

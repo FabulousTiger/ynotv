@@ -144,6 +144,7 @@ import { WhatsNewModal } from './components/WhatsNewModal/WhatsNewModal';
 import { getVersion } from '@tauri-apps/api/app';
 import { useLayoutPersistence, type LayoutMode } from './hooks/useLayoutPersistence';
 import { useSendChannelToSlot } from './hooks/useSendChannelToSlot';
+import { useProviderLimitSync } from './hooks/useProviderLimitSync';
 import { useMpvListeners } from './hooks/useMpvListeners';
 import { AdvancedSearchModal, type AdvancedSearchConfig } from './components/AdvancedSearchModal';
 import { ChannelProbeModal } from './components/ChannelProbeModal';
@@ -972,6 +973,7 @@ function App() {
   } = multiview;
 
   const sourceNameMap = useSourceNameMap();
+  useProviderLimitSync();
   const sendChannelToSlot = useSendChannelToSlot(multiview, sourceNameMap);
 
   const handlePlayChannelRef = useRef<((channel: StoredChannel, autoSwitched?: boolean, directPlay?: boolean) => void | Promise<void>) | null>(null);

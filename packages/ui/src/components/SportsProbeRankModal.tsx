@@ -18,6 +18,7 @@ import {
 } from '../services/probeRank';
 import { ageMinutes, cacheKey, isFresh, mergeEffectiveResults } from '../services/probeCache';
 import { createProbeRun, drainCancelled, type ProbeRun } from '../services/probeRun';
+import { withProviderProbe } from '../services/providerProbe';
 import { useProbeCacheStore } from '../stores/probeCacheStore';
 import './SportsProbeRankModal.css';
 
@@ -95,7 +96,7 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
       setProbingIds((prev) => ({ ...prev, [channel.stream_id]: true }));
       setCurrentName(channel.name);
       let result: ProbeChannelResult;
-      const probe = quickProbeChannel(channel, { run });
+      const probe = withProviderProbe(channel.source_id, (work) => quickProbeChannel(channel, { run: work }), run);
       inFlight.set(probe, run);
       try {
         result = await probe;
