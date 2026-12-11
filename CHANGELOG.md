@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.6.0 beta (fork build, in progress)
+
+### Added
+
+- **Provider tag and category chip** - Every channel shows which provider it comes from as a coloured tag next to its name (guide rows, search results, the channel info overlay and info panes, the channel selector and Favorites), and the info panes also show the category. Pick each provider's colour under `Settings → Sources` (`Tag colour`, with a `Default` option).
+- **Episode autoplay toggle in the player** - A toggle next to `Stop` turns autoplay of the next episode on or off for the current session (upstream change).
+- **Make Default in the subtitle menu** - Saves the current subtitle choice (or Off) as the global default straight from the playback menu (upstream change).
+
+### Changed
+
+- **Playback comes first, probing waits its turn** - Providers allow one connection each, so a probe never takes the connection you are watching from. Probes on that provider wait or are cancelled (shown as `Provider in use by playback`) and resume when playback ends. A reconnect after a dropped stream keeps its place instead of letting a probe slip in. Limits come from the provider-reported or manual `Max Simultaneous Connections`.
+- **Multiview remembers which provider and channel each player is showing** - Sending, swapping and restoring a saved layout keep the channel's provider, so the right provider is known for every player.
+- **Channel checker** - Providers that are busy no longer lose their channels from a scan; they wait and run when free. Stop keeps the rows that already finished.
+
+### Fixed
+
+- **Stop really stops probing** - Results that arrive after Stop no longer touch the probe cache or the channel badges, and starting again waits for probes still running.
+- **A one-off failure no longer marks a stream dead for 30 minutes** - Timeouts, refused connections and `provider in use` results are remembered for 2 minutes; other results keep the 30 minute cache.
+- **Streams with no video information no longer rank as alive.**
+- **Categories show up for probed channels** - Category ids stored as text are read correctly.
+
 ## v2.5.8-beta.1 (fork build)
 
 ### Changed
