@@ -11,6 +11,8 @@ import { db, type ChannelMetadata, type StoredChannel } from '../db';
 import { dbEvents } from '../db/sqlite-adapter';
 import { clearMetadataCache } from './video-metadata';
 import { useSettingsStore } from '../stores/settingsStore';
+import { parseCategoryIds } from '../utils/channelPath';
+import type { ProbeRun } from './probeRun';
 
 // ============================================================================
 // Types
@@ -282,7 +284,8 @@ export async function startChannelProbe(
 /**
  * Save probed metadata directly to SQLite channelMetadata table and notify UI
  */
-export async function saveProbedMetadataToDb(results: ProbeChannelResult[]): Promise<number> {
+export async function saveProbedMetadataToDb(results: ProbeChannelResult[], run?: ProbeRun): Promise<number> {
+  if (run?.cancelled) return 0;
   const validItems = results.filter(
     (r) =>
       r.status === 'alive' &&
@@ -328,8 +331,10 @@ export async function saveProbedMetadataToDb(results: ProbeChannelResult[]): Pro
     await invoke('bulk_upsert_channel_metadata', { items: dbItems });
   } catch (err) {
     // Fall back to SqliteTable bulk put in JS adapter
+    if (run?.cancelled) return 0;
     console.warn('[StreamProbe] Rust bulk upsert fallback to JS SQLite put:', err);
     for (const item of dbItems) {
+      if (run?.cancelled) return 0;
       await db.channelMetadata.put(item as ChannelMetadata);
     }
   }
@@ -424,14 +429,28 @@ export function formatProbeResultSummary(result: ProbeChannelResult): string {
 /** In-flight channel stream IDs currently being probed via Quick Probe */
 export const activeQuickProbes = new Set<string>();
 
+type ProbeCategorySource = { category_ids?: string | string[] | number[] };
+
+export function categoryFieldsFor(
+  channel: ProbeCategorySource,
+  categoryNames?: Record<string, string>,
+): Pick<ProbeChannelResult, 'category_id' | 'category_name'> {
+  const [category_id] = parseCategoryIds(channel.category_ids);
+  if (!category_id) return {};
+  if (categoryNames && Object.prototype.hasOwnProperty.call(categoryNames, category_id)) {
+    return { category_id, category_name: categoryNames[category_id] };
+  }
+  return { category_id };
+}
+
 /**
  * Quick probe a single channel: resolves the stream URL, executes single stream probe
  * with bitrate measurement enabled (8-second sample for accurate average bitrates),
  * persists metadata to SQLite, notifies the UI to refresh badges, and returns the result.
  */
 export async function quickProbeChannel(
-  channel: StoredChannel,
-  options?: { timeoutSecs?: number }
+  channel: Omit<StoredChannel, 'category_ids'> & ProbeCategorySource,
+  options?: { timeoutSecs?: number; categoryNames?: Record<string, string>; run?: ProbeRun }
 ): Promise<ProbeChannelResult> {
   let streamUrl = channel.direct_url || (channel as any).url || '';
   let userAgent = useSettingsStore.getState().globalLiveTvUserAgent || 'VLC/3.0.18 LibVLC/3.0.18';
@@ -476,6 +495,8 @@ export async function quickProbeChannel(
     throw new Error('Could not resolve stream URL');
   }
 
+  const run = options?.run;
+  if (run?.cancelled) throw new Error('Probe run cancelled');
   const timeoutSecs = options?.timeoutSecs ?? 12;
   const probed = await probeSingleStream(streamUrl, userAgent, timeoutSecs, true);
 
@@ -485,11 +506,12 @@ export async function quickProbeChannel(
     source_id: channel.source_id,
     name: channel.name,
     url: streamUrl,
-    category_id: Array.isArray(channel.category_ids) ? String(channel.category_ids[0]) : undefined,
+    ...categoryFieldsFor(channel, options?.categoryNames),
   };
 
-  if (fullResult.status === 'alive') {
-    await saveProbedMetadataToDb([fullResult]);
+  if (fullResult.status === 'alive' && !run?.cancelled) {
+    await saveProbedMetadataToDb([fullResult], run);
+    if (run?.cancelled) return fullResult;
 
     // Ensure bitrate badge display is enabled in settings so the user can immediately see it
     const settings = useSettingsStore.getState();

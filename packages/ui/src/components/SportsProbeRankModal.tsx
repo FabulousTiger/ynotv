@@ -17,6 +17,7 @@ import {
   isNoSignal,
 } from '../services/probeRank';
 import { ageMinutes, cacheKey, isFresh, mergeEffectiveResults } from '../services/probeCache';
+import { createProbeRun, type ProbeRun } from '../services/probeRun';
 import { useProbeCacheStore } from '../stores/probeCacheStore';
 import './SportsProbeRankModal.css';
 
@@ -56,7 +57,8 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
   const [now, setNow] = useState(() => Date.now());
   const [hidden, setHidden] = useState(false);
   const [exportMsg, setExportMsg] = useState<{ text: string; error?: boolean } | null>(null);
-  const runIdRef = useRef(0);
+  const runRef = useRef<ProbeRun | null>(null);
+  const inFlightRef = useRef(new Map<Promise<ProbeChannelResult>, ProbeRun>());
   const resultsRef = useRef<Record<string, ProbeChannelResult>>({});
   const cacheEntries = useProbeCacheStore((s) => s.entries);
   const recordProbe = useProbeCacheStore((s) => s.record);
@@ -64,7 +66,6 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
 
   // Fresh state whenever the dialog opens or closes; also abandons any run
   useEffect(() => {
-    runIdRef.current += 1;
     resultsRef.current = {};
     setResults({});
     setProbingIds({});
@@ -74,6 +75,7 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
     setRunning(false);
     setHidden(false);
     setExportMsg(null);
+    return () => runRef.current?.cancel();
   }, [isOpen]);
 
   // Live clock for elapsed time and ETA while a run is active
@@ -85,27 +87,37 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
 
   // Probe one channel, store the result in the cache and show it
   const probeOne = useCallback(
-    async (channel: StoredChannel, runId: number) => {
+    async (channel: StoredChannel, run: ProbeRun) => {
+      const inFlight = inFlightRef.current;
+      const draining = [...inFlight].filter(([, owner]) => owner.cancelled).map(([probe]) => probe);
+      if (draining.length > 0) await Promise.allSettled(draining);
+      if (run.cancelled) return;
+
       setProbingIds((prev) => ({ ...prev, [channel.stream_id]: true }));
       setCurrentName(channel.name);
       let result: ProbeChannelResult;
+      const probe = quickProbeChannel(channel, { run });
+      inFlight.set(probe, run);
       try {
-        result = await quickProbeChannel(channel);
+        result = await probe;
       } catch (err) {
         result = {
           ...pendingStub(channel),
           status: 'dead',
           error_reason: err instanceof Error ? err.message : String(err),
         };
+      } finally {
+        inFlight.delete(probe);
       }
-      recordProbe(result, channel.source_name);
-      if (runIdRef.current !== runId) return;
-      resultsRef.current = { ...resultsRef.current, [channel.stream_id]: result };
-      setResults((prev) => ({ ...prev, [channel.stream_id]: result }));
-      setProbingIds((prev) => {
-        const next = { ...prev };
-        delete next[channel.stream_id];
-        return next;
+      run.guard(() => {
+        recordProbe(result, channel.source_name);
+        resultsRef.current = { ...resultsRef.current, [channel.stream_id]: result };
+        setResults((prev) => ({ ...prev, [channel.stream_id]: result }));
+        setProbingIds((prev) => {
+          const next = { ...prev };
+          delete next[channel.stream_id];
+          return next;
+        });
       });
     },
     [recordProbe]
@@ -113,8 +125,9 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
 
   const handleStart = useCallback(async () => {
     if (running || channels.length === 0) return;
-    runIdRef.current += 1;
-    const runId = runIdRef.current;
+    runRef.current?.cancel();
+    const run = createProbeRun();
+    runRef.current = run;
     const begun = Date.now();
     resultsRef.current = {};
     setResults({});
@@ -139,15 +152,15 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
 
     const runQueue = async (queue: StoredChannel[]) => {
       for (const channel of queue) {
-        if (runIdRef.current !== runId) return;
-        await probeOne(channel, runId);
+        if (run.cancelled) return;
+        await probeOne(channel, run);
       }
     };
 
     try {
       await Promise.all(Array.from(bySource.values()).map(runQueue));
     } finally {
-      if (runIdRef.current === runId) {
+      run.guard(() => {
         setRunning(false);
         setProbingIds({});
         setEndedAt(Date.now());
@@ -164,13 +177,14 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
             : t('rankToastDoneNone', { count: channels.length }),
           'success'
         );
-      }
+      });
     }
   }, [running, channels, probeOne, t]);
 
   const handleReprobe = useCallback(
     (channel: StoredChannel) => {
-      void probeOne(channel, runIdRef.current);
+      if (!runRef.current || runRef.current.cancelled) runRef.current = createProbeRun();
+      void probeOne(channel, runRef.current);
     },
     [probeOne]
   );
@@ -205,7 +219,7 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
   }, [t]);
 
   const handleStop = useCallback(() => {
-    runIdRef.current += 1;
+    runRef.current?.cancel();
     setRunning(false);
     setProbingIds({});
     setEndedAt(Date.now());
@@ -217,7 +231,7 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
       setHidden(true);
       return;
     }
-    runIdRef.current += 1;
+    runRef.current?.cancel();
     onClose();
   }, [running, onClose]);
 

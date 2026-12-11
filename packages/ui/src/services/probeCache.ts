@@ -4,6 +4,8 @@ import type { ProbeChannelResult } from './stream-probe';
 
 /** A cached probe result stays fresh for this long. */
 export const PROBE_CACHE_TTL_MS = 30 * 60 * 1000;
+const TRANSIENT_TTL_MS = 2 * 60 * 1000;
+const TRANSIENT_REASON = /\b(?:timed?[\s-]*out|connection (?:refused|limits?|reset)|too many connections|unreachable|resolv(?:e|ing)|resolution fail(?:ed|ure)|dns)\b/i;
 /** The probe log keeps only the most recent entries. */
 export const PROBE_LOG_MAX = 5000;
 
@@ -31,6 +33,20 @@ export function cacheKey(sourceId: string, streamId: string): string {
   return `${sourceId}::${streamId}`;
 }
 
+export function isTransientFailure(result: ProbeChannelResult): boolean {
+  return result.status === 'dead' && (result.http_status === 429 || TRANSIENT_REASON.test(result.error_reason ?? ''));
+}
+
+/**
+ * Whether a result can use the regular cache TTL: any finished result that is
+ * not a transient failure. Plain dead results stay cached (dead-last sorting
+ * relies on them); transient failures get the short TTL in `isFresh`.
+ */
+export function shouldCacheResult(result: ProbeChannelResult): boolean {
+  if (result.status === 'pending' || result.status === 'probing') return false;
+  return !isTransientFailure(result);
+}
+
 /** Fresh cached probe result for a channel-like item, if any. */
 export function cachedResultFor(
   entries: Record<string, ProbeCacheEntry>,
@@ -42,7 +58,9 @@ export function cachedResultFor(
 }
 
 export function isFresh(entry: ProbeCacheEntry, now: number, ttlMs: number = PROBE_CACHE_TTL_MS): boolean {
-  return now - entry.at < ttlMs;
+  const age = now - entry.at;
+  if (isTransientFailure(entry.result)) return age < Math.min(ttlMs, TRANSIENT_TTL_MS);
+  return shouldCacheResult(entry.result) && age < ttlMs;
 }
 
 /** This run's results win; otherwise a fresh cached result (renamed to the channel) is used. */
@@ -59,8 +77,8 @@ export function mergeEffectiveResults(
       map[channel.stream_id] = done;
       continue;
     }
-    const entry = entries[cacheKey(channel.source_id, channel.stream_id)];
-    if (entry && isFresh(entry, now)) map[channel.stream_id] = { ...entry.result, name: channel.name };
+    const cached = cachedResultFor(entries, channel, now);
+    if (cached) map[channel.stream_id] = { ...cached, name: channel.name };
   }
   return map;
 }

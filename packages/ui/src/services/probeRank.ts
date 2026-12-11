@@ -12,6 +12,7 @@
  */
 
 import type { ProbeChannelResult } from './stream-probe';
+import { isTransientFailure } from './probeCache';
 
 /** Frame rate at or above which a stream counts as high frame rate. */
 export const HIGH_FPS_MIN = 50;
@@ -60,6 +61,19 @@ export function isNoSignal(r: ProbeChannelResult): boolean {
   return typeof vb === 'number' && vb > 0 && vb < NO_SIGNAL_KBPS;
 }
 
+export function hasVideoInfo(r: ProbeChannelResult): boolean {
+  return (r.height ?? 0) > 0 || (r.fps ?? 0) > 0 || !!r.video_codec?.trim() || (r.video_bitrate_kbps ?? 0) > 0;
+}
+
+/** Label code for results in the dead bucket. */
+export function deadReason(r: ProbeChannelResult): 'no-signal' | 'no-video-info' | 'blocked' | 'transient' | 'dead' {
+  if (r.status === 'geoblocked' || r.status === 'drm' || r.status === 'placeholder') return 'blocked';
+  if (isTransientFailure(r)) return 'transient';
+  if (isNoSignal(r)) return 'no-signal';
+  if (r.status === 'alive' && !hasVideoInfo(r)) return 'no-video-info';
+  return 'dead';
+}
+
 export function classifyTier(r: ProbeChannelResult): RankTier {
   if (DIRECT_NAME_MARKER.test(r.name || '')) return 'direct';
   const height = r.height;
@@ -70,7 +84,7 @@ export function classifyTier(r: ProbeChannelResult): RankTier {
 
 export function bucketOf(r: ProbeChannelResult): RankBucket {
   if (r.status === 'pending' || r.status === 'probing') return 'pending';
-  if (isDeadStatus(r) || isNoSignal(r)) return 'dead';
+  if (isDeadStatus(r) || isNoSignal(r) || (r.status === 'alive' && !hasVideoInfo(r))) return 'dead';
   return 'ranked';
 }
 

@@ -1,0 +1,134 @@
+import { bucketOf, sortByProbe } from './probeRank';
+import type { ProbeChannelResult } from './stream-probe';
+
+export type MatchKind = 'live' | 'upcoming' | 'name';
+export type GroupMode = 'none' | 'provider' | 'category' | 'event';
+export type OrderMode = 'quality' | 'manual' | 'name' | 'source';
+
+export interface SearchRow {
+  key: string;
+  sourceId: string;
+  providerName: string;
+  categoryLabel: string;
+  name: string;
+  match: MatchKind;
+  matchStartMs?: number;
+  eventTitle?: string;
+  official?: boolean;
+  probe?: ProbeChannelResult;
+}
+
+type RowStatus = 'alive' | 'dead' | 'waiting';
+
+export interface Filters {
+  providers?: Set<string>;
+  match?: Set<MatchKind>;
+  status?: Set<RowStatus>;
+  minFps?: number;
+  minHeight?: number;
+  categories?: Set<string>;
+  officialOnly?: boolean;
+}
+
+interface RowGroup {
+  id: string;
+  label: string;
+  rows: SearchRow[];
+}
+
+export function statusOf(row: SearchRow): RowStatus {
+  const bucket = row.probe ? bucketOf(row.probe) : 'pending';
+  if (bucket === 'ranked') return 'alive';
+  return bucket === 'dead' ? 'dead' : 'waiting';
+}
+
+export function filterRows(rows: SearchRow[], filters: Filters): SearchRow[] {
+  const { providers, match, status, minFps, minHeight, categories, officialOnly } = filters;
+  return rows.filter((row) =>
+    (!providers?.size || providers.has(row.sourceId)) &&
+    (!match?.size || match.has(row.match)) &&
+    (!status?.size || status.has(statusOf(row))) &&
+    (!minFps || (row.probe?.fps ?? 0) >= minFps) &&
+    (!minHeight || (row.probe?.height ?? 0) >= minHeight) &&
+    (!categories?.size || categories.has(row.categoryLabel)) &&
+    (!officialOnly || row.official === true)
+  );
+}
+
+export function orderRows(rows: SearchRow[], order: OrderMode, manual?: string[]): SearchRow[] {
+  switch (order) {
+    case 'name':
+      return [...rows].sort((a, b) => a.name.localeCompare(b.name));
+    case 'source':
+      return [...rows].sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name));
+    case 'manual': {
+      const positions = new Map<string, number>();
+      manual?.forEach((key, index) => {
+        if (!positions.has(key)) positions.set(key, index);
+      });
+      const listed = rows.filter((row) => positions.has(row.key));
+      listed.sort((a, b) => positions.get(a.key)! - positions.get(b.key)!);
+      const unlisted = rows.filter((row) => !positions.has(row.key));
+      return [...listed, ...sortByProbe(unlisted, (row) => row.probe)];
+    }
+    case 'quality':
+      return sortByProbe(rows, (row) => row.probe);
+  }
+}
+
+export function groupRows(rows: SearchRow[], mode: GroupMode): RowGroup[] {
+  if (mode === 'none') return [{ id: 'all', label: '', rows: [...rows] }];
+
+  const groups = new Map<string, RowGroup>();
+  for (const row of rows) {
+    let id: string;
+    let label: string;
+    switch (mode) {
+      case 'provider':
+        id = row.sourceId;
+        label = row.providerName;
+        break;
+      case 'category':
+        id = label = row.categoryLabel;
+        break;
+      case 'event': {
+        const minute = row.matchStartMs === undefined ? null : Math.floor(row.matchStartMs / 60_000);
+        label = row.eventTitle ?? '';
+        id = JSON.stringify([minute, label]);
+        break;
+      }
+    }
+    const group = groups.get(id);
+    if (group) group.rows.push(row);
+    else groups.set(id, { id, label, rows: [row] });
+  }
+  return [...groups.values()];
+}
+
+function normalize(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function manualKey(query: string, scope: string, group: GroupMode, groupId: string): string {
+  return JSON.stringify([normalize(query), normalize(scope), group, normalize(groupId)]);
+}
+
+export function mergeManualOrder(saved: string[], visibleOrder: string[]): string[] {
+  const visible = new Set(visibleOrder);
+  const savedKeys = new Set(saved);
+  const reordered = visibleOrder.filter((key) => savedKeys.has(key));
+  let nextVisible = 0;
+  const merged = saved.map((key) => visible.has(key) ? reordered[nextVisible++] : key);
+  return [...merged, ...visibleOrder.filter((key) => !savedKeys.has(key))];
+}
+
+export function pinFirst(order: string[], pinned: Set<string>): string[] {
+  return [...order.filter((key) => pinned.has(key)), ...order.filter((key) => !pinned.has(key))];
+}
+
+export function duplicateMergeKey(row: SearchRow): string {
+  const name = normalize(row.name)
+    .replace(/^[a-z]{2}\s*[:|\-]\s+/, '')
+    .replace(/\(\s*(?:hd|fhd|uhd|4k)\s*\)/g, ' ');
+  return name.split(/\s+/).filter((token) => !/^(?:raw|hd|fhd|uhd|4k)$/.test(token)).join(' ').trim();
+}

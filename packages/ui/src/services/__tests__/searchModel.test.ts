@@ -1,0 +1,100 @@
+import { expect, it } from 'vitest';
+import { sortByProbe } from '../probeRank';
+import {
+  duplicateMergeKey, filterRows, groupRows, manualKey, mergeManualOrder, orderRows, pinFirst, statusOf,
+  type SearchRow,
+} from '../searchModel';
+import type { ProbeChannelResult } from '../stream-probe';
+
+function row(id: string, fields: Partial<SearchRow> = {}, probe?: Partial<ProbeChannelResult>): SearchRow {
+  const sourceId = fields.sourceId ?? 'p1';
+  return {
+    sourceId, key: `${sourceId}::${id}`, name: id, providerName: 'Zulu', categoryLabel: 'Sports',
+    match: 'name', ...fields,
+    probe: probe && { source_id: sourceId, stream_id: id, name: id, url: '', status: 'alive', ...probe },
+  };
+}
+
+it('combines filters while retaining input order and treats empty sets as unrestricted', () => {
+  const z = row('z', { match: 'live', official: true }, { fps: 60, height: 720 });
+  const a = row('a', { match: 'upcoming', official: true }, { fps: 50, height: 1080 });
+  const rows = [
+    row('other provider', { sourceId: 'p2', match: 'live', official: true }, z.probe), z,
+    row('other category', { categoryLabel: 'News', match: 'live', official: true }, z.probe),
+    row('unofficial', { match: 'live' }, z.probe), row('name', { official: true }, z.probe),
+    row('low fps', { match: 'live', official: true }, { fps: 25, height: 720 }),
+    row('low height', { match: 'live', official: true }, { fps: 60, height: 480 }),
+    row('waiting', { match: 'live', official: true }, { status: 'pending', fps: 60, height: 720 }), a,
+  ];
+  expect(filterRows(rows, {
+    providers: new Set(['p1']), match: new Set(['live', 'upcoming']), status: new Set(['alive']),
+    minFps: 50, minHeight: 720, categories: new Set(['Sports']), officialOnly: true,
+  })).toEqual([z, a]);
+  expect(filterRows(rows, { providers: new Set(), match: new Set(), status: new Set(), categories: new Set() })).toEqual(rows);
+});
+
+it('uses the probe rank buckets and matches sortByProbe quality order', () => {
+  const dead = row('blocked', {}, { status: 'drm' });
+  const unknown = row('unprobed');
+  const low = row('HD', {}, { height: 1080, fps: 25 });
+  const pending = row('pending', {}, { status: 'probing' });
+  const audioOnly = row('audio only', {}, { audio_codec: 'aac' });
+  const high = row('HFR', {}, { height: 720, fps: 50 });
+  const rows = [dead, unknown, low, pending, audioOnly, high];
+  expect(rows.map(statusOf)).toEqual(['dead', 'waiting', 'alive', 'waiting', 'dead', 'alive']);
+  // The shared bucket includes the WP1 audio-only demotion. Quality order adds no differences.
+  expect(orderRows(rows, 'quality')).toEqual(sortByProbe(rows, (item) => item.probe));
+  expect(orderRows(rows, 'quality')).toEqual([high, low, unknown, pending, dead, audioOnly]);
+});
+
+it('sorts by name or provider then name and appends unlisted manual rows in quality order', () => {
+  const z = row('Zulu', {}, { fps: 60 });
+  const a = row('Alpha');
+  const b = row('Bravo', { sourceId: 'p2', providerName: 'Alpha' });
+  const rows = [z, b, a];
+  expect(orderRows(rows, 'name')).toEqual([a, b, z]);
+  expect(orderRows(rows, 'source')).toEqual([b, a, z]);
+  expect(orderRows(rows, 'manual', ['missing', a.key, a.key])).toEqual([a, z, b]);
+  expect(orderRows(rows, 'manual')).toEqual(orderRows(rows, 'quality'));
+  expect(rows).toEqual([z, b, a]);
+});
+
+it('groups in first-appearance order by provider identity, category, or event minute and title', () => {
+  const a = row('a', { matchStartMs: 61_000, eventTitle: 'Match' });
+  const b = row('b', { sourceId: 'p2', categoryLabel: 'News', matchStartMs: 119_000, eventTitle: 'Match' });
+  const c = row('c', { matchStartMs: 120_000, eventTitle: 'Match' });
+  const d = row('d', { matchStartMs: 61_000, eventTitle: 'Other match' });
+  const rows = [a, b, c, d];
+  expect(groupRows(rows, 'none')).toEqual([{ id: 'all', label: '', rows }]);
+  expect(groupRows(rows, 'provider')).toEqual([
+    { id: 'p1', label: 'Zulu', rows: [a, c, d] }, { id: 'p2', label: 'Zulu', rows: [b] },
+  ]);
+  expect(groupRows(rows, 'category').map((group) => group.rows)).toEqual([[a, c, d], [b]]);
+  expect(groupRows(rows, 'event').map((group) => [group.label, group.rows])).toEqual([
+    ['Match', [a, b]], ['Match', [c]], ['Other match', [d]],
+  ]);
+});
+
+it('keys manual order by normalized query, scope, group mode, and group ID', () => {
+  const key = manualKey('  BIG\tMatch ', ' All ', 'provider', ' P1 ');
+  expect(key).toBe(manualKey('big match', 'all', 'provider', 'p1'));
+  expect(key).not.toBe(manualKey('big match', 'all', 'category', 'p1'));
+  expect(key).not.toBe(manualKey('big match', 'all', 'provider', 'p2'));
+  expect(key).not.toBe(manualKey('big match', 'live', 'provider', 'p1'));
+});
+
+it('reorders only visible slots, appends new keys, and keeps pinned keys in relative order', () => {
+  const saved = ['hidden1', 'a', 'hidden2', 'b', 'hidden3'];
+  const merged = mergeManualOrder(saved, ['new1', 'b', 'new2', 'a']);
+  expect(merged).toEqual(['hidden1', 'b', 'hidden2', 'a', 'hidden3', 'new1', 'new2']);
+  expect(pinFirst(merged, new Set(['a', 'hidden2', 'missing']))).toEqual([
+    'hidden2', 'a', 'hidden1', 'b', 'hidden3', 'new1', 'new2',
+  ]);
+});
+
+it.each([
+  ['US:  ESPN (HD) RAW', 'espn'], ['UK| ESPN (FHD) UHD', 'espn'], ['DE - ESPN (UHD) 4K', 'espn'],
+  ['ESPN(4K) HD FHD', 'espn'], ['US: UK| Draw UHDTV', 'uk| draw uhdtv'],
+])('normalizes duplicate channel name %s', (name, key) => {
+  expect(duplicateMergeKey(row('a', { name }))).toBe(key);
+});
