@@ -1,5 +1,38 @@
 /* SourcesTab.css */
 
+.source-tag-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.source-tag-swatches button {
+    border: 1px solid var(--surface-border, #556477);
+    border-radius: 0.3rem;
+    cursor: pointer;
+}
+
+.source-tag-swatches .source-tag-default {
+    padding: 0.2rem 0.5rem;
+    background: var(--bg-tertiary, #282828);
+    color: var(--text-primary, #fff);
+    font-size: 0.75rem;
+}
+
+.source-tag-swatches .source-tag-swatch {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    padding: 0;
+    background: var(--c, #94a3b8);
+}
+
+.source-tag-swatches button[aria-pressed="true"],
+.source-tag-swatches button:focus-visible {
+    outline: 2px solid var(--accent-primary, #00d4ff);
+    outline-offset: 1px;
+}
+
 .settings-section {
     display: flex;
     flex-direction: column;

@@ -1,6 +1,8 @@
 import { memo, useState, useCallback } from 'react';
 import { FavoriteButton } from './FavoriteButton';
 import { MetadataBadge } from './MetadataBadge';
+import { ProviderTag } from './ProviderTag';
+import type { ProviderStyles } from '../hooks/useProviderStyles';
 import { ChannelContextMenu } from './ChannelContextMenu';
 import { ProgramContextMenu } from './ProgramContextMenu';
 import { addToRecentChannels } from '../utils/recentChannels';
@@ -32,6 +34,7 @@ interface SearchResultRowProps {
   onPlayInPopout?: (channel: StoredChannel) => void;
   onPlayInExternal?: (channel: StoredChannel) => void;
   includeSourceInSearch?: boolean;
+  providerStyles: ProviderStyles;
   currentChannel?: StoredChannel | null;
 }
 
@@ -86,6 +89,7 @@ export const SearchResultRow = memo(function SearchResultRow({
   onPlayInPopout,
   onPlayInExternal,
   includeSourceInSearch,
+  providerStyles,
   currentChannel,
 }: SearchResultRowProps) {
   useTranslation();
@@ -230,12 +234,15 @@ export const SearchResultRow = memo(function SearchResultRow({
           shape={sourceLogoDisplayOverrides[channel.source_id]}
         />
         <div className="guide-channel-name-container">
-          <span className="guide-channel-name" title={channel.alias || channel.name}>
-            {channel.alias || channel.name}
-            {(Boolean(channel.tv_archive) || channel.tv_archive === 1) && (
-              <span style={{ color: '#e5a00d', marginLeft: '4px', fontSize: '1.1em', verticalAlign: 'middle' }}>↺</span>
-            )}
-          </span>
+          <div className="guide-channel-name-line">
+            <span className="guide-channel-name" title={channel.alias || channel.name}>
+              {channel.alias || channel.name}
+              {(Boolean(channel.tv_archive) || channel.tv_archive === 1) && (
+                <span style={{ color: '#e5a00d', marginLeft: '4px', fontSize: '1.1em', verticalAlign: 'middle' }}>↺</span>
+              )}
+            </span>
+            <ProviderTag sourceId={channel.source_id} name={providerStyles.nameFor(channel.source_id)} color={providerStyles.colorFor(channel.source_id)} compact />
+          </div>
           {channel.channel_num && (
             <span className="guide-channel-number">Ch. {channel.channel_num}</span>
           )}

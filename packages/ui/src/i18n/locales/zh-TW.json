@@ -1346,7 +1346,9 @@
       "maxConnections": "最大同時連線數",
       "maxConnectionsHint": "您的提供者允許此來源的最大並發流。如果達到此限制，重疊錄音將發出警告。",
       "autoDetected": "從提供者自動偵測到",
-      "connectionsLimit": "{{max}} 連接"
+      "connectionsLimit": "{{max}} 連接",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

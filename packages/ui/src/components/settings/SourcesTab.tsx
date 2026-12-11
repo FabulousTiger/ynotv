@@ -1,6 +1,9 @@
-import { useState, useRef, useMemo, useEffect } from 'react';
+import { useState, useRef, useMemo, useEffect, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { Source, Channel } from '@ynotv/core';
+import { ProviderTag } from '../ProviderTag';
+import { buildProviderStyles } from '../../hooks/useProviderStyles';
+import { isValidHexColor, PROVIDER_PALETTE, providerTagStyle } from '../../services/providerStyle';
 import { syncAllSources, syncAllVod, syncSource, syncVodForSource, markSourceDeleted, syncGlobalEpgLinkStandalone, applyGlobalEpgToSource, cleanupGlobalEpgCache, type SyncResult, type VodSyncResult } from '../../db/sync';
 import { clearSourceData, clearVodData, db, type StoredChannel, type StoredProgram } from '../../db';
 import {
@@ -105,6 +108,7 @@ interface SourceFormData {
   backupUrls: string[];
   pendingSwap: boolean;
   display_order?: number;
+  tagColor?: string;
   advancedEpgMatching: boolean;
   disableShortEpg: boolean;
   xtreamCatchupUrl: string;
@@ -134,6 +138,7 @@ const emptyForm: SourceFormData = {
   backupUrls: [],
   pendingSwap: false,
   display_order: undefined,
+  tagColor: undefined,
   advancedEpgMatching: false,
   disableShortEpg: false,
   xtreamCatchupUrl: '',
@@ -836,6 +841,13 @@ export function SourcesTab({
       : sortedSources;
   }, [sortedSources, hideDisabledSources]);
 
+  const previewSourceId = editingId ?? '';
+  const previewName = formData.name.trim() || i18n.t('settings:sources.namePlaceholder');
+  const previewColor = useMemo(() => buildProviderStyles([
+    ...sources.filter(source => source.id !== previewSourceId),
+    { id: previewSourceId, name: previewName, display_order: formData.display_order, tag_color: formData.tagColor },
+  ]).colorFor(previewSourceId), [sources, previewSourceId, previewName, formData.display_order, formData.tagColor]);
+
   // Track imported M3U data (file import flow)
   const [importedM3U, setImportedM3U] = useState<{
     channels: number;
@@ -944,6 +956,7 @@ export function SourcesTab({
       backupUrls: source.backup_urls || [],
       pendingSwap: false,
       display_order: source.display_order,
+      tagColor: isValidHexColor(source.tag_color) ? source.tag_color : undefined,
       advancedEpgMatching: source.advanced_epg_matching ?? false,
       disableShortEpg: source.disable_short_epg ?? false,
       xtreamCatchupUrl: xtreamCatchup?.url || '',
@@ -1122,6 +1135,7 @@ export function SourcesTab({
         backup_credentials: formData.type === 'xtream' && formData.backupCredentials.length > 0 ? formData.backupCredentials : undefined,
         backup_urls: formData.backupUrls.length > 0 ? formData.backupUrls : undefined,
         display_order: formData.display_order,
+        tag_color: isValidHexColor(formData.tagColor) ? formData.tagColor : undefined,
         advanced_epg_matching: formData.advancedEpgMatching || undefined,
         disable_short_epg: formData.type === 'stalker' ? formData.disableShortEpg : undefined,
         max_connections: formData.maxConnections,
@@ -2144,6 +2158,33 @@ export function SourcesTab({
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 placeholder={i18n.t('settings:sources.namePlaceholder')}
               />
+            </div>
+
+            <div className="form-group">
+              <label id="source-tag-colour-label">{i18n.t('settings:sources.tagColour')}</label>
+              <div className="source-tag-swatches" role="group" aria-labelledby="source-tag-colour-label">
+                <button
+                  type="button"
+                  className="source-tag-default"
+                  aria-pressed={formData.tagColor === undefined}
+                  onClick={() => setFormData(prev => ({ ...prev, tagColor: undefined }))}
+                >
+                  {i18n.t('settings:sources.tagColourDefault')}
+                </button>
+                {PROVIDER_PALETTE.map(color => (
+                  <button
+                    key={color}
+                    type="button"
+                    className="source-tag-swatch"
+                    style={providerTagStyle(color) as CSSProperties}
+                    title={color}
+                    aria-label={color}
+                    aria-pressed={formData.tagColor?.toLowerCase() === color}
+                    onClick={() => setFormData(prev => ({ ...prev, tagColor: color }))}
+                  />
+                ))}
+                <ProviderTag sourceId={previewSourceId} name={previewName} color={previewColor} />
+              </div>
             </div>
 
             {/* Type selector - hidden for file imports */}

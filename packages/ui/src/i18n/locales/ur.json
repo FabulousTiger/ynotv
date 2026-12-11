@@ -1346,7 +1346,9 @@
       "maxConnections": "زیادہ سے زیادہ بیک وقت کنکشنز",
       "maxConnectionsHint": "اس ماخذ کے لیے آپ کے فراہم کنندہ کی طرف سے زیادہ سے زیادہ سمورتی سلسلے کی اجازت ہے۔ اگر اس حد تک پہنچ جاتی ہے تو اوور لیپنگ ریکارڈنگ انتباہ کرے گی۔",
       "autoDetected": "فراہم کنندہ سے خود بخود پتہ چلا",
-      "connectionsLimit": "{{max}} کنکشنز"
+      "connectionsLimit": "{{max}} کنکشنز",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "ٹریکٹ",

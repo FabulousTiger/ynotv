@@ -1346,7 +1346,9 @@
       "maxConnections": "Maximaal gelijktijdige verbindingen",
       "maxConnectionsHint": "Het maximale aantal gelijktijdige streams dat door uw provider is toegestaan voor deze bron. Overlappende opnames waarschuwen als deze limiet wordt bereikt.",
       "autoDetected": "Automatisch gedetecteerd door provider",
-      "connectionsLimit": "{{max}}-verbindingen"
+      "connectionsLimit": "{{max}}-verbindingen",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

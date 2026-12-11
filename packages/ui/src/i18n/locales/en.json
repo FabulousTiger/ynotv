@@ -1190,6 +1190,8 @@
       "addSource": "Add Source",
       "name": "Name",
       "namePlaceholder": "My IPTV Provider",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default",
       "type": "Type",
       "m3uPlaylist": "M3U Playlist",
       "xtreamCodes": "Xtream Codes",

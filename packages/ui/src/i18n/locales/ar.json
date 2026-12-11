@@ -1346,7 +1346,9 @@
       "maxConnections": "ماكس الاتصالات المتزامنة",
       "maxConnectionsHint": "الحد الأقصى للتدفقات المتزامنة التي يسمح بها مزود الخدمة الخاص بك لهذا المصدر. سيتم تحذير التسجيلات المتداخلة إذا تم الوصول إلى هذا الحد.",
       "autoDetected": "تم اكتشافه تلقائيًا من المزود",
-      "connectionsLimit": "{{max}} الاتصالات"
+      "connectionsLimit": "{{max}} الاتصالات",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

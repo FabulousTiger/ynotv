@@ -1346,7 +1346,9 @@
       "maxConnections": "Maks. simultane veze",
       "maxConnectionsHint": "Maksimalan broj istovremenih streamova koji dozvoljava vaš provajder za ovaj izvor. Snimci koji se preklapaju će upozoriti ako se dostigne ovo ograničenje.",
       "autoDetected": "Automatski otkriveno od provajdera",
-      "connectionsLimit": "{{max}} veze"
+      "connectionsLimit": "{{max}} veze",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

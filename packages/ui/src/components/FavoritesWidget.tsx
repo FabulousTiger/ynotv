@@ -5,16 +5,19 @@ import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { useCurrentProgram, applyHomeCategoryFilterWords } from '../hooks/useChannels';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useWidgetChannelScroll } from '../hooks/useWidgetChannelScroll';
+import { useProviderStyles, type ProviderStyles } from '../hooks/useProviderStyles';
+import { ProviderTag } from './ProviderTag';
 import { db } from '../db';
 import './FavoritesWidget.css';
 
 interface FavoriteChannelItemProps {
   channel: StoredChannel;
+  providerStyles: ProviderStyles;
   onChannelClick: (channel: StoredChannel) => void;
   isCurrent?: boolean;
 }
 
-function FavoriteChannelItem({ channel, onChannelClick, isCurrent }: FavoriteChannelItemProps) {
+function FavoriteChannelItem({ channel, providerStyles, onChannelClick, isCurrent }: FavoriteChannelItemProps) {
   const currentProgram = useCurrentProgram(channel.stream_id);
 
   const handleClick = useCallback(() => {
@@ -36,7 +39,10 @@ function FavoriteChannelItem({ channel, onChannelClick, isCurrent }: FavoriteCha
       }}
       title={`${channel.name}${currentProgram ? ` - ${currentProgram.title}` : ''}`}
     >
-      <div className="favorite-channel-name">{channel.alias || channel.name}</div>
+      <div className="favorite-channel-name-line">
+        <span className="favorite-channel-name">{channel.alias || channel.name}</span>
+        <ProviderTag sourceId={channel.source_id} name={providerStyles.nameFor(channel.source_id)} color={providerStyles.colorFor(channel.source_id)} compact />
+      </div>
       {currentProgram && (
         <div className="favorite-channel-program">{currentProgram.title}</div>
       )}
@@ -64,6 +70,7 @@ export function FavoritesWidget({
   onMoveRight,
 }: FavoritesWidgetProps) {
   const { t } = useTranslation('widgets');
+  const providerStyles = useProviderStyles();
   const alwaysSortFavoritesAlphabetically = useSettingsStore((s) => s.alwaysSortFavoritesAlphabetically);
   const favoriteChannels = useLiveQuery(
     async () => {
@@ -132,6 +139,7 @@ export function FavoritesWidget({
           <FavoriteChannelItem
             key={channel.stream_id}
             channel={channel}
+            providerStyles={providerStyles}
             onChannelClick={onChannelClick}
             isCurrent={channel.stream_id === currentChannelId}
           />

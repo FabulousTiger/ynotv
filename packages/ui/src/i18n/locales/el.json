@@ -1346,7 +1346,9 @@
       "maxConnections": "Μέγιστες ταυτόχρονες συνδέσεις",
       "maxConnectionsHint": "Μέγιστες ταυτόχρονες ροές που επιτρέπονται από τον πάροχο σας για αυτήν την πηγή. Οι επικαλυπτόμενες εγγραφές θα προειδοποιήσουν εάν επιτευχθεί αυτό το όριο.",
       "autoDetected": "Αυτόματη ανίχνευση από τον πάροχο",
-      "connectionsLimit": "{{max}} συνδέσεις"
+      "connectionsLimit": "{{max}} συνδέσεις",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

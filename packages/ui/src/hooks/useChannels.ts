@@ -80,7 +80,7 @@ let cachedCategoryNameMap: Map<string, string> | null = null;
 let cachedCategoryVersion = -1;
 
 // Hook to get category name map - cached to avoid repeated DB calls
-function useCategoryNameMap(): Map<string, string> | null {
+export function useCategoryNameMap(): Map<string, string> | null {
   const { version } = useSourceVersion();
   const [categoryMap, setCategoryMap] = useState<Map<string, string> | null>(cachedCategoryNameMap);
 
