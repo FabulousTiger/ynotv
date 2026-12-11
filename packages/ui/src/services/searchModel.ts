@@ -1,4 +1,5 @@
 import { bucketOf, sortByProbe } from './probeRank';
+import type { StoredChannel } from '../db';
 import type { ProbeChannelResult } from './stream-probe';
 
 export type MatchKind = 'live' | 'upcoming' | 'name';
@@ -6,6 +7,7 @@ export type GroupMode = 'none' | 'provider' | 'category' | 'event';
 export type OrderMode = 'quality' | 'manual' | 'name' | 'source';
 
 export interface SearchRow {
+  channel: StoredChannel;
   key: string;
   sourceId: string;
   providerName: string;
@@ -14,11 +16,15 @@ export interface SearchRow {
   match: MatchKind;
   matchStartMs?: number;
   eventTitle?: string;
+  matchedProgramTitle?: string;
+  matchedProgramEndMs?: number;
+  nowProgramTitle?: string;
+  nextProgramTitle?: string;
   official?: boolean;
   probe?: ProbeChannelResult;
 }
 
-type RowStatus = 'alive' | 'dead' | 'waiting';
+export type RowStatus = 'alive' | 'dead' | 'waiting';
 
 export interface Filters {
   providers?: Set<string>;

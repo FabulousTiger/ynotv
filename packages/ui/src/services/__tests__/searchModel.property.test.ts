@@ -28,6 +28,7 @@ const row = fc.record({
   }), { nil: undefined }),
 }).map(({ streamId, probe, ...fields }): SearchRow => ({
   ...fields,
+  channel: { source_id: fields.sourceId, stream_id: streamId, name: fields.name, category_ids: [], direct_url: '' },
   key: `${fields.sourceId}::${streamId}`,
   providerName: fields.sourceId === 'a' ? 'Provider A' : 'Provider B',
   probe: probe && { ...probe, source_id: fields.sourceId, stream_id: streamId, name: fields.name, url: '' },

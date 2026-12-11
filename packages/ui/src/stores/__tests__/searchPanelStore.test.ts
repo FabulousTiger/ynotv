@@ -26,12 +26,27 @@ describe('searchPanelStore', () => {
   });
 
   it('sanitizes garbage and preserves valid fields', async () => {
-    const { sanitizeSearchPanel } = await import('../searchPanelStore');
+    const { emptyPanelFilters, sanitizeSearchPanel } = await import('../searchPanelStore');
+    const defaults = { enabled: false, tab: 'info', group: 'none', order: 'quality', filters: emptyPanelFilters };
     for (const value of [null, true, 'search', [], { enabled: 'true', tab: 'bogus' }]) {
-      expect(sanitizeSearchPanel(value)).toEqual({ enabled: false, tab: 'info' });
+      expect(sanitizeSearchPanel(value)).toEqual(defaults);
     }
-    expect(sanitizeSearchPanel({ enabled: true, tab: 42 })).toEqual({ enabled: true, tab: 'info' });
-    expect(sanitizeSearchPanel({ enabled: 1, tab: 'search', extra: 1 })).toEqual({ enabled: false, tab: 'search' });
+    expect(sanitizeSearchPanel({ enabled: true, tab: 42 })).toEqual({ ...defaults, enabled: true });
+    expect(sanitizeSearchPanel({ enabled: 1, tab: 'search', extra: 1 })).toEqual({ ...defaults, tab: 'search' });
+  });
+
+  it('validates group, order and filter values from persisted data', async () => {
+    const { sanitizeSearchPanel } = await import('../searchPanelStore');
+    expect(sanitizeSearchPanel({
+      group: 'event', order: 'manual',
+      filters: {
+        providers: ['a', 'a', ' ', 3], match: ['name', 'old', 'name'], status: 'alive',
+        categories: ['', 'Sports', 'Sports', null], highFps: true, hd: 'true',
+      },
+    })).toEqual({
+      enabled: false, tab: 'info', group: 'event', order: 'quality',
+      filters: { providers: ['a'], match: ['name'], status: [], categories: [''], highFps: true, hd: false },
+    });
   });
 
   it('sets the tab without changing whether the panel is enabled', async () => {
@@ -44,21 +59,26 @@ describe('searchPanelStore', () => {
     await searchPanelPersistence.flush();
   });
 
-  it('round trips both preferences through KV persistence', async () => {
-    const { useSearchPanelStore, searchPanelPersistence } = await import('../searchPanelStore');
+  it('round trips all preferences through KV persistence', async () => {
+    const { emptyPanelFilters, useSearchPanelStore, searchPanelPersistence } = await import('../searchPanelStore');
     await searchPanelPersistence.whenReady;
     useSearchPanelStore.getState().setEnabled(true);
     useSearchPanelStore.getState().setTab('search');
+    useSearchPanelStore.getState().setGroup('category');
+    useSearchPanelStore.getState().setOrder('source');
+    const filters = { ...emptyPanelFilters, providers: ['a'], categories: ['Sports'], hd: true };
+    useSearchPanelStore.getState().setFilters(filters);
     await searchPanelPersistence.flush();
 
-    expect(writeAppKv).toHaveBeenCalledWith('search-panel', '{"enabled":true,"tab":"search"}');
+    const savedPreferences = { enabled: true, tab: 'search', group: 'category', order: 'source', filters };
+    expect(writeAppKv).toHaveBeenCalledWith('search-panel', JSON.stringify(savedPreferences));
     const [, saved] = vi.mocked(writeAppKv).mock.calls[0]!;
     vi.mocked(loadAppKv).mockResolvedValue(saved);
     vi.resetModules();
 
     const reloaded = await import('../searchPanelStore');
     await reloaded.searchPanelPersistence.whenReady;
-    expect(reloaded.useSearchPanelStore.getState()).toMatchObject({ enabled: true, tab: 'search' });
+    expect(reloaded.useSearchPanelStore.getState()).toMatchObject(savedPreferences);
     await reloaded.searchPanelPersistence.flush();
   });
 });

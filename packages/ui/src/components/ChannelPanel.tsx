@@ -8,6 +8,8 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { useSearchPanelStore } from '../stores/searchPanelStore';
 import { InfoPaneTabs } from './InfoPaneTabs';
 import { SearchProbePanel } from './SearchProbePanel/SearchProbePanel';
+import { useProbeRun } from '../hooks/useProbeRun';
+import { buildSearchRows } from '../services/searchRows';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { useTimeGrid } from '../hooks/useTimeGrid';
 import { useVirtuosoListHeight } from '../hooks/useVirtuosoListHeight';
@@ -87,7 +89,7 @@ import { EpgShiftModal } from './EpgShiftModal';
 import { dbEvents } from '../db/sqlite-adapter';
 import { primaryRect } from '../hooks/useMultiview';
 import type { LayoutMode, ViewerSlot, MultiviewEngineMode } from '../hooks/useMultiview';
-import type { SendChannelToSlot } from '../services/slotTarget';
+import { isSendableSlot, type SendChannelToSlot } from '../services/slotTarget';
 import './ChannelPanel.css';
 import { formatChannelFullPath, formatChannelDisplayPath } from '../utils/channelPath';
 
@@ -540,7 +542,9 @@ export function ChannelPanel({
   onSetAudioVisualizerMode,
 }: ChannelPanelProps) {
   const { t } = useTranslation();
-  const { enabled: searchPanelEnabled, tab: infoPaneTab, setTab: setInfoPaneTab } = useSearchPanelStore();
+  const searchPanelEnabled = useSearchPanelStore((state) => state.enabled);
+  const infoPaneTab = useSearchPanelStore((state) => state.tab);
+  const setInfoPaneTab = useSearchPanelStore((state) => state.setTab);
   const infoPaneId = useId();
   const epgView = useEpgView();
   const epgThreeColumn = useEpgThreeColumn();
@@ -958,6 +962,33 @@ export function ChannelPanel({
   const allChannels = useMemo(() => allEntries.map((e) => e.channel), [allEntries]);
   const allHighlightIds = useMemo(() => new Set(allEntries.flatMap((e) => e.matchedProgramIds)), [allEntries]);
 
+  const searchPanelActive = searchPanelEnabled && Boolean(isSearchMode);
+  const previousPanelSearch = useRef(false);
+  useEffect(() => {
+    const searching = Boolean(isSearchMode);
+    if (searchPanelEnabled && previousPanelSearch.current !== searching) {
+      setInfoPaneTab(searching ? 'search' : 'info');
+    }
+    previousPanelSearch.current = searching;
+  }, [isSearchMode, searchPanelEnabled, setInfoPaneTab]);
+
+  const searchPanelRows = useMemo(() => {
+    if (!searchPanelActive) return [];
+    const nowMs = currentTime.getTime();
+    return buildSearchRows({
+      nameChannels: searchScope === 'epg' ? [] : searchChannels ?? [],
+      programEntries: [...liveChannels, ...upcomingChannels],
+      nowMs,
+      probeLookup: (channel) => cachedResultFor(probeEntries, channel, nowMs),
+      providerName: providerStyles.nameFor,
+      categoryLabel: (channel) => categoryLabelFor(channel, categoryNameMap),
+      schedules: searchChannelPrograms,
+    });
+  }, [searchPanelActive, currentTime, searchScope, searchChannels, liveChannels, upcomingChannels,
+    probeEntries, providerStyles, categoryNameMap, searchChannelPrograms]);
+  const searchPanelChannels = useMemo(() => searchPanelRows.map((row) => row.channel), [searchPanelRows]);
+  const searchPanelProbe = useProbeRun(searchPanelChannels, { enabled: searchPanelActive });
+
   // State for watchlist data
   const [watchlistPrograms, setWatchlistPrograms] = useState<Map<string, StoredProgram[]>>(new Map());
   const [watchlistChannels, setWatchlistChannels] = useState<Map<string, StoredChannel>>(new Map());
@@ -1306,6 +1337,7 @@ export function ChannelPanel({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
+      if (e.target instanceof Element && e.target.closest('.search-probe-panel')) return;
 
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
@@ -3718,7 +3750,17 @@ export function ChannelPanel({
           aria-labelledby={`${infoPaneId}-${infoPaneTab}`}
           tabIndex={0}
         >
-          {infoPaneTab === 'info' ? infoContent : <SearchProbePanel />}
+          {infoPaneTab === 'info' ? infoContent : (
+            <SearchProbePanel
+              rows={searchPanelRows}
+              query={isSearchMode ? searchQuery ?? '' : ''}
+              probe={searchPanelProbe}
+              onPlayMain={handleSearchChannelClick}
+              onSendToSlot={(slot, channel) => void onSendToSlot?.(slot, channel)}
+              canSendToSlot={(slot) => Boolean(onSendToSlot) && isSendableSlot(slot, currentLayout ?? 'main')}
+              providerStyles={providerStyles}
+            />
+          )}
         </div>
       </div>
     );

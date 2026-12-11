@@ -9,6 +9,7 @@ import type { ProbeChannelResult } from '../stream-probe';
 function row(id: string, fields: Partial<SearchRow> = {}, probe?: Partial<ProbeChannelResult>): SearchRow {
   const sourceId = fields.sourceId ?? 'p1';
   return {
+    channel: { source_id: sourceId, stream_id: id, name: id, category_ids: [], direct_url: '' },
     sourceId, key: `${sourceId}::${id}`, name: id, providerName: 'Zulu', categoryLabel: 'Sports',
     match: 'name', ...fields,
     probe: probe && { source_id: sourceId, stream_id: id, name: id, url: '', status: 'alive', ...probe },
