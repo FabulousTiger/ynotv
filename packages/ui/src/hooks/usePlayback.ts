@@ -8,6 +8,7 @@ import type { VodPlayInfo } from '../types/media';
 import { Bridge, registerOnAppClose, unregisterOnAppClose, resolveSubAssOverride } from '../services/tauri-bridge';
 import { resolvePlayUrl } from '../services/stream-resolver';
 import { connections, type Lease } from '../services/connectionManager';
+import { endEventPolicy, isRetryInProgress, releaseAfterReplacement, reserveMainPlayback, shouldHandleEnd } from '../services/playbackLeaseLifecycle';
 import { identityOf, isValidIdentity, type SlotIdentity } from '../services/slotTarget';
 import { addToRecentChannels } from '../utils/recentChannels';
 import { db, recordVodWatch, updateVodWatchProgress, getVodWatchProgress, recordEpisodeWatch, getEpisodeProgress, updateDvrRecordingProgress } from '../db';
@@ -227,10 +228,10 @@ async function tryLoadWithFallbacks(
   primaryUrl: string,
   isLive: boolean,
   userAgent: string | undefined,
-  attempt: { lease: Lease; ended: boolean },
+  load: (url: string) => Promise<Awaited<ReturnType<typeof Bridge.loadVideo>>>,
+  isCurrent: () => boolean,
 ): Promise<{ success: boolean; url: string; error?: string; superseded?: boolean }> {
   const superseded = { success: false, url: primaryUrl, superseded: true };
-  const isCurrent = () => pendingMainLoad === attempt && connections.getPlayback('main') === attempt.lease;
   logInfo('[Playback] Setting User-Agent:', userAgent || '(using default)');
 
   if (userAgent) {
@@ -243,8 +244,7 @@ async function tryLoadWithFallbacks(
 
   if (!isCurrent()) return superseded;
   logInfo('[Playback] Loading URL:', primaryUrl);
-  attempt.ended = false;
-  const result = await Bridge.loadVideo(primaryUrl, userAgent);
+  const result = await load(primaryUrl);
   if (!isCurrent()) return superseded;
 
   if (result.success) {
@@ -262,8 +262,7 @@ async function tryLoadWithFallbacks(
 
   for (const fallbackUrl of fallbacks) {
     logInfo('[Playback] Trying fallback:', fallbackUrl);
-    attempt.ended = false;
-    const fallbackResult = await Bridge.loadVideo(fallbackUrl, userAgent);
+    const fallbackResult = await load(fallbackUrl);
     if (!isCurrent()) return superseded;
     if (fallbackResult.success) {
       logInfo('[Playback] Fallback succeeded:', fallbackUrl);
@@ -276,43 +275,9 @@ async function tryLoadWithFallbacks(
   return { success: false, url: primaryUrl, error: errorMsg };
 }
 
-let pendingMainLoad: { lease: Lease; ended: boolean } | undefined;
-
-function onMainStreamEnded() {
-  const lease = connections.getPlayback('main');
-  if (pendingMainLoad && pendingMainLoad.lease === lease) pendingMainLoad.ended = true;
-  else lease?.release();
-}
-
-async function loadMainStream(
-  providerId: string | undefined,
-  streamId: string | undefined,
-  url: string,
-  isLive: boolean,
-  userAgent?: string,
-) {
-  const { lease } = connections.acquirePlayback(providerId || 'unknown', 'main', streamId);
-  const attempt = { lease, ended: false };
-  pendingMainLoad = attempt;
-  let loaded = false;
-  try {
-    const result = await tryLoadWithFallbacks(url, isLive, userAgent, attempt);
-    loaded = result.success;
-    return result;
-  } finally {
-    if (pendingMainLoad === attempt) pendingMainLoad = undefined;
-    if (!loaded || attempt.ended) lease.release();
-  }
-}
-
-async function stopMainStream() {
-  const lease = connections.getPlayback('main');
-  pendingMainLoad = undefined;
-  try {
-    await Bridge.stop();
-  } finally {
-    lease?.release();
-  }
+interface PendingMainLoad {
+  lease: Lease | undefined;
+  ended: boolean;
 }
 
 function normalizeLangCode(code?: string): string {
@@ -1055,11 +1020,87 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     };
   }, [vodInfo, playing, duration]); // Dependencies control when to start/stop the interval
 
+  const loadIdRef = useRef(0);
+  const pendingMainLoadRef = useRef<PendingMainLoad | undefined>(undefined);
+  const nativeLoadRef = useRef<{
+    live: boolean;
+    markStarted(): void;
+    endId(): number | undefined;
+    clearLease(): void;
+  } | undefined>(undefined);
+
+  const invalidateMainLoad = useCallback(() => {
+    ++loadIdRef.current;
+    pendingMainLoadRef.current = undefined;
+    nativeLoadRef.current = undefined;
+  }, []);
+
+  const beginNativeLoad = useCallback((lease: Lease | undefined, live: boolean) => {
+    const loadId = ++loadIdRef.current;
+    let started = false;
+    nativeLoadRef.current = {
+      live,
+      markStarted() { started = true; },
+      endId() { return started && lease === connections.getPlayback('main') ? loadId : undefined; },
+      clearLease() { lease = undefined; },
+    };
+    return loadId;
+  }, []);
+
+  const loadMainStream = useCallback(async (
+    providerId: string | undefined,
+    streamId: string | undefined,
+    url: string,
+    isLive: boolean,
+    userAgent?: string,
+    { keepLease = false, withoutLease = false } = {},
+  ) => {
+    invalidateMainLoad();
+    const previous = connections.getPlayback('main');
+    const lease = reserveMainPlayback(connections, providerId, streamId, withoutLease) ?? previous;
+    const attempt = { lease, ended: false };
+    pendingMainLoadRef.current = attempt;
+    let loaded = false;
+    const isCurrent = () => pendingMainLoadRef.current === attempt && connections.getPlayback('main') === attempt.lease;
+    try {
+      const result = await tryLoadWithFallbacks(url, isLive, userAgent, (candidate) => {
+        attempt.ended = false;
+        beginNativeLoad(attempt.lease, isLive && !withoutLease);
+        return Bridge.loadVideo(candidate, userAgent);
+      }, isCurrent);
+      loaded = result.success;
+      return result;
+    } finally {
+      if (isCurrent()) {
+        pendingMainLoadRef.current = undefined;
+        if (withoutLease && loaded) {
+          releaseAfterReplacement(loaded, previous?.release);
+          // Keep tracking the trailer after the previous lease is gone.
+          nativeLoadRef.current?.clearLease();
+        } else if (!withoutLease && !keepLease && (!loaded || attempt.ended)) {
+          lease?.release();
+        }
+      }
+    }
+  }, [beginNativeLoad, invalidateMainLoad]);
+
+  const stopMainStream = useCallback(async (keepLease = false) => {
+    const lease = connections.getPlayback('main');
+    invalidateMainLoad();
+    try {
+      await Bridge.stop();
+    } finally {
+      if (!keepLease) lease?.release();
+    }
+  }, [invalidateMainLoad]);
+
   // Playback handlers
   const handleLoadStream = useCallback(async (
     channel: StoredChannel,
     options: { recoveryMode?: boolean } = {}
   ): Promise<boolean> => {
+    invalidateMainLoad();
+    const previous = connections.getPlayback('main');
     // Clear error immediately - stale errors from old channel will be ignored
     setError(null);
 
@@ -1077,10 +1118,11 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       loadingStartedAtRef.current = Date.now();
 
       // Clear last frame and reset state
-      stopMainStream().catch(() => {});
+      stopMainStream(true).catch(() => {});
       setPlaying(false);
       setPosition(0);
     }
+    const requestId = loadIdRef.current;
     setLoadInFlight(true);
     userPausedRef.current = false;
     if (options.recoveryMode) {
@@ -1097,6 +1139,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         resolved = await resolvePlayUrl(channel.source_id, channel.direct_url);
       } catch (e) {
         logError('Stalker resolution failed:', e);
+        if (!options.recoveryMode && requestId === loadIdRef.current && showLoadingScreenRef.current) previous?.release();
         setError(i18n.t('player:failedToResolveStalkerLink'));
         return false;
       }
@@ -1124,13 +1167,14 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         Bridge.setCastMetadata(channel.name, 'Live TV');
       }
 
-      if (currentChannelRef.current !== channel) return false;
+      if (requestId !== loadIdRef.current || currentChannelRef.current !== channel) return false;
       const result = await loadMainStream(
         channel.source_id,
         channel.stream_id,
         resolved.url,
         true,
-        resolved.userAgent
+        resolved.userAgent,
+        { keepLease: options.recoveryMode },
       );
 
       if (result.superseded) return false;
@@ -1191,7 +1235,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     } finally {
       setLoadInFlight(false);
     }
-  }, [notifyMainLoaded, resetHealthTracking, setIgnoreHttpErrors, suppressStatusUpdates]);
+  }, [invalidateMainLoad, loadMainStream, notifyMainLoaded, resetHealthTracking, setIgnoreHttpErrors, stopMainStream, suppressStatusUpdates]);
 
   // ── Retry helpers ──────────────────────────────────────────────────────────
 
@@ -1221,6 +1265,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     const handler = () => {
       logInfo('[Playback] Received intentional-stop signal — suppressing next stream-death retry');
       intentionallyStoppedRef.current = true;
+      invalidateMainLoad();
       connections.getPlayback('main')?.release();
       clearRetryTimers();
       clearWatchdog();
@@ -1229,7 +1274,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     };
     window.addEventListener('ynotv:intentional-stop', handler);
     return () => window.removeEventListener('ynotv:intentional-stop', handler);
-  }, [clearRetryTimers, clearWatchdog]);
+  }, [clearRetryTimers, clearWatchdog, invalidateMainLoad]);
 
   // When the popout closes, clear the intentional-stop flag so that the main
   // player can recover from stream failures normally again.
@@ -1248,7 +1293,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
    */
   const startRetryCountdown = useCallback(() => {
     const channel = currentChannelRef.current;
-    if (!channel) return;
+    if (!channel || intentionallyStoppedRef.current) return;
 
     if (retryAttemptRef.current >= maxRetriesRef.current) {
       logError('[Retry] Max retries reached, giving up');
@@ -1256,6 +1301,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       setRetryState(null);
       isRetryingRef.current = false;
       retryFailedDuringLoadRef.current = false;
+      connections.getPlayback('main')?.release();
       clearWatchdog();
       return;
     }
@@ -1267,7 +1313,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
 
     // Stop MPV immediately so the frozen video frame is cleared.
     // This is critical — without it the frozen frame sits on top of the overlay.
-    stopMainStream().catch(() => {});
+    stopMainStream(true).catch(() => {});
 
     // Show overlay with ramping countdown: attempt 1=1s, 2=2s, 3=3s, 4=4s, 5+=5s
     let countdown = Math.min(attempt, 5);
@@ -1287,10 +1333,13 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         // Reset position tracking so watchdog doesn't immediately re-fire
         resetHealthTracking(10_000); // give the reload time to connect and buffer
         retryFailedDuringLoadRef.current = false;
+        const playSeq = playChannelSeqRef.current;
+        const superseded = () => playSeq !== playChannelSeqRef.current || intentionallyStoppedRef.current;
 
         // Reload the stream
         handleLoadStream(channel, { recoveryMode: true })
           .then((loaded) => {
+            if (superseded()) return;
             const failedDuringLoad = retryFailedDuringLoadRef.current;
             retryFailedDuringLoadRef.current = false;
             if (loaded && !failedDuringLoad) {
@@ -1300,34 +1349,21 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
             } else {
               logWarn(`[Retry] Stream load failed on attempt ${attempt}`);
               isRetryingRef.current = false;
-              if (retryAttemptRef.current >= maxRetriesRef.current) {
-                logError('[Retry] Max retries reached, giving up');
-                setError(i18n.t('player:streamUnavailableMaxRetries'));
-                setRetryState(null);
-                clearWatchdog();
-              } else {
-                startRetryCountdown();
-              }
+              startRetryCountdown();
             }
           })
           .catch((err) => {
+            if (superseded()) return;
             logWarn(`[Retry] handleLoadStream threw on attempt ${attempt}:`, err);
             retryFailedDuringLoadRef.current = false;
             isRetryingRef.current = false;
-            if (retryAttemptRef.current >= maxRetriesRef.current) {
-              logError('[Retry] Max retries reached, giving up');
-              setError(i18n.t('player:streamUnavailableMaxRetries'));
-              setRetryState(null);
-              clearWatchdog();
-            } else {
-              startRetryCountdown();
-            }
+            startRetryCountdown();
           });
       } else {
         setRetryState({ isRetrying: true, countdown, attempt, maxRetries: maxRetriesRef.current });
       }
     }, 1000);
-  }, [clearRetryTimers, clearWatchdog, handleLoadStream, resetHealthTracking, setError]);
+  }, [clearRetryTimers, clearWatchdog, handleLoadStream, resetHealthTracking, setError, stopMainStream]);
 
   /**
    * Switch to a failover backup channel.
@@ -1366,7 +1402,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     });
 
     // Clear the frozen frame immediately
-    stopMainStream().catch(() => {});
+    stopMainStream(true).catch(() => {});
 
     // Switch immediately — the failover overlay stays visible until the new
     // stream finishes loading, so no artificial pause is needed.
@@ -1401,7 +1437,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     } finally {
       failoverSwitchingRef.current = false;
     }
-  }, [handleLoadStream, resetHealthTracking]);
+  }, [handleLoadStream, resetHealthTracking, stopMainStream]);
 
   /**
    * Entry point for both the event-based and watchdog-based stream failure detection.
@@ -1443,6 +1479,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       return;
     }
     streamFailureHandlingRef.current = true;
+    const playSeq = playChannelSeqRef.current;
+    const superseded = () => playSeq !== playChannelSeqRef.current || intentionallyStoppedRef.current;
 
     try {
       if (!failoverActiveRef.current) {
@@ -1460,13 +1498,14 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       // later backups are still available.
       while (currentChannelRef.current && failoverCycleStartStreamIdRef.current) {
         const candidates = await getFailoverCandidatesAfter(failoverCycleStartStreamIdRef.current);
+        if (superseded()) return;
         const nextChannel = candidates.find(
           candidate => !failoverAttemptedStreamIdsRef.current.has(candidate.stream_id)
         );
         if (!nextChannel) break;
 
         const loaded = await handleFailover(nextChannel);
-        if (loaded) return;
+        if (loaded || superseded()) return;
       }
 
       // Failover groups are circular: when the tail of the group is exhausted,
@@ -1478,6 +1517,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       const primary = await getPrimaryChannelForGroup(
         failoverCycleStartStreamIdRef.current ?? currentChannelRef.current.stream_id
       );
+      if (superseded()) return;
       if (primary) {
         logWarn('[Failover] End of group reached, rotating back to primary');
         failoverCycleStartStreamIdRef.current = primary.stream_id;
@@ -1487,19 +1527,20 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         setFailoverState(null);
 
         const loadedPrimary = await handleFailover(primary);
-        if (loadedPrimary) return;
+        if (loadedPrimary || superseded()) return;
 
         // If the primary fails immediately, continue through the rest of the
         // fresh cycle instead of falling into retry on the last backup.
         while (currentChannelRef.current && failoverCycleStartStreamIdRef.current) {
           const candidates = await getFailoverCandidatesAfter(failoverCycleStartStreamIdRef.current);
+          if (superseded()) return;
           const nextChannel = candidates.find(
             candidate => !failoverAttemptedStreamIdsRef.current.has(candidate.stream_id)
           );
           if (!nextChannel) break;
 
           const loaded = await handleFailover(nextChannel);
-          if (loaded) return;
+          if (loaded || superseded()) return;
         }
 
         logWarn('[Failover] All backups exhausted, falling back to retry on current stream');
@@ -1516,24 +1557,17 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       }
 
       // Standard retry path (no failover group configured)
-      if (retryAttemptRef.current >= maxRetriesRef.current) {
-        logError('[Retry] Max retries reached, giving up');
-        setError(i18n.t('player:streamUnavailableMaxRetries'));
-        setRetryState(null);
-        clearWatchdog();
-        return;
-      }
       startRetryCountdown();
     } finally {
-      streamFailureHandlingRef.current = false;
+      if (!superseded()) streamFailureHandlingRef.current = false;
     }
-  }, [handleFailover, startRetryCountdown, clearWatchdog, setError]);
+  }, [handleFailover, startRetryCountdown]);
 
   // Trailers can die a few seconds in when YouTube 403s the media segments
   // (bot detection / transient). handleStreamDied ignores VOD entirely, so
   // without this the trailer just stops. Re-resolve + reload up to 2 times;
   // a genuine natural end (played roughly the full duration) is never retried.
-  const maybeRetryTrailerStream = useCallback(async (): Promise<boolean> => {
+  const maybeRetryTrailerStream = useCallback(async (eventLoadId: number | undefined): Promise<boolean> => {
     const info = vodInfoRef.current;
     if (!info || (info.source_id !== 'trailer' && !isYouTubeUrl(info.url))) return false;
     if (intentionallyStoppedRef.current || userPausedRef.current) return false;
@@ -1555,6 +1589,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     logInfo(`[Trailer] Stream ended early (elapsed=${elapsed.toFixed(1)}s of ${dur}s), retrying ${trailerRetryCountRef.current}/2`);
     try {
       const resolved = await resolvePlayUrl(info.source_id, info.url);
+      if (!shouldHandleEnd(loadIdRef.current, eventLoadId)) return true;
       if (resolved.url.startsWith('infoHash:')) return false;
       suppressStatusUpdates?.(1500);
       setIgnoreHttpErrors(true);
@@ -1578,7 +1613,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
           // Keep the original stream URL if it cannot be augmented.
         }
       }
-      const result = await loadMainStream(info.source_id, info.mediaId, playbackUrl, false, resolved.userAgent);
+      const result = await loadMainStream(info.source_id, info.mediaId, playbackUrl, false, resolved.userAgent, { withoutLease: true });
       if (result.superseded) return true;
       if (!result.success) {
         logWarn('[Trailer] Retry failed to load:', result.error);
@@ -1593,7 +1628,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       logWarn('[Trailer] Retry threw:', err);
       return false;
     }
-  }, [setIgnoreHttpErrors, setPosition, setDuration, setPlaying, suppressStatusUpdates]);
+  }, [loadMainStream, setIgnoreHttpErrors, setPosition, setDuration, setPlaying, suppressStatusUpdates]);
 
   // ── mpv-stream-ended / mpv-end-file-error / mpv-http-error listeners ───────
   // All three failure signals route through handleStreamDied so failover runs.
@@ -1604,20 +1639,43 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     let unlistenEndFileError: (() => void) | null = null;
     let unlistenHttpError: (() => void) | null = null;
     let unlistenMpvError: (() => void) | null = null;
+    let unlistenStarted: (() => void) | null = null;
     let disposed = false;
 
+    const eventLoadId = () => nativeLoadRef.current?.endId();
+    const onMainStreamEnded = () => {
+      const willRecover = nativeLoadRef.current?.live === true &&
+        (useEventBasedReconnectRef.current || stallDetectionEnabledRef.current) &&
+        recoveryArmedRef.current && !!currentChannelRef.current && !vodInfoRef.current &&
+        !catchupInfoRef.current && !intentionallyStoppedRef.current && !userPausedRef.current;
+      if (isRetryInProgress(isRetryingRef.current, failoverSwitchingRef.current || streamFailureHandlingRef.current, willRecover)) return;
+      const pending = pendingMainLoadRef.current;
+      if (pending) pending.ended = true;
+      else connections.getPlayback('main')?.release();
+    };
+
     import('@tauri-apps/api/event').then(({ listen }) => {
+      // Native events arrive without a load ID. File-loaded is the earliest
+      // start signal exported by both MPV engines.
+      listen('mpv-file-loaded', () => nativeLoadRef.current?.markStarted()).then((fn) => {
+        if (disposed) fn();
+        else unlistenStarted = fn;
+      });
       listen('mpv-stream-ended', async () => {
-        if (!Bridge.getIsCasting?.()) onMainStreamEnded();
+        const id = eventLoadId();
+        if (Bridge.getIsCasting?.()) return;
+        // Only the lease bookkeeping is gated by the load match; failure handling must also
+        // run for a stream that fails before mpv reports file-loaded.
+        if (endEventPolicy(loadIdRef.current, id, nativeLoadRef.current?.live).releaseLease) onMainStreamEnded();
         if (!useEventBasedReconnectRef.current) {
           logInfo('[Retry] Ignoring mpv-stream-ended event (event-based reconnect disabled)');
           return;
         }
         logInfo('[Retry] Received mpv-stream-ended event');
-        if (await maybeRetryTrailerStream()) {
+        if (await maybeRetryTrailerStream(id)) {
           return;
         }
-        handleStreamDied();
+        if (endEventPolicy(loadIdRef.current, eventLoadId(), nativeLoadRef.current?.live).handleFailure) handleStreamDied();
       }).then((fn) => {
         if (disposed) fn();
         else unlistenEnded = fn;
@@ -1629,7 +1687,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
           return;
         }
         logInfo('[Retry] Received mpv-end-file-error event');
-        handleStreamDied();
+        if (endEventPolicy(loadIdRef.current, eventLoadId(), nativeLoadRef.current?.live).handleFailure) handleStreamDied();
       }).then((fn) => {
         if (disposed) fn();
         else unlistenEndFileError = fn;
@@ -1651,20 +1709,21 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
           return;
         }
         logInfo(`[Retry] Received mpv-http-error event: ${reason}`);
-        handleStreamDied();
+        if (endEventPolicy(loadIdRef.current, eventLoadId(), nativeLoadRef.current?.live).handleFailure) handleStreamDied();
       }).then((fn) => {
         if (disposed) fn();
         else unlistenHttpError = fn;
       });
 
       listen('mpv-error', () => {
-        if (!Bridge.getIsCasting?.()) onMainStreamEnded();
+        if (Bridge.getIsCasting?.()) return;
+        if (endEventPolicy(loadIdRef.current, eventLoadId(), nativeLoadRef.current?.live).releaseLease) onMainStreamEnded();
         if (!useEventBasedReconnectRef.current) {
           logInfo('[Retry] Ignoring mpv-error event (event-based reconnect disabled)');
           return;
         }
         logInfo('[Retry] Received mpv-error event');
-        handleStreamDied();
+        if (endEventPolicy(loadIdRef.current, eventLoadId(), nativeLoadRef.current?.live).handleFailure) handleStreamDied();
       }).then((fn) => {
         if (disposed) fn();
         else unlistenMpvError = fn;
@@ -1677,6 +1736,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       unlistenEndFileError?.();
       unlistenHttpError?.();
       unlistenMpvError?.();
+      unlistenStarted?.();
     };
   }, [handleStreamDied, isIgnoringHttpErrors, maybeRetryTrailerStream]);
 
@@ -2568,6 +2628,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   }, [playing, startAutoSelectPolling]);
 
   const handlePlayCatchup = useCallback(async (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, programDesc?: string) => {
+    intentionallyStoppedRef.current = false;
     const startPaddingMs = catchupStartPaddingRef.current * 60_000;
     const endPaddingMs = catchupEndPaddingRef.current * 60_000;
     const adjustedStartTimeMs = startTimeMs - startPaddingMs;
@@ -2691,7 +2752,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       setCatchupInfo({ channelId: channel.stream_id, programTitle, startTime: adjustedStartTimeMs, duration: adjustedDurationMinutes, programDesc });
       setPlaying(true);
     }
-  }, [vodInfo, position, duration, clearPendingSeeks, suppressStatusUpdates]);
+  }, [vodInfo, position, duration, clearPendingSeeks, loadMainStream, suppressStatusUpdates]);
 
   const handleCatchupSeek = useCallback(async (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, seekSeconds: number, programDesc?: string) => {
     seekingRef.current = true;
@@ -2705,6 +2766,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   }, [handlePlayCatchup, clearPendingSeeks]);
 
   const handlePlayVod = useCallback(async (info: VodPlayInfo, onCloseView?: () => void) => {
+    intentionallyStoppedRef.current = false;
     setError(null);
     setCatchupInfo(null);
     clearPendingSeeks();
@@ -2786,7 +2848,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         // Keep the original stream URL if it cannot be augmented.
       }
     }
-    const result = await loadMainStream(info.source_id, info.mediaId, jellyfinPlayUrl, false, resolved.userAgent);
+    const result = await loadMainStream(info.source_id, info.mediaId, jellyfinPlayUrl, false, resolved.userAgent, { withoutLease: isTrailer });
     if (result.superseded) return false;
       if (!result.success) {
       setIgnoreHttpErrors(false);
@@ -3007,7 +3069,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       onCloseView?.();
       return true;
     }
-  }, [setIgnoreHttpErrors, setPosition, setDuration, clearPendingSeeks, suppressStatusUpdates]);
+  }, [setIgnoreHttpErrors, setPosition, setDuration, clearPendingSeeks, loadMainStream, suppressStatusUpdates]);
 
   // Merge late-resolved metadata into the active play (e.g. Jellyfin
   // ProviderIds that arrive after playback already started). The optional
@@ -3031,6 +3093,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   }, []);
 
   const handlePlayRecording = useCallback(async (recording: import('../db').DvrRecording, onCloseView?: () => void) => {
+    intentionallyStoppedRef.current = false;
     setError(null);
     clearPendingSeeks();
 
@@ -3083,10 +3146,20 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         Bridge.setCastMetadata(recording.program_title, 'DVR Recording');
       }
       const previous = connections.getPlayback('main');
-      pendingMainLoad = undefined;
-      const result = await Bridge.loadVideo(url).finally(() => previous?.release());
+      invalidateMainLoad();
+      const attempt = { lease: previous, ended: false };
+      pendingMainLoadRef.current = attempt;
+      const loadId = beginNativeLoad(previous, false);
+      const result = await Bridge.loadVideo(url).finally(() => {
+        if (pendingMainLoadRef.current === attempt) pendingMainLoadRef.current = undefined;
+      });
+      if (loadId !== loadIdRef.current) return;
+      const stillCurrent = previous === connections.getPlayback('main');
+      if (!stillCurrent) return;
+      releaseAfterReplacement(result.success, previous?.release);
 
       if (result.success) {
+        nativeLoadRef.current?.clearLease();
         setCurrentChannel({
           stream_id: `recording_${recording.id || 'download'}`,
           name: recording.program_title,
@@ -3130,9 +3203,16 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     } catch (error: any) {
       setError(translateNativeError(error?.message) || i18n.t('player:failedToPlayRecording'));
     }
-  }, [clearPendingSeeks, suppressStatusUpdates]);
+  }, [beginNativeLoad, clearPendingSeeks, invalidateMainLoad, suppressStatusUpdates]);
 
   const handleStop = useCallback(async (completedDuration?: number) => {
+    ++playChannelSeqRef.current;
+    intentionallyStoppedRef.current = true;
+    invalidateMainLoad();
+    clearRetryTimers();
+    clearWatchdog();
+    isRetryingRef.current = false;
+    setRetryState(null);
     const stopPosition = completedDuration ?? position;
     const stopDuration = completedDuration ?? duration;
     // Save progress before stopping if playing VOD and initial seek is not pending
@@ -3246,7 +3326,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     recoveryArmedRef.current = false;
     userPausedRef.current = false;
     setFailoverState(null);
-  }, [vodInfo, position, duration, clearPendingSeeks, suppressStatusUpdates]);
+  }, [vodInfo, position, duration, clearPendingSeeks, clearRetryTimers, clearWatchdog, invalidateMainLoad, stopMainStream, suppressStatusUpdates]);
 
   const handleSeek = useCallback(async (seconds: number) => {
     seekingRef.current = true;

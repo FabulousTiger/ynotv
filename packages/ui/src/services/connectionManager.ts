@@ -27,6 +27,7 @@ export interface ConnectionManager {
     lease: Lease; preempted: Lease[]; conflict: boolean;
   };
   getPlayback(purpose: PlaybackPurpose): Lease | undefined;
+  swapLeases(purposeA: PlaybackPurpose, purposeB: PlaybackPurpose): void;
   tryAcquireProbe(providerId: string, onPreempt?: OnPreempt): Lease | null;
   waitForProbeSlot(providerId: string, signal?: AbortSignal, onPreempt?: OnPreempt): Promise<Lease | null>;
   snapshot(): Snapshot;
@@ -113,27 +114,43 @@ export function createConnectionManager({ limitFor }: { limitFor(providerId: str
     return [probe.lease];
   }
 
+  function putPlayback(purpose: PlaybackPurpose, providerId: string, streamId: string | undefined, id = String(++nextId)) {
+    const lease: Lease = {
+      id, providerId, purpose, streamId,
+      release() {
+        if (playback.get(purpose) !== lease) return;
+        playback.delete(purpose);
+        advance(providerId);
+        publish();
+      },
+    };
+    playback.set(purpose, lease);
+    return lease;
+  }
+
   return {
     acquirePlayback(providerId, purpose, streamId) {
       const previous = playback.get(purpose);
       playback.delete(purpose);
       const conflict = !hasCapacity(providerId);
-      const lease: Lease = {
-        id: String(++nextId), providerId, purpose, streamId,
-        release() {
-          if (playback.get(purpose) !== lease) return;
-          playback.delete(purpose);
-          advance(providerId);
-          publish();
-        },
-      };
-      playback.set(purpose, lease);
+      const lease = putPlayback(purpose, providerId, streamId);
       const preempted = preempt(providerId);
       if (previous) advance(previous.providerId);
       publish();
       return { lease, preempted, conflict };
     },
     getPlayback: (purpose) => playback.get(purpose),
+    swapLeases(purposeA, purposeB) {
+      if (purposeA === purposeB) return;
+      const a = playback.get(purposeA);
+      const b = playback.get(purposeB);
+      if (!a && !b) return;
+      playback.delete(purposeA);
+      playback.delete(purposeB);
+      if (a) putPlayback(purposeB, a.providerId, a.streamId, a.id);
+      if (b) putPlayback(purposeA, b.providerId, b.streamId, b.id);
+      publish();
+    },
     tryAcquireProbe,
     waitForProbeSlot(providerId, signal, onPreempt) {
       if (signal?.aborted) return Promise.resolve(null);

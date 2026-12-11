@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { connections, createConnectionManager, updateProviderConnectionLimits } from '../connectionManager';
+import { reserveMainPlayback } from '../playbackLeaseLifecycle';
 import { isTransientFailure, shouldCacheResult } from '../probeCache';
 import { withProviderProbe } from '../providerProbe';
 import { createProbeRun } from '../probeRun';
@@ -27,6 +28,54 @@ describe('connection manager', () => {
     lease.release();
     (await first)?.release();
     expect(await second).toMatchObject({ providerId: 'a', purpose: 'probe' });
+  });
+
+  it('swaps playback leases without granting a queued probe', async () => {
+    const manager = makeManager();
+    const main = manager.acquirePlayback('a', 'main', 'one').lease;
+    const slot = manager.acquirePlayback('b', 'slot2', 'two').lease;
+    const granted = vi.fn();
+    const waiting = manager.waitForProbeSlot('a').then(granted);
+    const published = vi.fn();
+    manager.subscribe(published);
+
+    manager.swapLeases('main', 'slot2');
+    main.release();
+    slot.release();
+    await Promise.resolve();
+    expect(granted).not.toHaveBeenCalled();
+    expect(published).toHaveBeenCalledTimes(1);
+    expect(manager.getPlayback('main')).toMatchObject({ id: slot.id, providerId: 'b', streamId: 'two', purpose: 'main' });
+    expect(manager.getPlayback('slot2')).toMatchObject({ id: main.id, providerId: 'a', streamId: 'one', purpose: 'slot2' });
+    manager.getPlayback('slot2')?.release();
+    await waiting;
+    expect(granted).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'a', purpose: 'probe' }));
+  });
+
+  it('moves a playback lease when the other purpose is empty', () => {
+    const manager = makeManager();
+    const lease = manager.acquirePlayback('a', 'main').lease;
+    manager.swapLeases('main', 'slot3');
+    expect(manager.getPlayback('main')).toBeUndefined();
+    expect(manager.getPlayback('slot3')).toMatchObject({ id: lease.id, purpose: 'slot3' });
+  });
+
+  it('holds a queued probe across retry until the main lease is finally released', async () => {
+    const manager = makeManager();
+    const { lease } = manager.acquirePlayback('a', 'main', 'one');
+    const granted = vi.fn();
+    const waiting = manager.waitForProbeSlot('a').then(granted);
+
+    await Promise.resolve(); // Between attempts, main still owns the connection.
+    expect(manager.getPlayback('main')).toBe(lease);
+    expect(granted).not.toHaveBeenCalled();
+    const retried = reserveMainPlayback(manager, 'a', 'one', false)!;
+    expect(retried).toBe(lease);
+    await Promise.resolve();
+    expect(granted).not.toHaveBeenCalled();
+    retried.release();
+    await waiting;
+    expect(granted).toHaveBeenCalledOnce();
   });
 
   it('reports playback conflicts and keeps providers independent', () => {

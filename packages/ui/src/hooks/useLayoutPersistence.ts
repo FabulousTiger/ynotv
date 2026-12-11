@@ -271,7 +271,8 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
       if (!slot?.channelUrl) return;
       const swapped = swapSlotContents(mainSlotRef.current, slot);
 
-      await baseSwapWithMain(slotId, currentSlots);
+      if (onLoadMainChannel) connections.swapLeases('main', `slot${slotId}`);
+      await baseSwapWithMain(slotId, currentSlots, !onLoadMainChannel);
       mainSlotRef.current = swapped.main;
       onLoadMainChannel?.(...slotLoadArgs(swapped.main));
 

@@ -200,7 +200,7 @@ export function useMultiview() {
     }, []);
 
     /** Swap: load a secondary slot's stream into the primary MPV and vice versa */
-    const swapWithMain = useCallback(async (slotId: 2 | 3 | 4, currentSlots: ViewerSlot[]) => {
+    const swapWithMain = useCallback(async (slotId: 2 | 3 | 4, currentSlots: ViewerSlot[], loadMain = true) => {
         const slot = currentSlots.find(s => s.id === slotId);
         if (!slot?.channelUrl) return;
 
@@ -213,15 +213,15 @@ export function useMultiview() {
         clearSubtitleIntent();
 
         // Load the secondary stream on Main MPV
-        const previous = connections.getPlayback('main');
-        const identity = swapped.main.identity;
-        const lease = identity ? connections.acquirePlayback(identity.sourceId, 'main', identity.streamId).lease : undefined;
-        try {
-            await invoke('mpv_load', { url: slot.channelUrl });
-        } catch (e) {
-            lease?.release();
+        if (loadMain) {
+            connections.swapLeases('main', `slot${slotId}`);
+            const lease = connections.getPlayback('main');
+            try {
+                await invoke('mpv_load', { url: slot.channelUrl });
+            } catch (e) {
+                lease?.release();
+            }
         }
-        previous?.release();
         mainSlotRef.current = swapped.main;
 
         // Put the old main stream into the secondary slot

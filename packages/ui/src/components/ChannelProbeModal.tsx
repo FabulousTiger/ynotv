@@ -126,6 +126,7 @@ export function ChannelProbeModal({
   const [progress, setProgress] = useState<ProbeProgress | null>(null);
   const [summary, setSummary] = useState<ProbeSummary | null>(null);
   const [results, setResults] = useState<ProbeChannelResult[]>([]);
+  const [waiting, setWaiting] = useState<ProbeChannelInput[]>([]);
   const activeSessionRef = useRef<ReturnType<typeof startProviderProbeBatch> | null>(null);
 
   // Results table UI & sort state
@@ -401,7 +402,7 @@ export function ChannelProbeModal({
       });
     }
 
-    activeSessionRef.current = startProviderProbeBatch(
+    const session = startProviderProbeBatch(
       inputs,
       {
         concurrency,
@@ -411,8 +412,11 @@ export function ChannelProbeModal({
         auto_save_badges: autoSaveBadges,
       },
       {
-        onProgress: setProgress,
+        onProgress: (value) => {
+          if (activeSessionRef.current === session) setProgress(value);
+        },
         onBatch: (batch) => {
+          if (activeSessionRef.current !== session) return;
           setResults((prev) => {
             const updated = [...prev];
             for (const item of batch) {
@@ -424,7 +428,7 @@ export function ChannelProbeModal({
           });
         },
         onFinished: (sum) => {
-          if (!activeSessionRef.current) return;
+          if (activeSessionRef.current !== session) return;
           activeSessionRef.current = null;
           setSummary(sum);
           setIsScanning(false);
@@ -444,7 +448,11 @@ export function ChannelProbeModal({
         }
       },
       (message) => useToastStore.getState().addToast(message, 'error'),
+      (rows) => {
+        if (activeSessionRef.current === session) setWaiting(rows);
+      },
     );
+    activeSessionRef.current = session;
   }, [sources, concurrency, timeoutSecs, maxRetries, autoSaveBadges, measureBitrate]);
 
   const handleStartProbe = useCallback(() => {
@@ -462,21 +470,21 @@ export function ChannelProbeModal({
 
   // Pause / Resume / Stop
   const handleTogglePause = useCallback(async () => {
-    if (!activeSessionRef.current) return;
-    if (isPaused) {
-      await activeSessionRef.current.resume();
-      setIsPaused(false);
-    } else {
-      await activeSessionRef.current.pause();
-      setIsPaused(true);
-    }
+    const session = activeSessionRef.current;
+    if (!session) return;
+    if (isPaused) await session.resume();
+    else await session.pause();
+    if (activeSessionRef.current === session) setIsPaused(!isPaused);
   }, [isPaused]);
 
   const handleCancelScan = useCallback(async () => {
-    if (activeSessionRef.current) {
-      await activeSessionRef.current.cancel();
+    const session = activeSessionRef.current;
+    if (session) {
+      await session.cancel();
+      if (activeSessionRef.current && activeSessionRef.current !== session) return;
       activeSessionRef.current = null;
     }
+    setWaiting([]);
     setIsScanning(false);
     setIsPaused(false);
   }, []);
@@ -1111,8 +1119,14 @@ export function ChannelProbeModal({
   );
 
   // Filtered results
+  const visibleWaiting = useMemo(() => activeTab === 'all' ? waiting.filter((row) => {
+    const query = searchQuery.trim().toLowerCase();
+    return row.name.toLowerCase().includes(query) || row.category_name?.toLowerCase().includes(query);
+  }) : [], [activeTab, searchQuery, waiting]);
   const filteredResults = useMemo(() => {
+    const waitingIds = new Set(waiting.map((row) => row.stream_id));
     return results.filter((r) => {
+      if (waitingIds.has(r.stream_id)) return false;
       // Tab filter
       if (activeTab === 'alive' && r.status !== 'alive') return false;
       if (activeTab === 'dead' && r.status !== 'dead') return false;
@@ -1138,7 +1152,7 @@ export function ChannelProbeModal({
 
       return true;
     });
-  }, [results, activeTab, searchQuery]);
+  }, [results, activeTab, searchQuery, waiting]);
 
   // Column Sort Handler
   const handleSort = useCallback((col: SortColumn) => {
@@ -1825,7 +1839,7 @@ export function ChannelProbeModal({
           </div>
 
           <div className="cpm-table-scroll">
-            {sortedResults.length > 0 ? (
+            {sortedResults.length > 0 || visibleWaiting.length > 0 ? (
               <table className="cpm-table">
                 <thead>
                   <tr>
@@ -1888,6 +1902,18 @@ export function ChannelProbeModal({
                   </tr>
                 </thead>
                 <tbody>
+                  {visibleWaiting.map((row) => (
+                    <tr key={`${row.source_id}:${row.stream_id}`}>
+                      <td><span className="cpm-status-pill pending">{t('waitingForProvider')}</span></td>
+                      <td>
+                        <div className="cpm-channel-cell">
+                          <span className="cpm-channel-name">{row.name}</span>
+                          {row.category_name && <span className="cpm-channel-category">{row.category_name}</span>}
+                        </div>
+                      </td>
+                      <td colSpan={9} />
+                    </tr>
+                  ))}
                   {sortedResults.map((res) => {
                     const quality = res.quality_label || res.resolution;
                     return (

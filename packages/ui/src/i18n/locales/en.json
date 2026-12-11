@@ -5244,6 +5244,7 @@
     "retryTitle": "Automatically retry a stream if it initially fails or returns dead",
     "probePaused": "Probe Paused",
     "probing": "Probing Streams...",
+    "waitingForProvider": "Waiting for provider",
     "probeCompleted": "Probe Completed",
     "progressCount": "{{current}} / {{total}} ({{percent}}%)",
     "chPerSec": "{{count}} ch/s",
