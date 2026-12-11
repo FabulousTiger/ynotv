@@ -404,7 +404,12 @@
     "resultsCount_many": "{{count}} rezultata",
     "resultsCount_two": "{{count}} rezultata",
     "resultsCount_zero": "{{count}} rezultata",
-    "syncPerformanceNote": "Tijekom sinkronizacije, performanse mogu biti sporije."
+    "syncPerformanceNote": "Tijekom sinkronizacije, performanse mogu biti sporije.",
+    "searchTabAll": "All",
+    "searchSortLabel": "Sort All results",
+    "searchSortSmart": "Smart (airing first)",
+    "searchSortName": "Name",
+    "searchSortQuality": "Quality (probe)"
   },
   "nav": {
     "epgButtons": {
@@ -5357,6 +5362,20 @@
     "rankClearCache": "Clear cache",
     "rankExportLog": "Export probe log (JSON)",
     "rankAgeJustNow": "just now",
-    "rankAgeMinutes": "{{minutes}} min ago"
+    "rankAgeMinutes": "{{minutes}} min ago",
+    "rankCopyLog": "Copy log to clipboard",
+    "rankExportSaved": "Saved to {{path}}",
+    "rankExportFailed": "Export failed: {{error}}",
+    "rankCopied": "Probe log copied to clipboard",
+    "rankHide": "Hide - probing continues",
+    "rankStopProbing": "Stop probing",
+    "rankBackgroundHint": "Closing this window (X) only hides it; probing continues. Use Stop probing to cancel.",
+    "rankChipRunning": "Probing {{current}} of {{total}}",
+    "rankChipRunningBest": "Probing {{current}} of {{total}} - best so far {{name}}",
+    "rankChipDone": "Probe done: {{done}} of {{total}}",
+    "rankChipDoneBest": "Probe done: {{done}} of {{total}} - best {{name}}",
+    "rankChipOpen": "Open Probe & rank",
+    "rankToastDone": "Probe & rank finished ({{count}} channels). Best: {{name}}",
+    "rankToastDoneNone": "Probe & rank finished ({{count}} channels), no live stream found"
   }
 }
