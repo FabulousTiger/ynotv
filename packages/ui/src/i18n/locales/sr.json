@@ -5379,6 +5379,7 @@
     "rankChipDoneBest": "Probe done: {{done}} of {{total}} - best {{name}}",
     "rankChipOpen": "Open Probe & rank",
     "rankToastDone": "Probe & rank finished ({{count}} channels). Best: {{name}}",
-    "rankToastDoneNone": "Probe & rank finished ({{count}} channels), no live stream found"
+    "rankToastDoneNone": "Probe & rank finished ({{count}} channels), no live stream found",
+    "waitingForProvider": "Waiting for provider"
   }
 }
