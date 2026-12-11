@@ -656,7 +656,9 @@
       "showVodLocal": "Helyi",
       "showVodLocalSub": "Jelenítse meg a „Helyi” könyvtár kategóriát az oldalsávon.",
       "showVodRecent": "Legutóbbi",
-      "showVodRecentSub": "Jelenítse meg a \"Legutóbbi\" kategóriát az oldalsávon."
+      "showVodRecentSub": "Jelenítse meg a \"Legutóbbi\" kategóriát az oldalsávon.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "Indítási viselkedés",
@@ -947,7 +949,9 @@
         "customGroups": "Egyéni csoportok",
         "searchCategories": "Kategóriák keresése…",
         "noCategoriesFound": "Nem található kategória",
-        "defaultCategoryHint": "Válassza ki a kezdő nézetet a LiveTV-hez. Kiválaszthat egy adott kategóriát, lejátszási lista forrást, egyéni csoportot, Kedvenceket, Megnézendőket vagy Minden csatornát."
+        "defaultCategoryHint": "Válassza ki a kezdő nézetet a LiveTV-hez. Kiválaszthat egy adott kategóriát, lejátszási lista forrást, egyéni csoportot, Kedvenceket, Megnézendőket vagy Minden csatornát.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "Kicsi (32px)",
@@ -4415,6 +4419,17 @@
       "fetching": "Szolgáltatói adatok lekérése...",
       "dismissHintEsc": "Automatikusan bezárul {{seconds}} mp múlva · Nyomja meg az Esc gombot",
       "dismissHint": "Automatikusan bezárul {{seconds}} mp múlva · Nyomja meg az Esc vagy {{key}} gombot"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

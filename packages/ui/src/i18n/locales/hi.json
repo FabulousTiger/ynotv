@@ -656,7 +656,9 @@
       "showVodLocal": "स्थानीय",
       "showVodLocalSub": "साइडबार में \"स्थानीय\" लाइब्रेरी श्रेणी दिखाएँ।",
       "showVodRecent": "हाल ही का",
-      "showVodRecentSub": "साइडबार में \"हाल ही की\" श्रेणी दिखाएँ।"
+      "showVodRecentSub": "साइडबार में \"हाल ही की\" श्रेणी दिखाएँ।",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "स्टार्टअप व्यवहार",
@@ -947,7 +949,9 @@
         "customGroups": "कस्टम समूह",
         "searchCategories": "श्रेणियाँ खोजें…",
         "noCategoriesFound": "कोई श्रेणी नहीं मिली",
-        "defaultCategoryHint": "LiveTV के लिए अपना शुरुआती दृश्य चुनें। आप एक विशिष्ट श्रेणी, प्लेलिस्ट स्रोत, कस्टम समूह, पसंदीदा, वॉचलिस्ट या सभी चैनल चुन सकते हैं।"
+        "defaultCategoryHint": "LiveTV के लिए अपना शुरुआती दृश्य चुनें। आप एक विशिष्ट श्रेणी, प्लेलिस्ट स्रोत, कस्टम समूह, पसंदीदा, वॉचलिस्ट या सभी चैनल चुन सकते हैं।",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "छोटा (32)",
@@ -4415,6 +4419,17 @@
       "fetching": "प्रदाता जानकारी प्राप्त हो रही है...",
       "dismissHintEsc": "{{seconds}}s में स्वतः बंद हो जाएगा · बंद करने के लिए Esc दबाएं",
       "dismissHint": "{{seconds}}s में स्वतः बंद हो जाएगा · बंद करने के लिए Esc या {{key}} दबाएं"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

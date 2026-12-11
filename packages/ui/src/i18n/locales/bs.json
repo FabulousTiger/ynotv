@@ -656,7 +656,9 @@
       "showVodLocal": "Lokalno",
       "showVodLocalSub": "Prikaži kategoriju biblioteke \"Lokalna\" na bočnoj traci.",
       "showVodRecent": "Nedavno",
-      "showVodRecentSub": "Prikaži kategoriju \"Nedavne\" na bočnoj traci."
+      "showVodRecentSub": "Prikaži kategoriju \"Nedavne\" na bočnoj traci.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "Ponašanje pri pokretanju",
@@ -947,7 +949,9 @@
         "customGroups": "Prilagođene grupe",
         "searchCategories": "Pretraži kategorije…",
         "noCategoriesFound": "Nema pronađenih kategorija",
-        "defaultCategoryHint": "Odaberite početni prikaz za LiveTV. Možete odabrati određenu kategoriju, izvor liste, prilagođenu grupu, Favorite, Listu za gledanje ili Sve kanale."
+        "defaultCategoryHint": "Odaberite početni prikaz za LiveTV. Možete odabrati određenu kategoriju, izvor liste, prilagođenu grupu, Favorite, Listu za gledanje ili Sve kanale.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "Mali (32px)",
@@ -4415,6 +4419,17 @@
       "fetching": "Preuzimanje informacija...",
       "dismissHintEsc": "Automatski se zatvara za {{seconds}}s · Pritisnite Esc za zatvaranje",
       "dismissHint": "Automatski se zatvara za {{seconds}}s · Pritisnite Esc ili {{key}} za zatvaranje"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

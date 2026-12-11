@@ -99,6 +99,59 @@
     flex-shrink: 0;
 }
 
+.multiview-provider-tag,
+.multiview-provider-details {
+    position: absolute;
+    left: 8px;
+    z-index: 11;
+    max-width: calc(100% - 16px);
+}
+
+.multiview-provider-tag {
+    top: 8px;
+    display: flex;
+}
+
+.multiview-provider-tag .provider-tag,
+.multiview-provider-detail-name .provider-tag {
+    max-inline-size: 100%;
+}
+
+.multiview-provider-tag .provider-tag {
+    background: color-mix(in srgb, var(--c) 20%, rgb(0 0 0 / 65%));
+    font-size: 10px;
+}
+
+.multiview-provider-warning .provider-tag {
+    border-color: #fbbf24;
+}
+
+.multiview-provider-details {
+    top: 29px;
+    box-sizing: border-box;
+    visibility: hidden;
+    display: grid;
+    gap: 3px;
+    width: max-content;
+    max-height: calc(100% - 36px);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: rgb(0 0 0 / 85%);
+    color: #fff;
+    font-size: 11px;
+}
+
+.multiview-cell-container:hover .multiview-provider-details,
+.multiview-cell-container:focus-within .multiview-provider-details {
+    visibility: visible;
+}
+
+.multiview-provider-conflict {
+    color: #fbbf24;
+}
+
 /* ── Clean Borderless Multiview Control Bar Overlay ── */
 .multiview-cell-controls {
     position: absolute;
@@ -126,6 +179,7 @@
 
 /* Hover reveal on cell container */
 .multiview-cell-container:hover .multiview-cell-controls,
+.multiview-cell-container:focus-within .multiview-cell-controls,
 .canvas-cell-container:hover .multiview-cell-controls,
 .hls-cell-container:hover .multiview-cell-controls,
 .multiview-cell-controls:hover {

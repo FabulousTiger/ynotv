@@ -200,6 +200,8 @@ export interface AppSettings {
     rememberLastChannels?: boolean;
     savedLayoutState?: SavedLayoutState;
     startupView?: 'none' | 'guide' | 'movies' | 'series' | 'dvr' | 'sports' | 'calendar' | 'stremio' | 'nuvio';
+    providerOnlyMode?: boolean;
+    multiviewProviderTag?: boolean;
     searchResultsOrder?: 'default' | 'alphabetical';
     // Advanced search settings
     advancedSearchScope?: 'channels' | 'epg' | 'both';

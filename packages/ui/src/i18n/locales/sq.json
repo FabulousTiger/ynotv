@@ -656,7 +656,9 @@
       "showVodLocal": "Lokale",
       "showVodLocalSub": "Shfaq kategorinë e bibliotekës \"Local\" në shiritin anësor.",
       "showVodRecent": "E fundit",
-      "showVodRecentSub": "Shfaq kategorinë \"Të fundit\" në shiritin anësor."
+      "showVodRecentSub": "Shfaq kategorinë \"Të fundit\" në shiritin anësor.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "Sjellja në nisje",
@@ -947,7 +949,9 @@
         "customGroups": "Grupet e personalizuara",
         "searchCategories": "Kërko kategori…",
         "noCategoriesFound": "Nuk u gjet asnjë kategori",
-        "defaultCategoryHint": "Zgjidhni pamjen fillestare për LiveTV. Mund të zgjidhni një kategori specifike, burim liste, grup të personalizuar, Të preferuarat, Listën e shikimit ose Të gjitha kanalet."
+        "defaultCategoryHint": "Zgjidhni pamjen fillestare për LiveTV. Mund të zgjidhni një kategori specifike, burim liste, grup të personalizuar, Të preferuarat, Listën e shikimit ose Të gjitha kanalet.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "I vogël (32px)",
@@ -4415,6 +4419,17 @@
       "fetching": "Duke marrë informacionin e ofruesit...",
       "dismissHintEsc": "Mbyllet automatikisht për {{seconds}}s · Shtypni Esc për të mbyllur",
       "dismissHint": "Mbyllet automatikisht për {{seconds}}s · Shtypni Esc ose {{key}} për të mbyllur"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

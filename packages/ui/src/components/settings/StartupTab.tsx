@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import type { LayoutMode } from '../../hooks/useMultiview';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { fallbackView, visibleViews } from '../../services/providerOnly';
 
 export interface SavedLayoutState {
   layout: LayoutMode;
@@ -27,6 +29,8 @@ interface StartupTabProps {
   onStartupViewChange: (value: 'none' | 'guide' | 'movies' | 'series' | 'dvr' | 'sports' | 'calendar' | 'stremio' | 'nuvio') => void;
 }
 
+const STARTUP_VIEWS = ['none', 'guide', 'movies', 'series', 'sports', 'calendar', 'dvr', 'stremio', 'nuvio'] as const;
+
 export function StartupTab({
   rememberLastChannels,
   reopenLastOnStartup,
@@ -37,6 +41,7 @@ export function StartupTab({
   onStartupViewChange,
 }: StartupTabProps) {
   useTranslation();
+  const providerOnlyMode = useSettingsStore((s) => s.providerOnlyMode);
   const [localValue, setLocalValue] = useState(rememberLastChannels);
   const [localReopenValue, setLocalReopenValue] = useState(reopenLastOnStartup);
 
@@ -113,7 +118,7 @@ export function StartupTab({
             </div>
           </div>
           <select
-            value={startupView}
+            value={fallbackView(startupView, providerOnlyMode)}
             onChange={(e) => onStartupViewChange(e.target.value as StartupTabProps['startupView'])}
             style={{
               marginLeft: '1rem',
@@ -127,15 +132,9 @@ export function StartupTab({
               minWidth: '140px',
             }}
           >
-            <option value="none">{i18n.t('settings:startup.views.none')}</option>
-            <option value="guide">{i18n.t('settings:startup.views.guide')}</option>
-            <option value="movies">{i18n.t('settings:startup.views.movies')}</option>
-            <option value="series">{i18n.t('settings:startup.views.series')}</option>
-            <option value="sports">{i18n.t('settings:startup.views.sports')}</option>
-            <option value="calendar">{i18n.t('settings:startup.views.calendar')}</option>
-            <option value="dvr">{i18n.t('settings:startup.views.dvr')}</option>
-            <option value="stremio">{i18n.t('settings:startup.views.stremio')}</option>
-            <option value="nuvio">{i18n.t('settings:startup.views.nuvio')}</option>
+            {visibleViews(STARTUP_VIEWS, providerOnlyMode).map((view) => (
+              <option key={view} value={view}>{i18n.t(`settings:startup.views.${view}`)}</option>
+            ))}
           </select>
         </div>
 

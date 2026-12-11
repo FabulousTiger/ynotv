@@ -656,7 +656,9 @@
       "showVodLocal": "مقامی",
       "showVodLocalSub": "سائڈبار میں \"مقامی\" لائبریری زمرہ دکھائیں۔",
       "showVodRecent": "حالیہ",
-      "showVodRecentSub": "سائڈبار میں \"حالیہ\" زمرہ دکھائیں۔"
+      "showVodRecentSub": "سائڈبار میں \"حالیہ\" زمرہ دکھائیں۔",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "اسٹارٹ اپ رویہ",
@@ -947,7 +949,9 @@
         "customGroups": "اپنی مرضی کے گروپ",
         "searchCategories": "زمرے تلاش کریں…",
         "noCategoriesFound": "کوئی زمرہ نہیں ملا",
-        "defaultCategoryHint": "LiveTV کے لیے اپنا ابتدائی منظر منتخب کریں۔ آپ ایک مخصوص زمرہ، پلے لسٹ ماخذ، حسب ضرورت گروپ، پسندیدہ، واچ لسٹ، یا تمام چینلز منتخب کر سکتے ہیں۔"
+        "defaultCategoryHint": "LiveTV کے لیے اپنا ابتدائی منظر منتخب کریں۔ آپ ایک مخصوص زمرہ، پلے لسٹ ماخذ، حسب ضرورت گروپ، پسندیدہ، واچ لسٹ، یا تمام چینلز منتخب کر سکتے ہیں۔",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "چھوٹا (32px)",
@@ -4415,6 +4419,17 @@
       "fetching": "معلومات حاصل کی جا رہی ہیں...",
       "dismissHintEsc": "{{seconds}} سیکنڈ میں خودکار بند ہو جائے گا · بند کرنے کے لیے Esc دبائیں",
       "dismissHint": "{{seconds}} سیکنڈ میں خودکار بند ہو جائے گا · بند کرنے کے لیے Esc یا {{key}} دبائیں"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

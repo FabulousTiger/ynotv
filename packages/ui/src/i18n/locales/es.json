@@ -656,7 +656,9 @@
       "showVodLocal": "Local",
       "showVodLocalSub": "Muestra la categoría de biblioteca \"Local\" en la barra lateral.",
       "showVodRecent": "Reciente",
-      "showVodRecentSub": "Muestra la categoría \"Reciente\" en la barra lateral."
+      "showVodRecentSub": "Muestra la categoría \"Reciente\" en la barra lateral.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "Comportamiento de inicio",
@@ -947,7 +949,9 @@
         "customGroups": "Grupos personalizados",
         "searchCategories": "Buscar categorías…",
         "noCategoriesFound": "No se encontraron categorías",
-        "defaultCategoryHint": "Selecciona la vista de inicio para LiveTV. Puedes elegir una categoría específica, fuente de lista, grupo personalizado, Favoritos, Lista de seguimiento o Todos los canales."
+        "defaultCategoryHint": "Selecciona la vista de inicio para LiveTV. Puedes elegir una categoría específica, fuente de lista, grupo personalizado, Favoritos, Lista de seguimiento o Todos los canales.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "Pequeño (32px)",
@@ -4415,6 +4419,17 @@
       "fetching": "Obteniendo información del proveedor...",
       "dismissHintEsc": "Se cierra automáticamente en {{seconds}}s · Presione Esc para cerrar",
       "dismissHint": "Se cierra automáticamente en {{seconds}}s · Presione Esc u {{key}} para cerrar"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

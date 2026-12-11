@@ -656,7 +656,9 @@
       "showVodLocal": "محلي",
       "showVodLocalSub": "إظهار فئة المكتبة \"المحلية\" في الشريط الجانبي.",
       "showVodRecent": "مؤخرًا",
-      "showVodRecentSub": "اعرض الفئة \"الأخيرة\" في الشريط الجانبي."
+      "showVodRecentSub": "اعرض الفئة \"الأخيرة\" في الشريط الجانبي.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "سلوك بدء التشغيل",
@@ -947,7 +949,9 @@
         "customGroups": "مجموعات مخصصة",
         "searchCategories": "ابحث عن الفئات…",
         "noCategoriesFound": "لم يتم العثور على فئات",
-        "defaultCategoryHint": "حدد طريقة العرض الافتراضية عند بدء LiveTV. يمكنك اختيار فئة معينة، أو مصدر قائمة تشغيل، أو مجموعة مخصصة، أو المفضلة، أو قائمة المشاهدة، أو جميع القنوات."
+        "defaultCategoryHint": "حدد طريقة العرض الافتراضية عند بدء LiveTV. يمكنك اختيار فئة معينة، أو مصدر قائمة تشغيل، أو مجموعة مخصصة، أو المفضلة، أو قائمة المشاهدة، أو جميع القنوات.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "صغير (32 بكسل)",
@@ -4415,6 +4419,17 @@
       "fetching": "جاري جلب معلومات الخادم...",
       "dismissHintEsc": "يختفي تلقائياً خلال {{seconds}} ثوانٍ · اضغط Esc للإغلاق",
       "dismissHint": "يختفي تلقائياً خلال {{seconds}} ثوانٍ · اضغط Esc أو {{key}} للإغلاق"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

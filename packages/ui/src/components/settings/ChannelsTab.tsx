@@ -73,6 +73,8 @@ export function ChannelsTab({
   showMode = 'all',
 }: ChannelsTabProps) {
   useTranslation();
+  const multiviewProviderTag = useSettingsStore((s) => s.multiviewProviderTag);
+  const setMultiviewProviderTag = useSettingsStore((s) => s.setMultiviewProviderTag);
   const setChannelSortOrder = useSetChannelSortOrder();
   const setCategorySortOrder = useSetCategorySortOrder();
   const setIncludeAllChannelsToPlaylist = useSetIncludeAllChannelsToPlaylist();
@@ -357,6 +359,23 @@ export function ChannelsTab({
                 <span className="toggle-slider" />
               </label>
             </div>
+          </div>
+
+          <div className="timeshift-settings" style={{ marginTop: '16px' }}>
+            <label className="timeshift-toggle-row">
+              <span className="timeshift-toggle-info">
+                <span className="timeshift-toggle-label">{i18n.t('settings:livetv.channels.multiviewProviderTag')}</span>
+                <span className="timeshift-toggle-sub">{i18n.t('settings:livetv.channels.multiviewProviderTagSub')}</span>
+              </span>
+              <span className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={multiviewProviderTag}
+                  onChange={(e) => setMultiviewProviderTag(e.target.checked)}
+                />
+                <span className="toggle-slider" />
+              </span>
+            </label>
           </div>
 
           <div className="timeshift-settings" style={{ marginTop: '16px' }}>

@@ -20,12 +20,14 @@ import { PlayIcon, PauseIcon, ReloadIcon, StopIcon, VolumeIcon, AspectRatioIcon 
 import { type AspectRatioMode, getAspectRatioLabel } from '../../services/tauri-bridge';
 import { connections } from '../../services/connectionManager';
 import type { SlotIdentity } from '../../services/slotTarget';
+import { CellProviderOverlay, type CellProviderDetails } from './CellProviderOverlay';
 import './multiviewCellShared.css';
 import './HlsMultiviewCell.css';
 
 interface HlsMultiviewCellProps {
     slotId: 2 | 3 | 4;
     identity?: SlotIdentity | null;
+    providerDetails: CellProviderDetails;
     channelName: string | null;
     channelUrl: string | null;
     sourceName: string | null;
@@ -39,6 +41,7 @@ interface HlsMultiviewCellProps {
 export function HlsMultiviewCell({
     slotId,
     identity,
+    providerDetails,
     channelName,
     channelUrl,
     sourceName,
@@ -65,6 +68,7 @@ export function HlsMultiviewCell({
     const [volume, setVolume] = useState(100);
     const [muted, setMuted] = useState(true);
     const [hlsError, setHlsError] = useState<string | null>(null);
+    const [buffering, setBuffering] = useState(true);
     const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
     // includeSourceInSearch is a settings-store field — subscribe instead of
     // paying an IPC getSettings round-trip on mount (mirrors MultiviewCell).
@@ -93,6 +97,7 @@ export function HlsMultiviewCell({
         const video = videoRef.current;
         if (!video) return;
 
+        setBuffering(true);
         destroyHls();
         if (fatalRetryTimerRef.current) {
             clearTimeout(fatalRetryTimerRef.current);
@@ -310,7 +315,10 @@ export function HlsMultiviewCell({
     }, [showSourceName, sourceName, channelName]);
 
     return (
-        <div className={`multiview-cell-container hls-cell-container${active ? ' hls-cell-active' : ''}`}>
+        <div
+            className={`multiview-cell-container hls-cell-container${active ? ' hls-cell-active' : ''}`}
+            tabIndex={active || identity ? 0 : undefined}
+        >
             {/* Real <video> element — visible to the browser compositor */}
             <video
                 ref={videoRef}
@@ -320,6 +328,8 @@ export function HlsMultiviewCell({
                 playsInline
                 onPlay={() => setPlaying(true)}
                 onPause={() => setPlaying(false)}
+                onWaiting={() => setBuffering(true)}
+                onPlaying={() => setBuffering(false)}
             />
 
             {/* Transparent interaction overlay — same id used by geometry helpers */}
@@ -354,6 +364,16 @@ export function HlsMultiviewCell({
                     </div>
                 )}
             </div>
+
+            {(active || identity) && (
+                <CellProviderOverlay
+                    {...providerDetails}
+                    identity={identity}
+                    sourceName={sourceName}
+                    channelName={channelName}
+                    state={!active ? 'idle' : hlsError ? 'unavailable' : buffering ? 'buffering' : playing ? 'playing' : 'paused'}
+                />
+            )}
 
             {/* Error badge — sits above the video, below controls bar */}
             {active && hlsError && (

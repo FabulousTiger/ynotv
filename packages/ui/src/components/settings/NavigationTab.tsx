@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { visibleViews } from '../../services/providerOnly';
 import './PlaybackTab.css'; // Reuse existing tab styles
 
 interface NavigationTabProps {
@@ -108,6 +109,8 @@ export function NavigationTab({
   showVodRecent,
   onShowVodRecentChange,
 }: NavigationTabProps) {
+  const providerOnlyMode = useSettingsStore((s) => s.providerOnlyMode);
+  const setProviderOnlyMode = useSettingsStore((s) => s.setProviderOnlyMode);
   const [activeSubTab, setActiveSubTab] = useState<'titlebar' | 'category' | 'vod' | 'epg'>('titlebar');
   const { t } = useTranslation('nav');
   const storeShowVodAll = useSettingsStore((s) => s.showVodAll);
@@ -206,7 +209,22 @@ export function NavigationTab({
               {i18n.t('settings:navigation.mainNavDescription')}
             </p>
 
-            {NAV_ITEMS.map((item) => (
+            <label className="timeshift-toggle-row">
+              <span className="timeshift-toggle-info">
+                <span className="timeshift-toggle-label">{i18n.t('settings:navigation.providerOnlyMode')}</span>
+                <span className="timeshift-toggle-sub">{i18n.t('settings:navigation.providerOnlyModeSub')}</span>
+              </span>
+              <span className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={providerOnlyMode}
+                  onChange={(e) => setProviderOnlyMode(e.target.checked)}
+                />
+                <span className="toggle-slider" />
+              </span>
+            </label>
+
+            {visibleViews(NAV_ITEMS, providerOnlyMode).map((item) => (
               <div
                 key={item.id}
                 style={{

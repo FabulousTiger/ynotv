@@ -1456,6 +1456,17 @@
       "fetching": "Đang tải thông tin...",
       "dismissHintEsc": "Tự động đóng sau {{seconds}}s · Nhấn Esc để đóng",
       "dismissHint": "Tự động đóng sau {{seconds}}s · Nhấn Esc hoặc {{key}} để đóng"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "subtitles": {
@@ -2313,7 +2324,9 @@
       "showVodLocal": "Địa phương",
       "showVodLocalSub": "Hiển thị danh mục thư viện \"Địa phương\" trong thanh bên.",
       "showVodRecent": "Gần đây",
-      "showVodRecentSub": "Hiển thị danh mục \"Gần đây\" trong thanh bên."
+      "showVodRecentSub": "Hiển thị danh mục \"Gần đây\" trong thanh bên.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "Hành vi khởi động",
@@ -2651,7 +2664,9 @@
         "customGroups": "Nhóm tùy chỉnh",
         "searchCategories": "Tìm danh mục…",
         "noCategoriesFound": "Không tìm thấy danh mục",
-        "defaultCategoryHint": "Chọn chế độ xem khởi động cho LiveTV. Bạn có thể chọn một danh mục cụ thể, nguồn danh sách phát, nhóm tùy chỉnh, Mục yêu thích, Danh sách xem hoặc Tất cả kênh."
+        "defaultCategoryHint": "Chọn chế độ xem khởi động cho LiveTV. Bạn có thể chọn một danh mục cụ thể, nguồn danh sách phát, nhóm tùy chỉnh, Mục yêu thích, Danh sách xem hoặc Tất cả kênh.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "Nhỏ (32px)",

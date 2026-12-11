@@ -656,7 +656,9 @@
       "showVodLocal": "Локальна",
       "showVodLocalSub": "Покажіть категорію бібліотеки «Локальна» на бічній панелі.",
       "showVodRecent": "Нещодавні",
-      "showVodRecentSub": "Покажіть категорію «Нещодавні» на бічній панелі."
+      "showVodRecentSub": "Покажіть категорію «Нещодавні» на бічній панелі.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "Поведінка при запуску",
@@ -947,7 +949,9 @@
         "customGroups": "Власні групи",
         "searchCategories": "Пошук категорій…",
         "noCategoriesFound": "Категорії не знайдено",
-        "defaultCategoryHint": "Виберіть початковий вигляд для LiveTV. Ви можете вибрати певну категорію, джерело списку відтворення, спеціальну групу, Вибране, Список перегляду або Усі канали."
+        "defaultCategoryHint": "Виберіть початковий вигляд для LiveTV. Ви можете вибрати певну категорію, джерело списку відтворення, спеціальну групу, Вибране, Список перегляду або Усі канали.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "Маленький (32px)",
@@ -4415,6 +4419,17 @@
       "fetching": "Отримання інформації провайдера...",
       "dismissHintEsc": "Закриється через {{seconds}}с · Натисніть Esc для закриття",
       "dismissHint": "Закриється через {{seconds}}с · Натисніть Esc або {{key}} для закриття"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

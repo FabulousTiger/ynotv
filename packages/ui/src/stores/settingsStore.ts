@@ -172,6 +172,8 @@ export interface SettingsState {
 
   // Search
   includeSourceInSearch: boolean;
+  multiviewProviderTag: boolean;
+  setMultiviewProviderTag: (enabled: boolean) => void;
   includeSourceInVodSearch: boolean;
   maxSearchResults: number;
   searchResultsOrder: 'default' | 'alphabetical';
@@ -485,6 +487,8 @@ export interface SettingsState {
 
   // Startup view
   startupView: 'none' | 'guide' | 'movies' | 'series' | 'dvr' | 'sports' | 'calendar' | 'stremio' | 'nuvio';
+  providerOnlyMode: boolean;
+  setProviderOnlyMode: (enabled: boolean) => void;
   setStartupView: (view: 'none' | 'guide' | 'movies' | 'series' | 'dvr' | 'sports' | 'calendar' | 'stremio' | 'nuvio') => void;
 
   // Google Cast
@@ -900,6 +904,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   // Search
   includeSourceInSearch: false,
+  multiviewProviderTag: true,
+  setMultiviewProviderTag: (enabled) => {
+    set({ multiviewProviderTag: enabled });
+    persistSettings({ multiviewProviderTag: enabled });
+  },
   includeSourceInVodSearch: false,
   maxSearchResults: DEFAULT_MAX_SEARCH_RESULTS,
   searchResultsOrder: 'default',
@@ -1269,6 +1278,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   // Startup view
   startupView: 'none',
+  providerOnlyMode: false,
+  setProviderOnlyMode: (enabled) => {
+    set({ providerOnlyMode: enabled });
+    persistSettings({ providerOnlyMode: enabled });
+  },
   setStartupView: (view) => {
     set({ startupView: view });
     persistSettings({ startupView: view });

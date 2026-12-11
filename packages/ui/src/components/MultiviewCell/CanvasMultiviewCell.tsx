@@ -13,12 +13,14 @@ import { PlayIcon, PauseIcon, ReloadIcon, StopIcon, VolumeIcon, AspectRatioIcon 
 import { type AspectRatioMode, getAspectRatioLabel } from '../../services/tauri-bridge';
 import { connections } from '../../services/connectionManager';
 import type { SlotIdentity } from '../../services/slotTarget';
+import { CellProviderOverlay, type CellProviderDetails } from './CellProviderOverlay';
 import './multiviewCellShared.css';
 import './CanvasMultiviewCell.css';
 
 interface CanvasMultiviewCellProps {
     slotId: 2 | 3 | 4;
     identity?: SlotIdentity | null;
+    providerDetails: CellProviderDetails;
     channelName: string | null;
     channelUrl: string | null;
     sourceName: string | null;
@@ -32,6 +34,7 @@ interface CanvasMultiviewCellProps {
 export function CanvasMultiviewCell({
     slotId,
     identity,
+    providerDetails,
     channelName,
     channelUrl,
     sourceName,
@@ -50,6 +53,7 @@ export function CanvasMultiviewCell({
     const [volume, setVolume] = useState(100);
     const [muted, setMuted] = useState(true);
     const [playing, setPlaying] = useState(true);
+    const [streamState, setStreamState] = useState<'buffering' | 'playing' | 'unavailable'>('buffering');
     const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('fit');
     const [showAspectMenu, setShowAspectMenu] = useState(false);
     const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
@@ -89,6 +93,7 @@ export function CanvasMultiviewCell({
 
     // Start / Stop canvas stream whenever channelUrl, active, or hidden status changes
     useEffect(() => {
+        setStreamState('buffering');
         if (!channelUrl || !active || hidden) {
             invoke('multiview_canvas_stop', { slotId }).catch(() => {});
             return;
@@ -110,6 +115,8 @@ export function CanvasMultiviewCell({
         canvas.height = reqH;
 
         const channel = new Channel<Uint8Array | number[]>();
+        let receivedFrame = false;
+        let disposed = false;
         channel.onmessage = (data) => {
             try {
                 const uint8 = data instanceof Uint8Array ? data : new Uint8Array(data);
@@ -139,6 +146,10 @@ export function CanvasMultiviewCell({
                 const pixels = new Uint8ClampedArray(pixelSlice.buffer, pixelSlice.byteOffset, frameW * frameH * 4);
                 const imgData = new ImageData(pixels as any, frameW, frameH);
                 ctx.putImageData(imgData, 0, 0);
+                if (!receivedFrame && !disposed) {
+                    receivedFrame = true;
+                    setStreamState('playing');
+                }
             } catch (e) {
                 // Ignore transient frame draw error
             } finally {
@@ -159,6 +170,7 @@ export function CanvasMultiviewCell({
             channel,
         }).catch((err) => {
             lease?.release();
+            if (!disposed) setStreamState('unavailable');
             console.error(`[CanvasMultiviewCell] Failed to start slot ${slotId}:`, err);
         });
 
@@ -167,6 +179,7 @@ export function CanvasMultiviewCell({
         invoke('multiview_canvas_set_property', { slotId, property: 'volume', value: volume }).catch(() => {});
 
         return () => {
+            disposed = true;
             invoke('multiview_canvas_stop', { slotId }).catch(() => {}).finally(() => lease?.release());
         };
     }, [slotId, channelUrl, active, hidden, sourceId, streamId]);
@@ -241,7 +254,7 @@ export function CanvasMultiviewCell({
     }, [channelName, sourceName, showSourceName]);
 
     return (
-        <div ref={containerRef} className="multiview-cell-container canvas-cell-container">
+        <div ref={containerRef} className="multiview-cell-container canvas-cell-container" tabIndex={active || identity ? 0 : undefined}>
             {/* The in-DOM canvas surface */}
             <canvas
                 ref={canvasRef}
@@ -264,6 +277,16 @@ export function CanvasMultiviewCell({
                     </div>
                 )}
             </div>
+
+            {(active || identity) && (
+                <CellProviderOverlay
+                    {...providerDetails}
+                    identity={identity}
+                    sourceName={sourceName}
+                    channelName={channelName}
+                    state={!active ? 'idle' : streamState === 'playing' && !playing ? 'paused' : streamState}
+                />
+            )}
 
             {/* Dedicated clean borderless controls overlay at bottom of cell */}
             {active && (

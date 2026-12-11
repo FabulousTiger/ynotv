@@ -656,7 +656,9 @@
       "showVodLocal": "محلی",
       "showVodLocalSub": "دسته کتابخانه «محلی» را در نوار کناری نشان دهید.",
       "showVodRecent": "اخیر",
-      "showVodRecentSub": "دسته «اخیر» را در نوار کناری نشان دهید."
+      "showVodRecentSub": "دسته «اخیر» را در نوار کناری نشان دهید.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "رفتار راه‌اندازی",
@@ -947,7 +949,9 @@
         "customGroups": "گروه‌های سفارشی",
         "searchCategories": "جستجوی دسته‌ها…",
         "noCategoriesFound": "هیچ دسته‌ای یافت نشد",
-        "defaultCategoryHint": "نمای شروع LiveTV را انتخاب کنید. می‌توانید یک دسته خاص، منبع لیست پخش، گروه سفارشی، موارد دلخواه، لیست تماشا یا همه کانال‌ها را انتخاب کنید."
+        "defaultCategoryHint": "نمای شروع LiveTV را انتخاب کنید. می‌توانید یک دسته خاص، منبع لیست پخش، گروه سفارشی، موارد دلخواه، لیست تماشا یا همه کانال‌ها را انتخاب کنید.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "کوچک (۳۲)",
@@ -4415,6 +4419,17 @@
       "fetching": "در حال دریافت اطلاعات ارائه‌دهنده...",
       "dismissHintEsc": "بستن خودکار در {{seconds}} ثانیه · Esc برای بستن",
       "dismissHint": "بستن خودکار در {{seconds}} ثانیه · Esc یا {{key}} برای بستن"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { visibleViews } from '../../services/providerOnly';
 import './SettingsSidebar.css';
 
 export type SettingsTabId =
@@ -91,12 +92,14 @@ export const SETTINGS_TAB_LABEL_KEYS = {
 } as const satisfies Record<SettingsTabId, `tabs.${SettingsTabId}`>;
 
 interface SettingsSidebarProps {
+  providerOnlyMode: boolean;
   activeTab: SettingsTabId;
   onTabChange: (tab: SettingsTabId) => void;
   hasVodSource: boolean;
 }
 
 export function SettingsSidebar({
+  providerOnlyMode,
   activeTab,
   onTabChange,
   hasVodSource,
@@ -105,7 +108,7 @@ export function SettingsSidebar({
   return (
     <nav className="settings-sidebar">
       <div className="settings-nav">
-        {SETTINGS_TABS.map((tab) => (
+        {visibleViews(SETTINGS_TABS, providerOnlyMode).map((tab) => (
           <button
             key={tab.id}
             className={`settings-nav-item ${activeTab === tab.id ? 'active' : ''}`}

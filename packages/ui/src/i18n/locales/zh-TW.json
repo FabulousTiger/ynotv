@@ -656,7 +656,9 @@
       "showVodLocal": "當地的",
       "showVodLocalSub": "在側邊欄中顯示“本地”庫類別。",
       "showVodRecent": "最近的",
-      "showVodRecentSub": "在側邊欄中顯示“最近”類別。"
+      "showVodRecentSub": "在側邊欄中顯示“最近”類別。",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "啟動行為",
@@ -947,7 +949,9 @@
         "customGroups": "自訂群組",
         "searchCategories": "搜尋分類…",
         "noCategoriesFound": "找不到分類",
-        "defaultCategoryHint": "選擇 LiveTV 的啟動檢視。您可以選擇特定分類、播放清單來源、自訂群組、我的最愛、待播清單或所有頻道。"
+        "defaultCategoryHint": "選擇 LiveTV 的啟動檢視。您可以選擇特定分類、播放清單來源、自訂群組、我的最愛、待播清單或所有頻道。",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "小（32px）",
@@ -4415,6 +4419,17 @@
       "fetching": "正在獲取提供商資訊...",
       "dismissHintEsc": "{{seconds}} 秒後自動關閉 · 按 Esc 關閉",
       "dismissHint": "{{seconds}} 秒後自動關閉 · 按 Esc 或 {{key}} 關閉"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

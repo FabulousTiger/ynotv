@@ -656,7 +656,9 @@
       "showVodLocal": "Yerel",
       "showVodLocalSub": "Kenar çubuğunda \"Yerel\" kitaplık kategorisini gösterin.",
       "showVodRecent": "Son",
-      "showVodRecentSub": "Kenar çubuğunda \"Son\" kategorisini gösterin."
+      "showVodRecentSub": "Kenar çubuğunda \"Son\" kategorisini gösterin.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "Başlangıç Davranışı",
@@ -947,7 +949,9 @@
         "customGroups": "Özel Gruplar",
         "searchCategories": "Kategorileri ara…",
         "noCategoriesFound": "Kategori bulunamadı",
-        "defaultCategoryHint": "LiveTV için başlangıç görünümünü seçin. Belirli bir kategori, çalma listesi kaynağı, özel grup, Favoriler, İzleme Listesi veya Tüm Kanallar'ı seçebilirsiniz."
+        "defaultCategoryHint": "LiveTV için başlangıç görünümünü seçin. Belirli bir kategori, çalma listesi kaynağı, özel grup, Favoriler, İzleme Listesi veya Tüm Kanallar'ı seçebilirsiniz.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "Küçük (32px)",
@@ -4415,6 +4419,17 @@
       "fetching": "Sağlayıcı bilgileri alınıyor...",
       "dismissHintEsc": "{{seconds}} sn içinde otomatik kapanır · Kapatmak için Esc tuşuna basın",
       "dismissHint": "{{seconds}} sn içinde otomatik kapanır · Kapatmak için Esc veya {{key}} tuşuna basın"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

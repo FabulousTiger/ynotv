@@ -101,6 +101,14 @@ function validateChain(state: Record<string, any>, chain: string): string | null
 describe('useSettingsStore consumer contract', () => {
   const storeKeys = new Set<string>(Object.keys(useSettingsStore.getState()));
 
+  it('defaults to visible multiview tags and full navigation', () => {
+    const settings = useSettingsStore.getState();
+    expect(settings.multiviewProviderTag).toBe(true);
+    expect(settings.providerOnlyMode).toBe(false);
+    expect(settings.setMultiviewProviderTag).toBeTypeOf('function');
+    expect(settings.setProviderOnlyMode).toBeTypeOf('function');
+  });
+
   it('exposes subtitleSettings + setter (regression for the subtitle migration)', () => {
     expect(storeKeys.has('subtitleSettings')).toBe(true);
     expect(storeKeys.has('setSubtitleSettings')).toBe(true);

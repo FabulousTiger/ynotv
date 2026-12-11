@@ -126,6 +126,7 @@ import { ToastContainer } from './components/Toast';
 import { SyncStatusToast } from './components/SyncStatusToast';
 import { useToastStore } from './stores/toastStore';
 import { MultiviewLayout } from './components/MultiviewLayout/MultiviewLayout';
+import { fallbackView, isProviderOnlyHidden } from './services/providerOnly';
 import { LayoutPicker } from './components/LayoutPicker/LayoutPicker';
 import './styles/themes.css';
 import './styles/ModernThemeBase.css'; // Modern UI shared base (fonts, keyframes, unscoped rules)
@@ -475,6 +476,7 @@ function App() {
   const settingsEpgHiddenButtons = useSettingsStore((s) => s.epgHiddenButtons);
   const jellyfinEnabled = useSettingsStore((s) => s.jellyfinEnabled);
   const startupView = useSettingsStore((s) => s.startupView);
+  const providerOnlyMode = useSettingsStore((s) => s.providerOnlyMode);
   const castEnabled = useSettingsStore((s) => s.castEnabled);
   const setCastEnabled = useSettingsStore((s) => s.setCastEnabled);
   const castRewriteTs = useSettingsStore((s) => s.castRewriteTs);
@@ -1853,7 +1855,8 @@ function useTmdbPresencePoster(
   const nuvioTabSaveFn = useUIStore((s) => s.nuvioTabSaveFn);
 
   const setActiveView = useCallback((newView: any) => {
-    const nextView = typeof newView === 'function' ? newView(activeView) : newView;
+    const requestedView = typeof newView === 'function' ? newView(activeView) : newView;
+    const nextView = fallbackView(requestedView, providerOnlyMode);
     const isCurrentlyNuvioSettings = (activeView === 'nuvio' && useUIStore.getState().nuvioView === 'settings') || (showSettingsPopup && settingsTab === 'nuvio');
 
     if (isCurrentlyNuvioSettings && nuvioHasUnsavedHomeLayout) {
@@ -1879,7 +1882,7 @@ function useTmdbPresencePoster(
     } else {
       rawSetActiveView(nextView);
     }
-  }, [activeView, showSettingsPopup, settingsTab, nuvioHasUnsavedHomeLayout, nuvioTabSaveFn, rawSetActiveView, showConfirm]);
+  }, [activeView, providerOnlyMode, showSettingsPopup, settingsTab, nuvioHasUnsavedHomeLayout, nuvioTabSaveFn, rawSetActiveView, showConfirm]);
 
   const switchLayout = useCallback(async (newLayout: LayoutMode) => {
     await rawSwitchLayout(newLayout);
@@ -2755,13 +2758,21 @@ function useTmdbPresencePoster(
     if (!layoutSettingsLoaded || startupAppliedRef.current) return;
     startupAppliedRef.current = true;
 
-    if (startupView && startupView !== 'none') {
-      setActiveView(startupView);
-      if (startupView === 'guide') {
+    const view = fallbackView(startupView, providerOnlyMode);
+    if (view && view !== 'none') {
+      setActiveView(view);
+      if (view === 'guide') {
         setCategoriesOpen(!categoriesHidden);
       }
     }
-  }, [layoutSettingsLoaded, startupView, setActiveView, setCategoriesOpen, categoriesHidden]);
+  }, [layoutSettingsLoaded, startupView, providerOnlyMode, setActiveView, setCategoriesOpen, categoriesHidden]);
+
+  useEffect(() => {
+    if (isProviderOnlyHidden(activeView, providerOnlyMode)) {
+      rawSetActiveView('guide');
+      setCategoriesOpen(!categoriesHidden);
+    }
+  }, [activeView, providerOnlyMode, rawSetActiveView, setCategoriesOpen, categoriesHidden]);
 
   // Initialize navHiddenTabs and epgHiddenButtons in the shared store once settings are loaded
   const navStoreInitRef = useRef(false);
@@ -2779,12 +2790,13 @@ function useTmdbPresencePoster(
   const initializeStremioSync = useStremioAuthStore((s) => s.syncNow);
 
   useEffect(() => {
-    if (layoutSettingsLoaded) {
+    if (layoutSettingsLoaded && !providerOnlyMode) {
       initializeStremioAddons();
       // Defer cloud sync by 3 s so the initial render and DB queries complete first
-      setTimeout(() => initializeStremioSync(), 3000);
+      const timer = setTimeout(() => initializeStremioSync(), 3000);
+      return () => clearTimeout(timer);
     }
-  }, [layoutSettingsLoaded, initializeStremioAddons, initializeStremioSync]);
+  }, [layoutSettingsLoaded, providerOnlyMode, initializeStremioAddons, initializeStremioSync]);
 
   // ==========================================================================
   // Initialize Nuvio sync
@@ -2792,11 +2804,12 @@ function useTmdbPresencePoster(
   const initializeNuvioSync = useNuvioAuthStore((s) => s.syncNow);
 
   useEffect(() => {
-    if (layoutSettingsLoaded) {
+    if (layoutSettingsLoaded && !providerOnlyMode) {
       // Defer cloud sync by 3 s so the initial render and DB queries complete first
-      setTimeout(() => initializeNuvioSync(), 3000);
+      const timer = setTimeout(() => initializeNuvioSync(), 3000);
+      return () => clearTimeout(timer);
     }
-  }, [layoutSettingsLoaded, initializeNuvioSync]);
+  }, [layoutSettingsLoaded, providerOnlyMode, initializeNuvioSync]);
 
   // ==========================================================================
   // Channel Info Overlay
@@ -6276,7 +6289,7 @@ function useTmdbPresencePoster(
                 </button>
               )}
 
-              {!navHiddenTabs.includes('stremio') && (
+              {!providerOnlyMode && !navHiddenTabs.includes('stremio') && (
                 <button
                   className={`segmented-btn ${activeView === 'stremio' ? 'active' : ''}`}
                   onClick={() => {
@@ -6295,7 +6308,7 @@ function useTmdbPresencePoster(
                 </button>
               )}
 
-              {!navHiddenTabs.includes('nuvio') && (
+              {!providerOnlyMode && !navHiddenTabs.includes('nuvio') && (
                 <button
                   className={`segmented-btn ${activeView === 'nuvio' ? 'active' : ''}`}
                   onClick={() => {

@@ -24,6 +24,7 @@ import { SimklTab } from './settings/SimklTab';
 import { JellyfinTab } from './settings/JellyfinTab';
 import { StremTab } from './settings/StremTab';
 import { NuvioTab } from './settings/NuvioTab';
+import { isProviderOnlyHidden } from '../services/providerOnly';
 import { ProxyTab } from './settings/ProxyTab';
 import { DiscordTab } from './settings/DiscordTab';
 import { useModal } from './Modal';
@@ -328,7 +329,9 @@ export function Settings({
   onDiscordShowTimestampChange,
 }: SettingsProps) {
   useTranslation();
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const providerOnlyMode = useSettingsStore((s) => s.providerOnlyMode);
+  const [requestedTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const activeTab = isProviderOnlyHidden(requestedTab, providerOnlyMode) ? 'navigation' : requestedTab;
   const { showConfirm, ModalComponent } = useModal();
   const nuvioHasUnsavedHomeLayout = useUIStore((s) => s.nuvioHasUnsavedHomeLayout);
   const nuvioTabSaveFn = useUIStore((s) => s.nuvioTabSaveFn);
@@ -3356,6 +3359,7 @@ export function Settings({
         <div className="settings-body">
           {/* Sidebar Navigation */}
           <SettingsSidebar
+            providerOnlyMode={providerOnlyMode}
             activeTab={activeTab}
             onTabChange={handleTabChange}
             hasVodSource={hasVodSource}

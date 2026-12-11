@@ -42,6 +42,7 @@ const THEME_IDS: ReadonlySet<string> = new Set([
 
 const BOOLEAN_KEYS = new Set([
   'rememberLastChannels', 'reopenLastOnStartup', 'timeshiftEnabled', 'includeSourceInSearch',
+  'multiviewProviderTag', 'providerOnlyMode',
   'includeSourceInVodSearch', 'includeAllChannelsToPlaylist', 'hideDisabledSources',
   'useAdvancedSearchForRegular', 'searchCustomPlaylists', 'channelInfoOverlayEnabled',
   'channelInfoOverlayHideDescription', 'channelInfoOverlayHideMetaBadge', 'channelInfoOverlayHideLogo',
@@ -309,6 +310,7 @@ async function hydrateSettingsStore(): Promise<void> {
         sportsScale: data.sportsScale ?? 1,
         sportsBgOpacity: data.sportsBgOpacity ?? 0.7,
         includeSourceInSearch: data.includeSourceInSearch ?? false,
+        multiviewProviderTag: data.multiviewProviderTag ?? true,
         includeSourceInVodSearch: data.includeSourceInVodSearch ?? false,
         maxSearchResults: clampMaxSearchResults(data.maxSearchResults ?? DEFAULT_MAX_SEARCH_RESULTS),
         searchResultsOrder: data.searchResultsOrder ?? 'default',
@@ -456,6 +458,7 @@ async function hydrateSettingsStore(): Promise<void> {
         showLoadingScreen: data.showLoadingScreen ?? false,
         channelAudioDelays: data.channelAudioDelays && typeof data.channelAudioDelays === 'object' ? data.channelAudioDelays : {},
         startupView: data.startupView ?? 'none',
+        providerOnlyMode: data.providerOnlyMode ?? false,
         castEnabled: data.castEnabled ?? false,
         castRewriteTs: data.castRewriteTs ?? true,
         discordRichPresence: data.discordRichPresence ?? false,

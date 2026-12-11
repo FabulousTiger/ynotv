@@ -656,7 +656,9 @@
       "showVodLocal": "Lokaal",
       "showVodLocalSub": "Toon de bibliotheekcategorie 'Lokaal' in de zijbalk.",
       "showVodRecent": "Recent",
-      "showVodRecentSub": "Toon de categorie 'Recent' in de zijbalk."
+      "showVodRecentSub": "Toon de categorie 'Recent' in de zijbalk.",
+      "providerOnlyMode": "Provider-only mode",
+      "providerOnlyModeSub": "Hide Stremio and Nuvio from navigation, settings and startup choices. If either is your start view, open the Guide."
     },
     "startup": {
       "title": "Opstartgedrag",
@@ -947,7 +949,9 @@
         "customGroups": "Aangepaste groepen",
         "searchCategories": "Categorieën zoeken…",
         "noCategoriesFound": "Geen categorieën gevonden",
-        "defaultCategoryHint": "Selecteer de opstartweergave voor LiveTV. U kunt een specifieke categorie, afspeellijstbron, aangepaste groep, Favorieten, Volglijst of Alle kanalen kiezen."
+        "defaultCategoryHint": "Selecteer de opstartweergave voor LiveTV. U kunt een specifieke categorie, afspeellijstbron, aangepaste groep, Favorieten, Volglijst of Alle kanalen kiezen.",
+        "multiviewProviderTag": "Multiview provider tags",
+        "multiviewProviderTagSub": "Show a colour-coded provider tag in each multiview cell."
       },
       "logos": {
         "small32": "Klein (32px)",
@@ -4415,6 +4419,17 @@
       "fetching": "Providerinformatie ophalen...",
       "dismissHintEsc": "Sluit automatisch over {{seconds}}s · Druk op Esc om te sluiten",
       "dismissHint": "Sluit automatisch over {{seconds}}s · Druk op Esc of {{key}} om te sluiten"
+    },
+    "cellProvider": {
+      "unknown": "Unknown provider",
+      "conflict_one": "Same provider, only {{count}} connection",
+      "conflict_other": "Same provider, only {{count}} connections",
+      "usingLease": "Using lease",
+      "playing": "Playing",
+      "buffering": "Buffering",
+      "paused": "Paused",
+      "unavailable": "Unavailable",
+      "idle": "Idle"
     }
   },
   "stremio": {

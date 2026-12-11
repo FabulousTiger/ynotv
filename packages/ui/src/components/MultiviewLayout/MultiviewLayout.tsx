@@ -1,4 +1,4 @@
-import { useRef, useState, useLayoutEffect } from 'react';
+import { useCallback, useRef, useState, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HlsMultiviewCell } from '../MultiviewCell/HlsMultiviewCell';
 import { CanvasMultiviewCell } from '../MultiviewCell/CanvasMultiviewCell';
@@ -7,6 +7,10 @@ import { type AspectRatioMode, getAspectRatioLabel } from '../../services/tauri-
 import { ViewerSlot, type MultiviewEngineMode } from '../../hooks/useMultiview';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useResizable } from '../../hooks/useResizable';
+import { useCategoryNameMap } from '../../hooks/useChannels';
+import { useProviderConnections } from '../../hooks/useProviderConnections';
+import { multiviewConflicts } from '../../services/multiviewConflicts';
+import { isSendableSlot } from '../../services/slotTarget';
 import { useSettingsStore } from '../../stores/settingsStore';
 import '../MultiviewCell/multiviewCellShared.css';
 import './MultiviewLayout.css';
@@ -17,12 +21,14 @@ interface HlsAbsoluteWrapperProps {
     layout: string;
     hidden?: boolean;
     active: boolean;
+    onVisibilityChange: (slotId: ViewerSlot['id'], visible: boolean) => void;
     children: React.ReactNode;
 }
 
-function HlsAbsoluteWrapper({ slotId, activeView, layout, hidden, active, children }: HlsAbsoluteWrapperProps) {
+function HlsAbsoluteWrapper({ slotId, activeView, layout, hidden, active, onVisibilityChange, children }: HlsAbsoluteWrapperProps) {
     const [style, setStyle] = useState<React.CSSProperties>({ display: 'none' });
     const lastStyleKeyRef = useRef<string>('');
+    const visibleRef = useRef(false);
     const zoomRef = useRef<number>(1);
 
     // Pick the DOM container that defines where this slot's video lives:
@@ -57,24 +63,23 @@ function HlsAbsoluteWrapper({ slotId, activeView, layout, hidden, active, childr
         readZoom();
 
         const updatePosition = () => {
-            if (!active) {
-                lastStyleKeyRef.current = '';
-                // Skip the re-render when the wrapper is already hidden — the
-                // old code set a fresh object every 50ms even while hidden.
-                setStyle(prev => (prev.display === 'none' ? prev : { display: 'none' }));
+            const el = active && !hidden ? document.getElementById(containerId()) : null;
+            const rect = el?.getBoundingClientRect();
+            if (!el || !rect?.width || !rect.height) {
+                if (visibleRef.current) {
+                    visibleRef.current = false;
+                    lastStyleKeyRef.current = '';
+                    onVisibilityChange(slotId, false);
+                    setStyle({ display: 'none' });
+                }
                 return;
             }
 
-            const id = containerId();
-            const el = document.getElementById(id);
-            if (!el) {
-                lastStyleKeyRef.current = '';
-                setStyle(prev => (prev.display === 'none' ? prev : { display: 'none' }));
-                return;
+            if (!visibleRef.current) {
+                visibleRef.current = true;
+                onVisibilityChange(slotId, true);
             }
-
             const zoom = zoomRef.current;
-            const rect = el.getBoundingClientRect();
             const key = `${rect.left}|${rect.top}|${rect.width}|${rect.height}|${zoom}`;
             // The 50ms interval calls this constantly; skip the setState (and the
             // resulting video-layer re-composite) when the cell hasn't actually
@@ -120,7 +125,7 @@ function HlsAbsoluteWrapper({ slotId, activeView, layout, hidden, active, childr
             window.removeEventListener('resize', onResize);
             clearInterval(intervalId);
         };
-    }, [slotId, activeView, layout, hidden, active]);
+    }, [slotId, activeView, layout, hidden, active, onVisibilityChange]);
 
     return (
         <div className="hls-absolute-wrapper" style={{ ...style, transition: 'none' }}>
@@ -183,6 +188,29 @@ export function MultiviewLayout({
     const { t } = useTranslation('player');
     const [showMainAspectMenu, setShowMainAspectMenu] = useState(false);
     const audioMaxVolume = useSettingsStore((s) => s.subtitleSettings?.audioMaxVolume || 100);
+    const categoryNames = useCategoryNameMap();
+    const providers = useProviderConnections();
+    const [slotVisibility, setSlotVisibility] = useState<Partial<Record<ViewerSlot['id'], boolean>>>({});
+    const setSlotVisible = useCallback((id: ViewerSlot['id'], visible: boolean) => {
+        setSlotVisibility(previous => !!previous[id] === visible ? previous : { ...previous, [id]: visible });
+    }, []);
+    const conflicts = multiviewConflicts(slots.map(slot => ({
+        id: slot.id,
+        sourceId: slot.identity?.sourceId,
+        active: slot.active,
+        visible: !hidden && isSendableSlot(slot.id, layout) && !!slotVisibility[slot.id],
+    })), sourceId => providers[sourceId]?.limit);
+
+    const providerDetailsFor = (slot: ViewerSlot) => {
+        const provider = slot.identity && providers[slot.identity.sourceId];
+        return {
+            categoryNames,
+            connectionLimit: conflicts.has(slot.id) && provider ? provider.limit ?? undefined : undefined,
+            usingLease: !!provider && provider.playing.some(
+                lease => lease.purpose === `slot${slot.id}` && lease.streamId === slot.identity?.streamId,
+            ),
+        };
+    };
     const slot2 = slots.find(s => s.id === 2)!;
     const slot3 = slots.find(s => s.id === 3)!;
     const slot4 = slots.find(s => s.id === 4)!;
@@ -433,11 +461,13 @@ export function MultiviewLayout({
                     activeView={activeView}
                     layout={layout}
                     hidden={hidden}
-                    active={slot.active}
+                    active={slot.active || !!slot.identity}
+                    onVisibilityChange={setSlotVisible}
                 >
                     <HlsMultiviewCell
                         slotId={slot.id as 2 | 3 | 4}
                         identity={slot.identity}
+                        providerDetails={providerDetailsFor(slot)}
                         channelName={slot.channelName}
                         channelUrl={slot.channelUrl}
                         sourceName={slot.sourceName}
@@ -455,11 +485,13 @@ export function MultiviewLayout({
                     activeView={activeView}
                     layout={layout}
                     hidden={hidden}
-                    active={slot.active}
+                    active={slot.active || !!slot.identity}
+                    onVisibilityChange={setSlotVisible}
                 >
                     <CanvasMultiviewCell
                         slotId={slot.id as 2 | 3 | 4}
                         identity={slot.identity}
+                        providerDetails={providerDetailsFor(slot)}
                         channelName={slot.channelName}
                         channelUrl={slot.channelUrl}
                         sourceName={slot.sourceName}
