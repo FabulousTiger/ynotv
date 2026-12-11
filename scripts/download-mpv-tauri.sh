@@ -52,8 +52,12 @@ case "$OS" in
     # Sourced from the official LunarG Vulkan Runtime (Apache-2.0, see the
     # VulkanRT-License.txt copied alongside).
     echo "Downloading Vulkan runtime loader (vulkan-1.dll)..."
-    VULKAN_RT_URL="https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip"
-    curl -fsSL -o "$TEMP_DIR/vulkan-runtime.zip" "$VULKAN_RT_URL"
+    # Pinned: LunarG's ".../latest/windows/vulkan-runtime-components.zip" URL now returns 404
+    # (builds failed on 2026-12-11), so use a fixed release and verify its hash.
+    VULKAN_RT_URL="https://sdk.lunarg.com/sdk/download/1.3.296.0/windows/VulkanRT-1.3.296.0-Components.zip"
+    VULKAN_RT_SHA256="e0429f91cf356fe99e381f7d22e568ac81945669f1be1772d933a0d189230452"
+    curl -fsSL --retry 3 --retry-delay 5 -o "$TEMP_DIR/vulkan-runtime.zip" "$VULKAN_RT_URL"
+    echo "$VULKAN_RT_SHA256  $TEMP_DIR/vulkan-runtime.zip" | sha256sum -c -
     7z e -r "$TEMP_DIR/vulkan-runtime.zip" -o"$TEMP_DIR/vulkan-extract" "*/x64/vulkan-1.dll" "VulkanRT-License.txt" -y
     cp "$TEMP_DIR/vulkan-extract/vulkan-1.dll" "$TAURI_BIN_DIR/vulkan-1.dll"
     cp "$TEMP_DIR/vulkan-extract/VulkanRT-License.txt" "$TAURI_BIN_DIR/VulkanRT-License.txt" 2>/dev/null || true
