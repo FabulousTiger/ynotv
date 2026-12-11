@@ -117,6 +117,7 @@ import { syncSource, syncVodForSource, isEpgStale, isVodStale, syncAllStaleGloba
 import { bulkOps } from './services/bulk-ops';
 import { Bridge, type AspectRatioMode, applyAspectRatio, rewriteTsToM3u8 } from './services/tauri-bridge';
 import { resolvePlayUrl } from './services/stream-resolver';
+import { isValidIdentity, makeFallbackSlotChannel } from './services/slotTarget';
 import { currentMonitor, getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import { addToRecentChannels } from './utils/recentChannels';
 import { reportVodSyncFailures } from './utils/vodSyncFailures';
@@ -142,6 +143,7 @@ import { registerUpdateModal } from './services/updater';
 import { WhatsNewModal } from './components/WhatsNewModal/WhatsNewModal';
 import { getVersion } from '@tauri-apps/api/app';
 import { useLayoutPersistence, type LayoutMode } from './hooks/useLayoutPersistence';
+import { useSendChannelToSlot } from './hooks/useSendChannelToSlot';
 import { useMpvListeners } from './hooks/useMpvListeners';
 import { AdvancedSearchModal, type AdvancedSearchConfig } from './components/AdvancedSearchModal';
 import { ChannelProbeModal } from './components/ChannelProbeModal';
@@ -938,40 +940,26 @@ function App() {
     initialSavedState: savedLayoutState,
     settingsLoaded: layoutSettingsLoaded,
     mpvReady: mpvReady,
-    onLoadMainChannel: (channelName, channelUrl, sourceName) => {
-      // Update currentChannel when swap or restore happens - need to find the channel in db
-      // This is async so we can't block, but we should update the UI
-      if (channelUrl) {
-        db.channels.where('direct_url').equals(channelUrl).first().then(channel => {
-          if (channel) {
-            setCurrentChannel(channel);
-            // Also load the stream in MPV (for restore and swap scenarios)
-            // Use the ref to avoid stale closure issues
-            handlePlayChannelRef.current?.(channel, true); // true = autoSwitched (don't add to recent)
-          } else {
-            // Channel not found in db, create a minimal channel object
-            const minimalChannel: StoredChannel = {
-              stream_id: `swap_${Date.now()}`,
-              name: channelName || 'Unknown',
-              stream_icon: '',
-              epg_channel_id: '',
-              category_ids: [],
-              direct_url: channelUrl,
-              source_id: sourceName || 'unknown',
-            };
-            setCurrentChannel(minimalChannel);
-            handlePlayChannelRef.current?.(minimalChannel, true);
-          }
-        });
+    onLoadMainChannel: async (channelName, channelUrl, _sourceName, savedIdentity) => {
+      if (!channelUrl) return;
+      const identity = isValidIdentity(savedIdentity) ? savedIdentity : null;
+      let channel: StoredChannel | undefined;
+      if (identity) {
+        const match = await db.channels.get(identity.streamId);
+        if (match?.source_id === identity.sourceId) channel = match;
       }
+      channel ??= await db.channels.where('direct_url').equals(channelUrl).first()
+        ?? makeFallbackSlotChannel(channelName, channelUrl, identity);
+      setCurrentChannel(channel);
+      handlePlayChannelRef.current?.(channel, true);
     },
   });
 
   const {
     layout: multiviewLayout,
+    getLayout: getMultiviewLayout,
     slots: multiviewSlots,
     switchLayout: rawSwitchLayout,
-    sendToSlot,
     swapWithMain,
     stopSlot,
     reloadSlot,
@@ -983,8 +971,9 @@ function App() {
     setEngineMode: setMultiviewEngineMode,
   } = multiview;
 
-  // Refs for multiview (used by keyboard shortcuts)
-  const multiviewLayoutRef = useRef<LayoutMode>('main');
+  const sourceNameMap = useSourceNameMap();
+  const sendChannelToSlot = useSendChannelToSlot(multiview, sourceNameMap);
+
   const handlePlayChannelRef = useRef<((channel: StoredChannel, autoSwitched?: boolean, directPlay?: boolean) => void | Promise<void>) | null>(null);
   const handlePlayChannelWrapperRef = useRef<((channel: StoredChannel, autoSwitched?: boolean, categoryOverride?: string, directPlay?: boolean) => Promise<void>) | null>(null);
   // Monotonic sequence shared with handlePlayChannelWrapper: guards the async
@@ -999,7 +988,6 @@ function App() {
   const [failoverNavAnchor, setFailoverNavAnchor] = useState<StoredChannel | null>(null);
   const lastPlayedChannelRef = useRef<StoredChannel | null>(null);
   const clearAddonSubtitleTracksRef = useRef<(() => void) | null>(null);
-  useEffect(() => { multiviewLayoutRef.current = multiviewLayout; }, [multiviewLayout]);
 
   // ==========================================================================
   // Playback (needs callbacks from useLayoutPersistence)
@@ -1780,7 +1768,7 @@ function useTmdbPresencePoster(
           : (((slotIndex % 3) + 2) as 2 | 3 | 4);
       // Ensure we're in a layout that supports the target slot, otherwise the
       // slot window would land at a degenerate position.
-      const cur = multiviewLayoutRef.current;
+      const cur = getMultiviewLayout();
       const needsQuad = slotId === 3 || slotId === 4;
       if (
         (needsQuad && cur !== '2x2' && cur !== 'bigbottom') ||
@@ -1788,7 +1776,7 @@ function useTmdbPresencePoster(
       ) {
         await rawSwitchLayout(needsQuad ? '2x2' : 'sbs');
       }
-      sendToSlot(slotId, channel.alias || channel.name, channel.direct_url || '', channel.source_id);
+      await sendChannelToSlot(slotId, channel);
     },
     onSwitchLayout: (layout: string) => {
       const mapped = REMOTE_LAYOUT_MAP[layout];
@@ -5968,7 +5956,6 @@ function useTmdbPresencePoster(
   const currentStremioEpisode = isStremioOrNuvio ? (activeStremioEpisode || stremioEpisodeVideoRef.current) : null;
   const isSeriesPlayback = isStremioOrNuvio ? currentStremioMeta?.type === 'series' : vodInfo?.type === 'series';
 
-  const sourceNameMap = useSourceNameMap();
   const headerSourceName = useMemo(() => {
     if (!vodShowSourceBadge) return null;
     if (isStremioOrNuvio) {
@@ -6680,7 +6667,7 @@ function useTmdbPresencePoster(
           setMultiviewPlayTarget(null);
         }}
         onSendToSlot={(slotId, channel) => {
-          sendToSlot(slotId, channel.alias || channel.name, channel.direct_url || '', channel.source_id);
+          void sendChannelToSlot(slotId, channel);
           setMultiviewPlayTarget(null);
         }}
         onClose={() => setMultiviewPlayTarget(null)}
@@ -7366,7 +7353,7 @@ function useTmdbPresencePoster(
         onWatchlistRefresh={refreshWatchlist}
         currentLayout={multiviewLayout}
         multiviewEngineMode={multiviewEngineMode}
-        onSendToSlot={sendToSlot}
+        onSendToSlot={sendChannelToSlot}
         multiviewSlots={multiviewSlots}
         onSwapWithMain={(slotId) => swapWithMain(slotId, multiviewSlots)}
         onStopSlot={stopSlot}

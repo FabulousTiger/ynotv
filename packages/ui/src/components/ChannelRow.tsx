@@ -12,6 +12,8 @@ import type { StoredChannel, StoredProgram } from '../db';
 import { normalizeBoolean } from '../utils/db-helpers';
 import { useSettingsStore } from '../stores/settingsStore';
 import type { RecordingInfo } from '../hooks/useActiveRecordings';
+import type { LayoutMode } from '../hooks/useMultiview';
+import { isSendableSlot, type SendChannelToSlot } from '../services/slotTarget';
 
 // Channel column width is controlled via CSS custom property for resizability
 
@@ -29,8 +31,8 @@ interface ChannelRowProps {
   onFavoriteToggle?: () => void;
   categoryId?: string | null;
   activeRecordings?: RecordingInfo[];
-  currentLayout?: string;
-  onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  currentLayout?: LayoutMode;
+  onSendToSlot?: SendChannelToSlot;
   onPlayInPopout?: (channel: StoredChannel) => void;
   onPlayInExternal?: (channel: StoredChannel) => void;
   isCurrentlyPlaying?: boolean;
@@ -179,14 +181,7 @@ export const ChannelRow = memo(function ChannelRow({
   const isBitrateBadgeShown = Boolean(epgMetadataBadgeBitrate || epgMetadataBadgeAudioBitrate);
   const showMultiviewButtons = Boolean(onSendToSlot && currentLayout && currentLayout !== 'main');
 
-  const isSlotActive = useCallback((slotId: 1 | 2 | 3 | 4) => {
-    if (slotId === 1) return true;
-    if (!currentLayout) return false;
-    if (currentLayout === 'pip' || currentLayout === 'sbs') {
-      return slotId === 2;
-    }
-    return slotId === 2 || slotId === 3 || slotId === 4;
-  }, [currentLayout]);
+  const isSlotActive = (slotId: number) => slotId === 1 || isSendableSlot(slotId, currentLayout ?? 'main');
 
   const handlePlayMain = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -197,30 +192,10 @@ export const ChannelRow = memo(function ChannelRow({
   const handleSendToSlot = useCallback(async (slotId: 2 | 3 | 4, e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    if (!onSendToSlot) return;
+    if (!onSendToSlot || !isSendableSlot(slotId, currentLayout ?? 'main')) return;
 
-    let url = channel.direct_url ?? '';
-
-    if (channel.source_id) {
-      try {
-        const { resolvePlayUrl } = await import('../services/stream-resolver');
-        const resolved = await resolvePlayUrl(channel.source_id, url);
-        url = resolved.url;
-      } catch (err) {
-        console.error('[ChannelRow] Failed to resolve multiview URL:', err);
-      }
-    }
-
-    let sourceName: string | null = null;
-    if (channel.source_id && window.storage) {
-      const result = await window.storage.getSource(channel.source_id);
-      if (result.data) {
-        sourceName = result.data.name;
-      }
-    }
-    onSendToSlot(slotId, channel.name, url, sourceName);
-    addToRecentChannels(channel);
-  }, [channel, onSendToSlot]);
+    if (await onSendToSlot(slotId, channel)) addToRecentChannels(channel);
+  }, [channel, currentLayout, onSendToSlot]);
 
   return (
     <div className={`guide-channel-row ${isCurrentlyPlaying ? 'currently-playing' : ''} ${isPlaylistNameShown ? 'has-playlist-name' : ''} ${isBitrateBadgeShown ? 'has-bitrate-badge' : ''} ${showMultiviewButtons ? 'has-multiview-buttons' : ''} ${altView ? 'alt-mode' : ''}`}>

@@ -80,6 +80,7 @@ import { EpgShiftModal } from './EpgShiftModal';
 import { dbEvents } from '../db/sqlite-adapter';
 import { primaryRect } from '../hooks/useMultiview';
 import type { LayoutMode, ViewerSlot, MultiviewEngineMode } from '../hooks/useMultiview';
+import type { SendChannelToSlot } from '../services/slotTarget';
 import './ChannelPanel.css';
 import { formatChannelFullPath, formatChannelDisplayPath } from '../utils/channelPath';
 
@@ -117,8 +118,8 @@ interface ChannelRowData {
   handleFavoriteToggle: () => void;
   categoryId: string | null;
   activeRecordings: import('../hooks/useActiveRecordings').RecordingInfo[];
-  currentLayout?: string;
-  onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  currentLayout?: LayoutMode;
+  onSendToSlot?: SendChannelToSlot;
   onPlayInPopout?: (channel: StoredChannel) => void;
   onPlayInExternal?: (channel: StoredChannel) => void;
   currentChannel?: StoredChannel | null;
@@ -244,8 +245,8 @@ interface SearchProgramRowData {
   handleSearchChannelClick: (channel: StoredChannel) => void;
   refreshSearchResults: () => void;
   activeRecordings: import('../hooks/useActiveRecordings').RecordingInfo[];
-  currentLayout?: string;
-  onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  currentLayout?: LayoutMode;
+  onSendToSlot?: SendChannelToSlot;
   onPlayInPopout?: (channel: StoredChannel) => void;
   onPlayInExternal?: (channel: StoredChannel) => void;
   includeSourceInSearch?: boolean;
@@ -347,9 +348,9 @@ interface ChannelPanelProps {
   watchlistItems?: WatchlistItem[];
   onWatchlistRefresh?: () => void;
   // Multiview props
-  currentLayout?: string;
+  currentLayout?: LayoutMode;
   multiviewEngineMode?: MultiviewEngineMode;
-  onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  onSendToSlot?: SendChannelToSlot;
   multiviewSlots?: ViewerSlot[];
   onSwapWithMain?: (slotId: 2 | 3 | 4) => void;
   onStopSlot?: (slotId: 2 | 3 | 4) => void;

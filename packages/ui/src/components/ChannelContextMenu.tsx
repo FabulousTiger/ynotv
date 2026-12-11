@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useLayoutEffect, type CSSProperties } from
 import { createPortal } from 'react-dom';
 import { scheduleRecording, detectScheduleConflicts, type DvrSchedule, db, updateChannelAlias, getDvrSettings } from '../db';
 import type { StoredChannel } from '../db';
+import type { LayoutMode } from '../hooks/useMultiview';
+import { isSendableSlot, type SendChannelToSlot } from '../services/slotTarget';
 import { StalkerClient } from '@ynotv/local-adapter';
 import { useModal } from './Modal';
 import { addChannelsToGroup } from '../services/custom-groups';
@@ -22,8 +24,8 @@ interface ChannelContextMenuProps {
     position: { x: number; y: number };
     onClose: () => void;
     // Multiview props
-    currentLayout?: string;
-    onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+    currentLayout?: LayoutMode;
+    onSendToSlot?: SendChannelToSlot;
     // Popout props
     onPlayInPopout?: (channel: StoredChannel) => void;
     // External player prop
@@ -1124,36 +1126,12 @@ export function ChannelContextMenu({
 
     // ── MAIN MENU VIEW ──
     // Determine which secondary slots are available based on the current layout
-    const viewerSlots: Array<2 | 3 | 4> = (() => {
-        if (!onSendToSlot || !currentLayout || currentLayout === 'main') return [];
-        if (currentLayout === 'pip' || currentLayout === 'sbs') return [2];
-        return [2, 3, 4]; // 2x2 and bigbottom have 3 secondary slots
-    })();
+    const viewerSlots = onSendToSlot
+        ? [2, 3, 4].filter(slotId => isSendableSlot(slotId, currentLayout ?? 'main'))
+        : [];
 
     const handleSendToSlot = async (slotId: 2 | 3 | 4) => {
-        if (!onSendToSlot) return;
-        let url = channel.direct_url ?? '';
-
-        // Resolve the stream URL (crucial for Stalker channels)
-        if (channel.source_id) {
-            try {
-                const { resolvePlayUrl } = await import('../services/stream-resolver');
-                const resolved = await resolvePlayUrl(channel.source_id, url);
-                url = resolved.url;
-            } catch (e) {
-                console.error('[ChannelContextMenu] Failed to resolve multiview URL:', e);
-            }
-        }
-
-        // Look up source name
-        let sourceName: string | null = null;
-        if (channel.source_id && window.storage) {
-            const result = await window.storage.getSource(channel.source_id);
-            if (result.data) {
-                sourceName = result.data.name;
-            }
-        }
-        onSendToSlot(slotId, channel.name, url, sourceName);
+        if (!onSendToSlot || !(await onSendToSlot(slotId, channel))) return;
         addToRecentChannels(channel);
         onClose();
     };

@@ -7,6 +7,7 @@ import { getFailoverCandidatesAfter, getPrimaryChannelForGroup } from '../servic
 import type { VodPlayInfo } from '../types/media';
 import { Bridge, registerOnAppClose, unregisterOnAppClose, resolveSubAssOverride } from '../services/tauri-bridge';
 import { resolvePlayUrl } from '../services/stream-resolver';
+import { identityOf, isValidIdentity, type SlotIdentity } from '../services/slotTarget';
 import { addToRecentChannels } from '../utils/recentChannels';
 import { db, recordVodWatch, updateVodWatchProgress, getVodWatchProgress, recordEpisodeWatch, getEpisodeProgress, updateDvrRecordingProgress } from '../db';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -405,7 +406,7 @@ export interface PlaybackState {
   autoSelectAudio: () => Promise<void>;
 
   // Layout persistence integration
-  notifyMainLoaded: (channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  notifyMainLoaded: (channelName: string, channelUrl: string, sourceName?: string | null, identity?: SlotIdentity | null) => void;
 }
 
 interface UsePlaybackOptions {
@@ -414,7 +415,7 @@ interface UsePlaybackOptions {
   savedLayoutState: import('./useLayoutPersistence').SavedLayoutState | null;
   mpvReadyState: boolean;
   syncMpvGeometry?: () => Promise<void>;
-  notifyMainLoaded?: (channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  notifyMainLoaded?: PlaybackState['notifyMainLoaded'];
   /** Callback to update current channel when swapped from multiview */
   onSetCurrentChannel?: (channel: StoredChannel | null) => void;
   /** Shared MPV listener state from parent (must be provided to avoid duplicate hook instances) */
@@ -1128,7 +1129,9 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         }
 
         applySubtitleSettings();
-        notifyMainLoaded?.(channel.name, result.url, resolved.sourceName ?? null);
+        const identity = identityOf(channel);
+        notifyMainLoaded?.(channel.name, result.url, resolved.sourceName ?? null,
+          channel.source_id !== 'unknown' && isValidIdentity(identity) ? identity : null);
 
         import('../services/video-metadata').then(({ captureAndSaveMetadata }) => {
           captureAndSaveMetadata(channel.stream_id, channel.source_id).catch(console.error);

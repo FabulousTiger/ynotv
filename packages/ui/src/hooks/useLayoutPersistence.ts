@@ -1,5 +1,6 @@
 import { useCallback, useRef, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { isValidIdentity, swapSlotContents, type SlotIdentity } from '../services/slotTarget';
 import {
   useMultiview,
   type LayoutMode,
@@ -14,18 +15,13 @@ export type { MultiviewEngineMode } from './useMultiview';
 export interface SavedLayoutState {
   layout: LayoutMode;
   engineMode?: MultiviewEngineMode; // optional — absent in older saves defaults to 'mpv'
-  mainChannel: {
-    channelName: string | null;
-    channelUrl: string | null;
-    sourceName: string | null;
-  };
-  slots: {
-    id: 2 | 3 | 4;
-    channelName: string | null;
-    channelUrl: string | null;
-    sourceName: string | null;
-    active: boolean;
-  }[];
+  mainChannel: MainSlot;
+  slots: ViewerSlot[];
+}
+
+function slotLoadArgs(slot: MainSlot, sourceName = slot.sourceName): [string, string, string | null, SlotIdentity | undefined] {
+  return [slot.channelName || '', slot.channelUrl || '', sourceName,
+    isValidIdentity(slot.identity) ? slot.identity : undefined];
 }
 
 interface UseLayoutPersistenceOptions {
@@ -34,7 +30,7 @@ interface UseLayoutPersistenceOptions {
   initialSavedState?: SavedLayoutState | null;
   settingsLoaded?: boolean;
   mpvReady?: boolean;
-  onLoadMainChannel?: (channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  onLoadMainChannel?: (channelName: string, channelUrl: string, sourceName?: string | null, identity?: SlotIdentity | null) => void;
 }
 
 /**
@@ -61,7 +57,7 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
   } = multiview;
 
   // Track main slot state locally for persistence
-  const mainSlotRef = useRef<MainSlot>({ channelName: null, channelUrl: null, sourceName: null });
+  const mainSlotRef = useRef<MainSlot>({ channelName: null, channelUrl: null, sourceName: null, identity: null });
 
   // Keep a ref to the full saved state for cross-layout restoration
   const savedStateRef = useRef<SavedLayoutState | null>(null);
@@ -175,9 +171,9 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
    * Notify that main channel loaded - tracks for persistence
    */
   const notifyMainLoaded = useCallback(
-    (channelName: string, channelUrl: string, sourceName?: string | null) => {
-      baseNotifyMainLoaded(channelName, channelUrl, sourceName);
-      mainSlotRef.current = { channelName, channelUrl, sourceName: sourceName || null };
+    (channelName: string, channelUrl: string, sourceName?: string | null, identity: SlotIdentity | null = null) => {
+      baseNotifyMainLoaded(channelName, channelUrl, sourceName, identity);
+      mainSlotRef.current = { channelName, channelUrl, sourceName: sourceName || null, identity };
 
       // Save state immediately
       if (enabled) {
@@ -235,7 +231,7 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
           // Only restore slots that aren't already active
           for (const slot of slotsToRestore) {
             if (!currentlyActiveSlots.has(slot.id)) {
-              await baseSendToSlot(slot.id, slot.channelName || '', slot.channelUrl || '', slot.sourceName || null);
+              await baseSendToSlot(slot.id, ...slotLoadArgs(slot, slot.sourceName || null));
               await new Promise((r) => setTimeout(r, 200));
             }
           }
@@ -249,15 +245,15 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
    * Send a channel to a slot with persistence
    */
   const sendToSlot = useCallback(
-    async (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => {
+    async (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null, identity: SlotIdentity | null = null) => {
 
-      await baseSendToSlot(slotId, channelName, channelUrl, sourceName);
+      await baseSendToSlot(slotId, channelName, channelUrl, sourceName, identity);
 
       // Save state after loading
       if (enabled) {
         // Manually update slotsRef so we don't save stale React state before the next render tick
         slotsRef.current = slotsRef.current.map(s =>
-          s.id === slotId ? { ...s, channelName, channelUrl, sourceName: sourceName ?? null, active: true } : s
+          s.id === slotId ? { ...s, channelName, channelUrl, sourceName: sourceName ?? null, identity, active: true } : s
         );
         await saveStateWithRefs();
       }
@@ -271,31 +267,24 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
   const swapWithMain = useCallback(
     async (slotId: 2 | 3 | 4, currentSlots: ViewerSlot[]) => {
       const slot = currentSlots.find((s) => s.id === slotId);
-      const oldMain = { ...mainSlotRef.current };
+      if (!slot?.channelUrl) return;
+      const swapped = swapSlotContents(mainSlotRef.current, slot);
 
-      if (slot?.channelUrl) {
-        mainSlotRef.current = {
-          channelName: slot.channelName,
-          channelUrl: slot.channelUrl,
-          sourceName: slot.sourceName,
-        };
-        // Notify parent that main channel changed (for preview panel sync)
-        onLoadMainChannel?.(slot.channelName || '', slot.channelUrl, slot.sourceName);
-      }
+      mainSlotRef.current = swapped.main;
+      onLoadMainChannel?.(...slotLoadArgs(swapped.main));
 
       await baseSwapWithMain(slotId, currentSlots);
 
       if (enabled) {
         // Update slotsRef synchronously to swap old main stream into target slot before save
-        slotsRef.current = slotsRef.current.map(s =>
-          s.id === slotId ? {
-            ...s,
-            channelName: oldMain.channelName,
-            channelUrl: oldMain.channelUrl,
-            sourceName: oldMain.sourceName,
-            active: !!oldMain.channelUrl
-          } : s
-        );
+        slotsRef.current = slotsRef.current.map(s => s.id === slotId ? swapped.secondary : s);
+        const masterState = masterStateRef.current;
+        if (!swapped.secondary.active && masterState) {
+          masterStateRef.current = {
+            ...masterState,
+            slots: masterState.slots.map(s => s.id === slotId ? swapped.secondary : s),
+          };
+        }
         await saveStateWithRefs();
       }
     },
@@ -312,7 +301,7 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
       if (enabled) {
         // Zero out target slot manually before save tick
         slotsRef.current = slotsRef.current.map(s =>
-          s.id === slotId ? { ...s, channelName: null, channelUrl: null, sourceName: null, active: false } : s
+          s.id === slotId ? { ...s, channelName: null, channelUrl: null, sourceName: null, identity: null, active: false } : s
         );
         await saveStateWithRefs();
       }
@@ -340,12 +329,7 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
           const activeSlots = slotsRef.current.filter((s) => s.active && s.channelUrl);
           const slotDelay = mode === 'hls' ? 50 : 300;
           for (const slot of activeSlots) {
-            await baseSendToSlot(
-              slot.id,
-              slot.channelName || '',
-              slot.channelUrl || '',
-              slot.sourceName || null
-            );
+            await baseSendToSlot(slot.id, ...slotLoadArgs(slot, slot.sourceName || null));
             await new Promise((resolve) => setTimeout(resolve, slotDelay));
           }
         }, 300);
@@ -377,22 +361,14 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
       // Step 4: Load main channel if present
       if (state.mainChannel.channelUrl) {
         if (onLoadMainChannel) {
-          onLoadMainChannel(
-            state.mainChannel.channelName || '',
-            state.mainChannel.channelUrl,
-            state.mainChannel.sourceName
-          );
+          onLoadMainChannel(...slotLoadArgs(state.mainChannel));
         } else {
           await invoke('mpv_load', { url: state.mainChannel.channelUrl }).catch(
             (e) => console.warn('[useLayoutPersistence] Failed to restore main:', e)
           );
         }
         mainSlotRef.current = { ...state.mainChannel };
-        baseNotifyMainLoaded(
-          state.mainChannel.channelName || '',
-          state.mainChannel.channelUrl,
-          state.mainChannel.sourceName
-        );
+        baseNotifyMainLoaded(...slotLoadArgs(state.mainChannel));
       }
 
       // Step 5: Wait for main to load and React to render
@@ -402,12 +378,7 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
       const slotsToRestore = state.slots.filter((s) => s.active && s.channelUrl);
 
       for (const slot of slotsToRestore) {
-        await baseSendToSlot(
-          slot.id,
-          slot.channelName || '',
-          slot.channelUrl || '',
-          slot.sourceName || null
-        );
+        await baseSendToSlot(slot.id, ...slotLoadArgs(slot, slot.sourceName || null));
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 
