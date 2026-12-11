@@ -1346,7 +1346,9 @@
       "maxConnections": "Numero massimo di connessioni simultanee",
       "maxConnectionsHint": "Numero massimo di flussi simultanei consentiti dal tuo provider per questa fonte. Le registrazioni sovrapposte avviseranno se questo limite viene raggiunto.",
       "autoDetected": "Rilevato automaticamente dal provider",
-      "connectionsLimit": "{{max}} connessioni"
+      "connectionsLimit": "{{max}} connessioni",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

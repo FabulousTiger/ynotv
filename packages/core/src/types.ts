@@ -32,6 +32,7 @@ export interface Source {
   }>;
   backup_urls?: string[];  // Backup server URLs for connection failover
   display_order?: number;
+  tag_color?: string; // Provider tag colour in #rrggbb format
   enabled: boolean;
   advanced_epg_matching?: boolean; // Enable display name-based EPG matching for external EPGs (default: false)
   custom_refresh_interval?: number; // Custom EPG/channel refresh interval in hours

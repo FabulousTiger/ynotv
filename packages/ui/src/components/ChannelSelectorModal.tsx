@@ -6,6 +6,8 @@ import { useSettingsStore, DEFAULT_MAX_SEARCH_RESULTS } from '../stores/settings
 import { useProbeCacheStore } from '../stores/probeCacheStore';
 import { cachedResultFor } from '../services/probeCache';
 import { sortByProbe } from '../services/probeRank';
+import { useProviderStyles, type ProviderStyles } from '../hooks/useProviderStyles';
+import { ProviderTag } from './ProviderTag';
 import './CustomGroupManager.css'; // Reuse the same styles
 
 interface ChannelSelectorModalProps {
@@ -35,6 +37,7 @@ function cleanNetworkName(name: string | null): string {
 // ── SearchResults ─────────────────────────────────────────────────────────────
 
 interface SearchResultsProps {
+  providerStyles: ProviderStyles;
   query: string;
   selectedChannelId: string | null;
   onSelect: (ch: StoredChannel) => void;
@@ -43,7 +46,7 @@ interface SearchResultsProps {
   sources: any[];
 }
 
-function SearchResults({ query, selectedChannelId, onSelect, enabledSourceIdsKey, enabledSourceIds, sources }: SearchResultsProps) {
+function SearchResults({ query, selectedChannelId, onSelect, enabledSourceIdsKey, enabledSourceIds, sources, providerStyles }: SearchResultsProps) {
   const { t } = useTranslation('live');
   const [rawResults, setResults] = useState<StoredChannel[] | undefined>();
   const probeEntries = useProbeCacheStore((s) => s.entries);
@@ -147,6 +150,7 @@ function SearchResults({ query, selectedChannelId, onSelect, enabledSourceIdsKey
                   <span className="cgm-check">{isSelected ? '✓' : '+'}</span>
                   {ch.stream_icon && <img src={ch.stream_icon} className="channel-node-logo" alt="" />}
                   <span className="channel-node-label">{ch.name}</span>
+                  <ProviderTag sourceId={ch.source_id} name={providerStyles.nameFor(ch.source_id)} color={providerStyles.colorFor(ch.source_id)} compact />
                 </div>
               );
             })}
@@ -160,6 +164,7 @@ function SearchResults({ query, selectedChannelId, onSelect, enabledSourceIdsKey
 // ── TreeView ──────────────────────────────────────────────────────────────────
 
 interface TreeViewProps {
+  providerStyles: ProviderStyles;
   sourcesAndCategories: { sources: any[]; categories: StoredCategory[]; enabledSourceIds: Set<string> } | undefined;
   searchQuery: string;
   expandedNodes: Record<string, boolean>;
@@ -170,7 +175,7 @@ interface TreeViewProps {
   enabledSourceIds: Set<string> | undefined;
 }
 
-function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode, selectedChannelId, onSelect, enabledSourceIdsKey, enabledSourceIds }: TreeViewProps) {
+function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode, selectedChannelId, onSelect, enabledSourceIdsKey, enabledSourceIds, providerStyles }: TreeViewProps) {
   const { t } = useTranslation('live');
   const [loadedChannels, setLoadedChannels] = useState<StoredChannel[]>([]);
   const [loadingNode, setLoadingNode] = useState<string | null>(null);
@@ -204,7 +209,7 @@ function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode
   const { sources, categories } = sourcesAndCategories;
 
   if (searchQuery.length > 0) {
-    return <SearchResults query={searchQuery} selectedChannelId={selectedChannelId} onSelect={onSelect} enabledSourceIdsKey={enabledSourceIdsKey} enabledSourceIds={enabledSourceIds} sources={sources} />;
+    return <SearchResults query={searchQuery} selectedChannelId={selectedChannelId} onSelect={onSelect} enabledSourceIdsKey={enabledSourceIdsKey} enabledSourceIds={enabledSourceIds} sources={sources} providerStyles={providerStyles} />;
   }
   return (
     <div className="tree-root">
@@ -248,6 +253,7 @@ function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode
                                 <span className="cgm-check">{isSelected ? '✓' : '+'}</span>
                                 {ch.stream_icon && <img src={ch.stream_icon} className="channel-node-logo" alt="" />}
                                 <span className="channel-node-label">{ch.name}</span>
+                                <ProviderTag sourceId={ch.source_id} name={providerStyles.nameFor(ch.source_id)} color={providerStyles.colorFor(ch.source_id)} compact />
                               </div>
                             );
                           })}
@@ -268,6 +274,7 @@ function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode
 // ── Main ChannelSelectorModal ───────────────────────────────────────────────────
 
 export function ChannelSelectorModal({ currentChannelName, networkName, onSelect, onClose }: ChannelSelectorModalProps) {
+  const providerStyles = useProviderStyles();
   const { t } = useTranslation('live');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
@@ -369,6 +376,7 @@ export function ChannelSelectorModal({ currentChannelName, networkName, onSelect
               {loading
                 ? <div className="cgm-empty">{t('loading')}</div>
                 : <TreeView
+                    providerStyles={providerStyles}
                   sourcesAndCategories={sourcesAndCategories}
                   searchQuery={searchQuery}
                   expandedNodes={expandedNodes}

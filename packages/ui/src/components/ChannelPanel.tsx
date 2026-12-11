@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useSourceVersion } from '../contexts/SourceVersionContext';
 import { VirtualList, type VirtualListHandle } from './common/VirtualList';
-import { useChannels, useCategories, useAllPrograms, useProgramsInRange, useChannelCount, parseCategoryIds } from '../hooks/useChannels';
+import { useChannels, useCategories, useAllPrograms, useProgramsInRange, useChannelCount, useCategoryNameMap, parseCategoryIds } from '../hooks/useChannels';
+import { useProviderStyles, type ProviderStyles } from '../hooks/useProviderStyles';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { useTimeGrid } from '../hooks/useTimeGrid';
@@ -76,6 +77,9 @@ import type { FailoverState } from '../hooks/usePlayback';
 import { Bridge, type AspectRatioMode, getAspectRatioLabel } from '../services/tauri-bridge';
 import { getChannelMetadataBySource, qualityLabelMatchesFilter, type QualityFilter } from '../services/video-metadata';
 import { MetadataBadge } from './MetadataBadge';
+import { ProviderTag } from './ProviderTag';
+import { CategoryChip } from './CategoryChip';
+import { categoryLabelFor } from '../services/categoryLabel';
 import { EpgShiftModal } from './EpgShiftModal';
 import { dbEvents } from '../db/sqlite-adapter';
 import { primaryRect } from '../hooks/useMultiview';
@@ -126,6 +130,7 @@ interface ChannelRowData {
   highlightChannel?: StoredChannel | null;
   showPlaylistName: boolean;
   sourceNames: Map<string, string>;
+  providerStyles: ProviderStyles;
   epgMetadataBadgeResolution: boolean;
   epgMetadataBadgeFps: boolean;
   epgMetadataBadgeSound: boolean;
@@ -172,6 +177,7 @@ const ChannelRowVirtuoso = memo(function ChannelRowVirtuoso({
       isCurrentlyPlaying={isCurrentlyPlaying}
       showPlaylistName={data.showPlaylistName}
       sourceNames={data.sourceNames}
+      providerStyles={data.providerStyles}
       epgMetadataBadgeResolution={data.epgMetadataBadgeResolution}
       epgMetadataBadgeFps={data.epgMetadataBadgeFps}
       epgMetadataBadgeSound={data.epgMetadataBadgeSound}
@@ -225,6 +231,7 @@ const ChannelRowVirtuoso = memo(function ChannelRowVirtuoso({
          prevData.categoryId === nextData.categoryId &&
          prevData.currentLayout === nextData.currentLayout &&
          prevData.showPlaylistName === nextData.showPlaylistName &&
+         prevData.providerStyles === nextData.providerStyles &&
          prevData.epgMetadataBadgeResolution === nextData.epgMetadataBadgeResolution &&
          prevData.epgMetadataBadgeFps === nextData.epgMetadataBadgeFps &&
          prevData.epgMetadataBadgeSound === nextData.epgMetadataBadgeSound &&
@@ -238,6 +245,7 @@ const ChannelRowVirtuoso = memo(function ChannelRowVirtuoso({
 
 // Shared context for the virtualized EPG tabs (Live Now / Upcoming) of search results
 interface SearchProgramRowData {
+  providerStyles: ProviderStyles;
   windowStart: Date;
   windowEnd: Date;
   pixelsPerHour: number;
@@ -284,6 +292,7 @@ const SearchResultRowVirtuoso = memo(function SearchResultRowVirtuoso({
       onPlayInPopout={data.onPlayInPopout}
       onPlayInExternal={data.onPlayInExternal}
       includeSourceInSearch={data.includeSourceInSearch}
+      providerStyles={data.providerStyles}
       currentChannel={data.highlightChannel ?? data.currentChannel}
     />
   );
@@ -313,6 +322,7 @@ const SearchResultRowVirtuoso = memo(function SearchResultRowVirtuoso({
          prevData.visibleHours === nextData.visibleHours &&
          prevData.currentLayout === nextData.currentLayout &&
          prevData.includeSourceInSearch === nextData.includeSourceInSearch &&
+         prevData.providerStyles === nextData.providerStyles &&
          prevData.currentChannel?.stream_id === nextData.currentChannel?.stream_id &&
          prevData.highlightChannel?.stream_id === nextData.highlightChannel?.stream_id &&
          prevProgs === nextProgs &&
@@ -796,6 +806,8 @@ export function ChannelPanel({
 
   // Cached source name map to avoid repeated Tauri calls
   const { version: sourceVersion } = useSourceVersion();
+  const providerStyles = useProviderStyles();
+  const categoryNameMap = useCategoryNameMap();
   const sourceNameMapRef = useRef<Map<string, string>>(new Map());
   const categoryNameMapRef = useRef<Map<string, string>>(new Map());
   const lastSourceVersionRef = useRef<number>(-1);
@@ -2982,6 +2994,7 @@ export function ChannelPanel({
     highlightChannel,
     showPlaylistName: includeSourceInSearch ?? false,
     sourceNames,
+    providerStyles,
     epgMetadataBadgeResolution,
     epgMetadataBadgeFps,
     epgMetadataBadgeSound,
@@ -2995,10 +3008,11 @@ export function ChannelPanel({
     channelSortOrder, searchChannelPrograms, windowStart, windowEnd, pixelsPerHour, visibleHours, effectiveSearchTab, allHighlightIds,
     handleSearchChannelClick, onPlayCatchup, refreshSearchResults, categoryId, activeRecordings,
     currentLayout, onSendToSlot, onPlayInPopout, onPlayInExternal, currentChannel, highlightChannel,
-    includeSourceInSearch, sourceNames, epgMetadataBadgeResolution, epgMetadataBadgeFps, epgMetadataBadgeSound, epgMetadataBadgeBitrate, epgMetadataBadgeAudioBitrate,
+    includeSourceInSearch, sourceNames, providerStyles, epgMetadataBadgeResolution, epgMetadataBadgeFps, epgMetadataBadgeSound, epgMetadataBadgeBitrate, epgMetadataBadgeAudioBitrate,
   ]);
 
   const searchProgramRowContext = useMemo<SearchProgramRowData>(() => ({
+    providerStyles,
     windowStart,
     windowEnd,
     pixelsPerHour,
@@ -3015,7 +3029,7 @@ export function ChannelPanel({
   }), [
     windowStart, windowEnd, pixelsPerHour, visibleHours, handleSearchChannelClick, refreshSearchResults,
     activeRecordings, currentLayout, onSendToSlot, onPlayInPopout, onPlayInExternal,
-    includeSourceInSearch, currentChannel,
+    includeSourceInSearch, currentChannel, providerStyles,
   ]);
 
   // The guide's management buttons (Manage Channels, Refresh Source, EPG
@@ -3594,6 +3608,10 @@ export function ChannelPanel({
                 {selectedProgram.description}
               </span>
             )}
+            <div className="channel-badges">
+              <ProviderTag sourceId={selectedChannel.source_id} name={providerStyles.nameFor(selectedChannel.source_id)} color={providerStyles.colorFor(selectedChannel.source_id)} />
+              <CategoryChip label={categoryLabelFor(selectedChannel, categoryNameMap)} />
+            </div>
             {selectedProgram && (
               <div className="guide-alt-live-progress">
                 <div className="guide-alt-live-progress-fill" style={{ width: `${progressPercent}%` }} />
@@ -3765,7 +3783,7 @@ export function ChannelPanel({
                     </div>
                     {selectedChannel && (
                       <>
-                        <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <div className="channel-badges" style={{ marginTop: '8px' }}>
                           <MetadataBadge
                             streamId={selectedChannel.stream_id}
                             variant="detailed"
@@ -3775,6 +3793,8 @@ export function ChannelPanel({
                             showBitrate={epgMetadataBadgeBitrate}
                             showAudioBitrate={epgMetadataBadgeAudioBitrate}
                           />
+                          <ProviderTag sourceId={selectedChannel.source_id} name={providerStyles.nameFor(selectedChannel.source_id)} color={providerStyles.colorFor(selectedChannel.source_id)} />
+                          <CategoryChip label={categoryLabelFor(selectedChannel, categoryNameMap)} />
                         </div>
                         {showFailoverLiveTvWidget !== false && (
                           <div className="guide-info-failover-corner">
@@ -4595,6 +4615,7 @@ export function ChannelPanel({
                         highlightChannel,
                         showPlaylistName: guideShowPlaylistName,
                         sourceNames,
+                        providerStyles,
                         epgMetadataBadgeResolution,
                         epgMetadataBadgeFps,
                         epgMetadataBadgeSound,

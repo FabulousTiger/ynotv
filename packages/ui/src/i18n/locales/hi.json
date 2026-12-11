@@ -1346,7 +1346,9 @@
       "maxConnections": "अधिकतम एक साथ कनेक्शन",
       "maxConnectionsHint": "इस स्रोत के लिए आपके प्रदाता द्वारा अनुमत अधिकतम समवर्ती धाराएँ। यदि यह सीमा समाप्त हो जाती है तो ओवरलैपिंग रिकॉर्डिंग चेतावनी देगी।",
       "autoDetected": "प्रदाता से स्वतः पता लगाया गया",
-      "connectionsLimit": "{{max}} कनेक्शन"
+      "connectionsLimit": "{{max}} कनेक्शन",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

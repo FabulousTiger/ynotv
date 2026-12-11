@@ -1346,7 +1346,9 @@
       "maxConnections": "Máximo de conexões simultâneas",
       "maxConnectionsHint": "Máximo de streams simultâneos permitidos pelo seu provedor para esta fonte. As gravações sobrepostas avisarão se esse limite for atingido.",
       "autoDetected": "Detectado automaticamente pelo provedor",
-      "connectionsLimit": "{{max}} conexões"
+      "connectionsLimit": "{{max}} conexões",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

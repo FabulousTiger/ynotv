@@ -1,11 +1,15 @@
 import { useEffect, useState, useMemo } from 'react';
 import type { StoredChannel } from '../db';
 import { db } from '../db';
-import { useCurrentProgram, useSourceNameMap } from '../hooks/useChannels';
+import { useCategoryNameMap, useCurrentProgram, useSourceNameMap } from '../hooks/useChannels';
+import { useProviderStyles } from '../hooks/useProviderStyles';
 import { useEpgClockFormat } from '../stores/uiStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { formatChannelFullPath, parseCategoryIds } from '../utils/channelPath';
 import { MetadataBadge } from './MetadataBadge';
+import { ProviderTag } from './ProviderTag';
+import { CategoryChip } from './CategoryChip';
+import { categoryLabelFor } from '../services/categoryLabel';
 import { formatTime } from '../utils/dateTime';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
@@ -59,6 +63,8 @@ export function ChannelInfoOverlay({
   const channelInfoOverlayShowFullPath = useSettingsStore((s) => s.channelInfoOverlayShowFullPath);
   const effectiveShowFullPath = showFullPath ?? channelInfoOverlayShowFullPath;
   const sourceNames = useSourceNameMap();
+  const providerStyles = useProviderStyles();
+  const categoryNameMap = useCategoryNameMap();
   const [resolvedCategoryName, setResolvedCategoryName] = useState<string>('');
 
   useEffect(() => {
@@ -235,7 +241,11 @@ export function ChannelInfoOverlay({
             <span className="cio-channel-name" title={channelDisplayTitle}>
               {channelDisplayTitle}
             </span>
-            {!hideMetaBadge && <MetadataBadge streamId={channel.stream_id} variant="detailed" location="overlay" />}
+            <div className="channel-badges">
+              {!hideMetaBadge && <MetadataBadge streamId={channel.stream_id} variant="detailed" location="overlay" />}
+              <ProviderTag sourceId={channel.source_id} name={providerStyles.nameFor(channel.source_id)} color={providerStyles.colorFor(channel.source_id)} />
+              <CategoryChip label={categoryLabelFor(channel, categoryNameMap)} />
+            </div>
           </div>
         </div>
 

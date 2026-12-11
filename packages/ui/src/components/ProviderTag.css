@@ -1,0 +1,56 @@
+.provider-tag,
+.category-chip {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  line-height: 1.1;
+}
+
+.provider-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35em;
+  max-inline-size: 50%;
+  padding: 0 0.5em;
+  border: 1px solid var(--c, #94a3b8);
+  border-radius: 1em;
+  background: color-mix(in srgb, var(--c, #94a3b8) 34%, transparent);
+  color: #fff;
+  font-weight: 700;
+  text-shadow: none;
+}
+
+.provider-tag-compact {
+  font-size: 0.625rem;
+}
+
+.provider-tag-dot {
+  inline-size: 0.55em;
+  block-size: 0.55em;
+  flex: none;
+  border-radius: 50%;
+  background: var(--c, #94a3b8);
+}
+
+.provider-tag-name,
+.category-chip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.category-chip {
+  padding: 0.1em 0.55em;
+  border: 1px dashed var(--surface-border, #556477);
+  border-radius: 0.35em;
+  background: var(--bg-secondary, #19202a);
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.channel-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}

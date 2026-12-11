@@ -3079,7 +3079,9 @@
       "maxConnections": "Kết nối đồng thời tối đa",
       "maxConnectionsHint": "Luồng đồng thời tối đa được nhà cung cấp của bạn cho phép đối với nguồn này. Các bản ghi chồng chéo sẽ cảnh báo nếu đạt đến giới hạn này.",
       "autoDetected": "Tự động được phát hiện từ nhà cung cấp",
-      "connectionsLimit": "kết nối {{max}}"
+      "connectionsLimit": "kết nối {{max}}",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

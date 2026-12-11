@@ -1346,7 +1346,9 @@
       "maxConnections": "Maksimum Eşzamanlı Bağlantı",
       "maxConnectionsHint": "Sağlayıcınızın bu kaynak için izin verdiği maksimum eşzamanlı akış. Çakışan kayıtlar bu sınıra ulaşıldığında uyarı verecektir.",
       "autoDetected": "Sağlayıcı tarafından otomatik olarak algılandı",
-      "connectionsLimit": "{{max}} bağlantılar"
+      "connectionsLimit": "{{max}} bağlantılar",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

@@ -1346,7 +1346,9 @@
       "maxConnections": "Lidhjet maksimale të njëkohshme",
       "maxConnectionsHint": "Transmetimet maksimale të njëkohshme të lejuara nga ofruesi juaj për këtë burim. Regjistrimet e mbivendosura do të paralajmërojnë nëse arrihet ky kufi.",
       "autoDetected": "Zbulohet automatikisht nga ofruesi",
-      "connectionsLimit": "lidhjet {{max}}"
+      "connectionsLimit": "lidhjet {{max}}",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

@@ -1346,7 +1346,9 @@
       "maxConnections": "Макс. симултане везе",
       "maxConnectionsHint": "Максималан број истовремених стримова који дозвољава ваш провајдер за овај извор. Снимци који се преклапају ће упозорити ако се достигне ово ограничење.",
       "autoDetected": "Аутоматски откривено од провајдера",
-      "connectionsLimit": "{{max}} везе"
+      "connectionsLimit": "{{max}} везе",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

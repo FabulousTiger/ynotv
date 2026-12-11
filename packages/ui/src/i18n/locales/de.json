@@ -1346,7 +1346,9 @@
       "maxConnections": "Maximale gleichzeitige Verbindungen",
       "maxConnectionsHint": "Maximale Anzahl gleichzeitiger Streams, die Ihr Anbieter für diese Quelle zulässt. Überlappende Aufnahmen werden gewarnt, wenn diese Grenze erreicht wird.",
       "autoDetected": "Automatisch vom Anbieter erkannt",
-      "connectionsLimit": "{{max}} Verbindungen"
+      "connectionsLimit": "{{max}} Verbindungen",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

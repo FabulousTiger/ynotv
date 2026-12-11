@@ -5,6 +5,8 @@ import { ProgramContextMenu } from './ProgramContextMenu';
 import { ChannelContextMenu } from './ChannelContextMenu';
 import { FavoriteButton } from './FavoriteButton';
 import { MetadataBadge } from './MetadataBadge';
+import { ProviderTag } from './ProviderTag';
+import type { ProviderStyles } from '../hooks/useProviderStyles';
 import { RecordingIndicator } from './RecordingIndicator';
 import { addToRecentChannels } from '../utils/recentChannels';
 import { ChannelLogo } from './ChannelLogo';
@@ -38,6 +40,7 @@ interface ChannelRowProps {
   isCurrentlyPlaying?: boolean;
   showPlaylistName?: boolean;
   sourceNames?: Map<string, string>;
+  providerStyles: ProviderStyles;
   epgMetadataBadgeResolution?: boolean;
   epgMetadataBadgeFps?: boolean;
   epgMetadataBadgeSound?: boolean;
@@ -89,6 +92,7 @@ export const ChannelRow = memo(function ChannelRow({
   isCurrentlyPlaying,
   showPlaylistName,
   sourceNames,
+  providerStyles,
   epgMetadataBadgeResolution,
   epgMetadataBadgeFps,
   epgMetadataBadgeSound,
@@ -242,27 +246,30 @@ export const ChannelRow = memo(function ChannelRow({
           shape={sourceLogoDisplayOverrides[channel.source_id]}
         />
         <div className="guide-channel-name-container">
-          <span className="guide-channel-name" title={channelTitle}>
-            {channelDisplayName}
-            {(Boolean(channel.tv_archive) || channel.tv_archive === 1) && (
-              <span style={{ color: '#e5a00d', marginLeft: '4px', fontSize: '1.1em', verticalAlign: 'middle' }}>↺</span>
-            )}
-            {channel.is_adult && (
-              <span className="adult-badge" title={i18n.t('live:adultChannel')} style={{
-                backgroundColor: 'rgba(220, 53, 69, 0.85)',
-                color: '#fff',
-                fontSize: '0.65em',
-                fontWeight: 700,
-                padding: '1px 4px',
-                borderRadius: '3px',
-                marginLeft: '5px',
-                verticalAlign: 'middle',
-                letterSpacing: '0.3px',
-                lineHeight: 1,
-                display: 'inline-block',
-              }}>18+</span>
-            )}
-          </span>
+          <div className="guide-channel-name-line">
+            <span className="guide-channel-name" title={channelTitle}>
+              {channelDisplayName}
+              {(Boolean(channel.tv_archive) || channel.tv_archive === 1) && (
+                <span style={{ color: '#e5a00d', marginLeft: '4px', fontSize: '1.1em', verticalAlign: 'middle' }}>↺</span>
+              )}
+              {channel.is_adult && (
+                <span className="adult-badge" title={i18n.t('live:adultChannel')} style={{
+                  backgroundColor: 'rgba(220, 53, 69, 0.85)',
+                  color: '#fff',
+                  fontSize: '0.65em',
+                  fontWeight: 700,
+                  padding: '1px 4px',
+                  borderRadius: '3px',
+                  marginLeft: '5px',
+                  verticalAlign: 'middle',
+                  letterSpacing: '0.3px',
+                  lineHeight: 1,
+                  display: 'inline-block',
+                }}>18+</span>
+              )}
+            </span>
+            <ProviderTag sourceId={channel.source_id} name={providerStyles.nameFor(channel.source_id)} color={providerStyles.colorFor(channel.source_id)} compact />
+          </div>
           {altView ? (
             <>
               {currentProgramInfo ? (

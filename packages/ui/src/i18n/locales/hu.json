@@ -1346,7 +1346,9 @@
       "maxConnections": "Maximális egyidejű kapcsolatok",
       "maxConnectionsHint": "A szolgáltató által ehhez a forráshoz engedélyezett egyidejű adatfolyamok maximális száma. Az egymást átfedő felvételek figyelmeztetést kapnak, ha elérik ezt a határt.",
       "autoDetected": "Automatikusan észlelve a szolgáltatótól",
-      "connectionsLimit": "{{max}} kapcsolatokat"
+      "connectionsLimit": "{{max}} kapcsolatokat",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",

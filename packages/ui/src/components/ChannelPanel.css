@@ -1659,6 +1659,21 @@ html.epg-rectangle-logos .logo-placeholder {
   mask-image: linear-gradient(90deg, black 85%, transparent 100%);
 }
 
+.guide-channel-name-container:has(.provider-tag) {
+  mask-image: none;
+}
+
+.guide-channel-name-line {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.guide-channel-name-line .guide-channel-name {
+  flex: 1;
+  min-width: 0;
+}
+
 .guide-channel-name {
   display: block;
   white-space: nowrap;
@@ -1674,7 +1689,7 @@ html.epg-rectangle-logos .logo-placeholder {
   font-weight: 700 !important;
 }
 
-.guide-channel-info:hover .guide-channel-name {
+.guide-channel-info:hover .guide-channel-name-line:not(:has(.provider-tag)) .guide-channel-name {
   /* Only animate if we want a scrolling effect. */
   overflow: visible;
   display: inline-block;

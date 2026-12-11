@@ -1346,7 +1346,9 @@
       "maxConnections": "Максимальна кількість одночасних підключень",
       "maxConnectionsHint": "Максимальна кількість одночасних потоків, дозволена вашим постачальником для цього джерела. Записи, що накладаються, попередять, якщо цей ліміт буде досягнуто.",
       "autoDetected": "Автоматично визначено від постачальника",
-      "connectionsLimit": "{{max}} підключення"
+      "connectionsLimit": "{{max}} підключення",
+      "tagColour": "Tag colour",
+      "tagColourDefault": "Default"
     },
     "scrobbling": {
       "title": "Trakt",
