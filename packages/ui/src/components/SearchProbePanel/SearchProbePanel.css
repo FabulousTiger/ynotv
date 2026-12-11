@@ -1,0 +1,8 @@
+.search-probe-panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary, #cbd5e1);
+}

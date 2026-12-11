@@ -1,0 +1,49 @@
+.guide-info-pane > .info-pane-tabbed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.info-pane-tabs {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  border-bottom: 1px solid var(--surface-border, #556477);
+}
+
+.info-pane-tab {
+  min-width: 0;
+  padding: 0.35em 0.6em;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary, #cbd5e1);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.info-pane-tab[aria-selected="true"] {
+  border-bottom-color: var(--accent-primary, #00d4ff);
+  color: var(--text-primary, #fff);
+}
+
+.info-pane-tab:focus-visible {
+  outline: 2px solid var(--accent-primary, #00d4ff);
+  outline-offset: -2px;
+}
+
+.info-pane-tab-content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding-top: 0.5rem;
+}

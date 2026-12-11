@@ -409,7 +409,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "nav": {
     "epgButtons": {
@@ -1052,7 +1056,8 @@
       "programFontSize": "節目字型大小",
       "programNameExample": "節目名稱範例",
       "epgShowFullChannelPath": "顯示完整頻道路徑",
-      "epgShowFullChannelPathSub": "在節目詳情面板中顯示完整層次結構路徑（來源 / 分類 / 頻道），而不是僅顯示分類名稱。"
+      "epgShowFullChannelPathSub": "在節目詳情面板中顯示完整層次結構路徑（來源 / 分類 / 頻道），而不是僅顯示分類名稱。",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {

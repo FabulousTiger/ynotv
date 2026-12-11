@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
+import { useSearchPanelStore } from '../../stores/searchPanelStore';
 import { ChannelsTab } from './ChannelsTab';
 import { LiveViewTab } from './LiveViewTab';
 import { WidgetsTab } from './WidgetsTab';
@@ -342,6 +343,8 @@ export function LiveTVTab({
   modernUiEnabled,
 }: LiveTVTabProps) {
   useTranslation();
+  const searchPanelEnabled = useSearchPanelStore((state) => state.enabled);
+  const setSearchPanelEnabled = useSearchPanelStore((state) => state.setEnabled);
   const [activeSubTab, setActiveSubTab] = useState<LiveTVSubTabId>('epg');
 
   useEffect(() => {
@@ -443,6 +446,21 @@ export function LiveTVTab({
                       checked={epgThreeColumn && epgThreeColumnRowLayout}
                       disabled={!epgThreeColumn}
                       onChange={(e) => onEpgThreeColumnRowLayoutChange(e.target.checked)}
+                    />
+                    <span className="slider"></span>
+                  </label>
+                </div>
+
+                <div className="timeshift-toggle-row">
+                  <div className="timeshift-toggle-info">
+                    <span className="timeshift-toggle-label">{i18n.t('settings:livetv.searchProbePanel')}</span>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      aria-label={i18n.t('settings:livetv.searchProbePanel')}
+                      checked={searchPanelEnabled}
+                      onChange={(e) => setSearchPanelEnabled(e.target.checked)}
                     />
                     <span className="slider"></span>
                   </label>

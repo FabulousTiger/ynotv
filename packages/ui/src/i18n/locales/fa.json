@@ -409,7 +409,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "nav": {
     "epgButtons": {
@@ -1052,7 +1056,8 @@
       "programFontSize": "اندازه فونت برنامه",
       "programNameExample": "نمونه نام برنامه",
       "epgShowFullChannelPath": "نمایش مسیر کامل کانال",
-      "epgShowFullChannelPathSub": "نمایش مسیر کامل سلسله‌مراتب (منبع / دسته / کانال) در بخش جزئیات برنامه به جای فقط نام دسته."
+      "epgShowFullChannelPathSub": "نمایش مسیر کامل سلسله‌مراتب (منبع / دسته / کانال) در بخش جزئیات برنامه به جای فقط نام دسته.",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {

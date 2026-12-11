@@ -409,7 +409,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "nav": {
     "epgButtons": {
@@ -1052,7 +1056,8 @@
       "programFontSize": "Dimensione carattere programma",
       "programNameExample": "Esempio nome programma",
       "epgShowFullChannelPath": "Mostra percorso completo del canale",
-      "epgShowFullChannelPathSub": "Mostra il percorso gerarchico completo (Sorgente / Categoria / Canale) nel riquadro dei dettagli del programma invece del solo nome della categoria."
+      "epgShowFullChannelPathSub": "Mostra il percorso gerarchico completo (Sorgente / Categoria / Canale) nel riquadro dei dettagli del programma invece del solo nome della categoria.",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {

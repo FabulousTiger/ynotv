@@ -1,10 +1,13 @@
-import { useState, useEffect, useMemo, useRef, useCallback, memo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, useId, memo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useSourceVersion } from '../contexts/SourceVersionContext';
 import { VirtualList, type VirtualListHandle } from './common/VirtualList';
 import { useChannels, useCategories, useAllPrograms, useProgramsInRange, useChannelCount, useCategoryNameMap, parseCategoryIds } from '../hooks/useChannels';
 import { useProviderStyles, type ProviderStyles } from '../hooks/useProviderStyles';
 import { useSettingsStore } from '../stores/settingsStore';
+import { useSearchPanelStore } from '../stores/searchPanelStore';
+import { InfoPaneTabs } from './InfoPaneTabs';
+import { SearchProbePanel } from './SearchProbePanel/SearchProbePanel';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { useTimeGrid } from '../hooks/useTimeGrid';
 import { useVirtuosoListHeight } from '../hooks/useVirtuosoListHeight';
@@ -537,6 +540,8 @@ export function ChannelPanel({
   onSetAudioVisualizerMode,
 }: ChannelPanelProps) {
   const { t } = useTranslation();
+  const { enabled: searchPanelEnabled, tab: infoPaneTab, setTab: setInfoPaneTab } = useSearchPanelStore();
+  const infoPaneId = useId();
   const epgView = useEpgView();
   const epgThreeColumn = useEpgThreeColumn();
   const epgThreeColumnRowLayout = useEpgThreeColumnRowLayout();
@@ -3700,6 +3705,25 @@ export function ChannelPanel({
     </div>
   );
 
+  const renderStandardInfoPane = (infoContent: React.ReactNode) => {
+    if (!searchPanelEnabled) return infoContent;
+
+    return (
+      <div className="info-pane-tabbed">
+        <InfoPaneTabs id={infoPaneId} tab={infoPaneTab} onTabChange={setInfoPaneTab} />
+        <div
+          className="info-pane-tab-content"
+          role="tabpanel"
+          id={`${infoPaneId}-panel`}
+          aria-labelledby={`${infoPaneId}-${infoPaneTab}`}
+          tabIndex={0}
+        >
+          {infoPaneTab === 'info' ? infoContent : <SearchProbePanel />}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
       ref={gridContainerRef}
@@ -3757,7 +3781,7 @@ export function ChannelPanel({
                   renderAltRightPane()
                 ) : showMultiviewSplit ? (
                   <div id="epg-slot-container-2" className="guide-preview-split-cell" />
-                ) : selectedChannel ? (
+                ) : renderStandardInfoPane(selectedChannel ? (
                   <>
                     <div className="guide-program-title">
                       {selectedProgram ? selectedProgram.title : (selectedChannel.alias || selectedChannel.name || i18n.t('common:noProgramName'))}
@@ -3815,7 +3839,7 @@ export function ChannelPanel({
                   </>
                 ) : (
                   <div className="guide-program-title">{t('selectAChannel')}</div>
-                )}
+                ))}
               </div>
             )}
           </>

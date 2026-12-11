@@ -409,7 +409,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "nav": {
     "epgButtons": {
@@ -1052,7 +1056,8 @@
       "programFontSize": "Величина фонта програма",
       "programNameExample": "Пример назива програма",
       "epgShowFullChannelPath": "Прикажи пуну путању канала",
-      "epgShowFullChannelPathSub": "Прикажи пуну путању хијерархије (Извор / Категорија / Канал) у окну са детаљима програма уместо само назива категорије."
+      "epgShowFullChannelPathSub": "Прикажи пуну путању хијерархије (Извор / Категорија / Канал) у окну са детаљима програма уместо само назива категорије.",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {

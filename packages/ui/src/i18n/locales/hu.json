@@ -409,7 +409,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "nav": {
     "epgButtons": {
@@ -1052,7 +1056,8 @@
       "epgShowFullChannelPath": "Teljes csatornaútvonal megjelenítése",
       "epgShowFullChannelPathSub": "A teljes hierarchia (Forrás / Kategória / Csatorna) megjelenítése a műsor részletei panelen a sima kategórianév helyett.",
       "programFontSize": "Program betűméret",
-      "programNameExample": "Programnév példa"
+      "programNameExample": "Programnév példa",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {

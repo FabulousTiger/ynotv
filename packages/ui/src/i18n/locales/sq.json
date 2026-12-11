@@ -409,7 +409,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "nav": {
     "epgButtons": {
@@ -1052,7 +1056,8 @@
       "programFontSize": "Madhësia e fontit të programit",
       "programNameExample": "Shembull i emrit të programit",
       "epgShowFullChannelPath": "Shfaq shtegun e plotë të kanalit",
-      "epgShowFullChannelPathSub": "Shfaq rrugën e plotë të hierarkisë (Burimi / Kategoria / Kanali) në panelin e detajeve të programit në vend të vetëm emrit të kategorisë."
+      "epgShowFullChannelPathSub": "Shfaq rrugën e plotë të hierarkisë (Burimi / Kategoria / Kanali) në panelin e detajeve të programit në vend të vetëm emrit të kategorisë.",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {

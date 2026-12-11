@@ -409,7 +409,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "nav": {
     "epgButtons": {
@@ -1052,7 +1056,8 @@
       "programFontSize": "प्रोग्राम फ़ॉन्ट आकार",
       "programNameExample": "प्रोग्राम नाम उदाहरण",
       "epgShowFullChannelPath": "पूरा चैनल पथ प्रदर्शित करें",
-      "epgShowFullChannelPathSub": "केवल श्रेणी नाम के बजाय प्रोग्राम विवरण फलक में संपूर्ण पदानुक्रम पथ (स्रोत / श्रेणी / चैनल) दिखाएं।"
+      "epgShowFullChannelPathSub": "केवल श्रेणी नाम के बजाय प्रोग्राम विवरण फलक में संपूर्ण पदानुक्रम पथ (स्रोत / श्रेणी / चैनल) दिखाएं।",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {

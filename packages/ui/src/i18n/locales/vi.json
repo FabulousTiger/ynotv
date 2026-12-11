@@ -472,7 +472,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "dvr": {
     "scheduleOptionsTitle": "Lên lịch ghi",
@@ -2756,7 +2760,8 @@
       "programFontSize": "Cỡ chữ chương trình",
       "programNameExample": "Ví dụ tên chương trình",
       "epgShowFullChannelPath": "Hiển thị đường dẫn kênh đầy đủ",
-      "epgShowFullChannelPathSub": "Hiển thị đường dẫn phân cấp đầy đủ (Nguồn / Danh mục / Kênh) trong ngăn chi tiết chương trình thay vì chỉ tên danh mục."
+      "epgShowFullChannelPathSub": "Hiển thị đường dẫn phân cấp đầy đủ (Nguồn / Danh mục / Kênh) trong ngăn chi tiết chương trình thay vì chỉ tên danh mục.",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {

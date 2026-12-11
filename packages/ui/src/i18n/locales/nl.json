@@ -409,7 +409,11 @@
     "searchSortLabel": "Sort All results",
     "searchSortSmart": "Smart (airing first)",
     "searchSortName": "Name",
-    "searchSortQuality": "Quality (probe)"
+    "searchSortQuality": "Quality (probe)",
+    "infoPaneTabsLabel": "Guide info pane",
+    "infoPaneTabInfo": "Info",
+    "infoPaneTabSearch": "Search & probe",
+    "searchProbePanelHint": "Search a channel or game, then Probe & rank."
   },
   "nav": {
     "epgButtons": {
@@ -1052,7 +1056,8 @@
       "programFontSize": "Lettergrootte programma",
       "programNameExample": "Voorbeeld programmanaam",
       "epgShowFullChannelPath": "Volledig kanaalpad weergeven",
-      "epgShowFullChannelPathSub": "Toon het volledige hiërarchiepad (Bron / Categorie / Kanaal) in het programmadetailvenster in plaats van alleen de categorienaam."
+      "epgShowFullChannelPathSub": "Toon het volledige hiërarchiepad (Bron / Categorie / Kanaal) in het programmadetailvenster in plaats van alleen de categorienaam.",
+      "searchProbePanel": "Search & probe panel (experimental)"
     },
     "subtitles": {
       "tabs": {
