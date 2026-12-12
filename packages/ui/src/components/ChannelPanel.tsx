@@ -9,6 +9,7 @@ import { useSearchPanelStore } from '../stores/searchPanelStore';
 import { InfoPaneTabs } from './InfoPaneTabs';
 import { SearchProbePanel } from './SearchProbePanel/SearchProbePanel';
 import { useProbeRun } from '../hooks/useProbeRun';
+import { useSearchColumn } from '../hooks/useSearchColumn';
 import { buildSearchRows } from '../services/searchRows';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { useTimeGrid } from '../hooks/useTimeGrid';
@@ -3770,10 +3771,15 @@ export function ChannelPanel({
   const needsSearchDock = searchPanelActive && (guideTransparent ||
     (!epgThreeColumn && (epgView === 'alternate' || showMultiviewGrid || showMultiviewSplit)));
 
+  // Only the standard layout has the info pane slot this can stretch.
+  const searchFullHeight = searchPanelEnabled && infoPaneTab === 'search' && !guideTransparent &&
+    !epgThreeColumn && epgView !== 'alternate' && !showMultiviewGrid && !showMultiviewSplit;
+  useSearchColumn(gridContainerRef, searchFullHeight && visible);
+
   return (
     <div
       ref={gridContainerRef}
-      className={`guide-panel ${visible ? 'visible' : 'hidden'} ${categoryStripOpen ? 'with-categories' : ''} ${guideTransparent ? 'guide-transparent-mode' : ''} ${epgThreeColumn ? 'alt-view-active' : ''} ${isThreeColumnRow ? 'alt-row-layout' : ''}${needsSearchDock ? ' with-search-dock' : ''}${searchPanelEnabled && infoPaneTab === 'search' ? ' search-tab-active' : ''}`}
+      className={`guide-panel ${visible ? 'visible' : 'hidden'} ${categoryStripOpen ? 'with-categories' : ''} ${guideTransparent ? 'guide-transparent-mode' : ''} ${epgThreeColumn ? 'alt-view-active' : ''} ${isThreeColumnRow ? 'alt-row-layout' : ''}${needsSearchDock ? ' with-search-dock' : ''}${searchPanelEnabled && infoPaneTab === 'search' ? ' search-tab-active' : ''}${searchFullHeight ? ' search-full-height' : ''}`}
     >
       {/* Top Section: Preview & Info — hidden in transparent guide mode */}
       {!guideTransparent && (

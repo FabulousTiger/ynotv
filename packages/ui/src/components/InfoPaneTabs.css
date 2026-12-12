@@ -8,6 +8,30 @@
   content: none;
 }
 
+/* Search tab: the pane is a full-height right column and the guide ends at the video's edge.
+   The static top section lets the absolute pane size against the whole guide panel. */
+.guide-panel.search-full-height > .guide-top-section {
+  position: static;
+}
+
+.guide-panel.search-full-height > .guide-top-section > .guide-info-pane {
+  box-sizing: border-box;
+  top: var(--search-column-top, 0);
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: var(--search-column-width, 58%);
+  margin-bottom: 0;
+}
+
+.modern-ui-v3 .guide-panel.search-full-height > .guide-top-section > .guide-info-pane {
+  width: calc(var(--search-column-width, 58%) - 16px);
+}
+
+.guide-panel.search-full-height > .guide-grid-section {
+  margin-right: var(--search-column-width, 58%);
+}
+
 .guide-info-pane > .info-pane-tabbed {
   display: flex;
   flex: 1;
