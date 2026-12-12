@@ -34,6 +34,15 @@ describe('ResultRow', () => {
     expect(html).toContain('Next: Highlights');
   });
 
+  it('keeps provider and category visible in compact rows', () => {
+    const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(ResultRow, {
+      row, color: '#06b6d4', probing: false, canSend: true, compact: true,
+      onPlay: () => {}, onSend: () => {}, onReprobe: () => {},
+    })));
+    expect(html).toContain('>Strong</span>');
+    expect(html).toContain('class="category-chip" title="Sports"');
+  });
+
   it('dims a dead row and shows its localized reason', () => {
     const html = renderRow({ ...row, probe: { ...row.probe!, video_bitrate_kbps: 50 } });
     expect(html).toContain('class="spp-row spp-row-dead"');

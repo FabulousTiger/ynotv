@@ -70,11 +70,16 @@ it('shows connection and last sync status for providers independently of filters
   expect(html).not.toContain('Channel b');
 });
 
-it('renders compact filters and single-line rows with a chip count', () => {
+// Compact rows used to collapse the chips into a count, which hid the provider and category.
+it('renders compact filters and rows that still show the category', () => {
   useSearchPanelStore.getState().setCompact(true);
   const html = render();
   expect(html).toContain('class="search-probe-panel spp-compact"');
   expect(html).toContain('<details class="spp-filter-dropdown">');
-  expect(html).toContain('aria-label="3 badges"');
-  expect(html).not.toContain('class="category-chip"');
+  expect(html).toContain('Filters (0 active)');
+  const state = useSearchPanelStore.getState();
+  state.setFilters({ ...state.filters, providers: ['a'], hd: true });
+  expect(render()).toContain('Filters (2 active)');
+  expect(html.match(/class="category-chip"/g)).toHaveLength(2);
+  expect(html).not.toContain('badges"');
 });

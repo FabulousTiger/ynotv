@@ -1,3 +1,13 @@
+.guide-panel .guide-info-pane:has(> .info-pane-tabbed) {
+  padding: 10px;
+  overflow: hidden;
+}
+
+.guide-info-pane:has(> .info-pane-tabbed)::before,
+.guide-info-pane:has(> .info-pane-tabbed)::after {
+  content: none;
+}
+
 .guide-info-pane > .info-pane-tabbed {
   display: flex;
   flex: 1;
@@ -46,4 +56,17 @@
   min-height: 0;
   overflow: auto;
   padding-top: 0.5rem;
+}
+
+.info-pane-tab-content:has(> .search-probe-panel) {
+  overflow: hidden;
+  padding-top: 0;
+}
+
+.info-pane-tab-content:not(:has(> .search-probe-panel)) {
+  justify-content: safe center;
+}
+
+.info-pane-tab-content > :not(.search-probe-panel) {
+  flex-shrink: 0;
 }

@@ -5,6 +5,7 @@ import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it } from 'vitest';
 import i18n from '../i18n';
 import { InfoPaneTabs } from './InfoPaneTabs';
+import { readFileSync } from 'node:fs';
 
 function renderTabs(tab: 'info' | 'search', instance = i18n) {
   return renderToStaticMarkup(createElement(
@@ -15,6 +16,14 @@ function renderTabs(tab: 'info' | 'search', instance = i18n) {
 }
 
 describe('InfoPaneTabs', () => {
+  it('removes both centering spacers only when the pane contains tabs', () => {
+    const pane = '.guide-info-pane:has(> .info-pane-tabbed)';
+    const css = readFileSync(new URL('./InfoPaneTabs.css', import.meta.url), 'utf8');
+    expect(css.replace(/\s+/g, ' ')).toContain(
+      `${pane}::before, ${pane}::after { content: none; }`,
+    );
+  });
+
   it('renders both tabs and their tab list', () => {
     const html = renderTabs('info');
     expect(html).toContain('role="tablist" aria-label="Guide info pane"');

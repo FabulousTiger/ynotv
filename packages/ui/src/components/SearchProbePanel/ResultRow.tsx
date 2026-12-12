@@ -72,12 +72,6 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
     now && t('panelNowProgram', { title: now }),
     next && t('panelNextProgram', { title: next }),
   ].filter(Boolean);
-  const hasMatchChip = row.match === 'live' || (row.match === 'upcoming' && row.matchStartMs !== undefined);
-  const chipCount = 1 + Number(Boolean(row.categoryLabel)) + Number(hasMatchChip) +
-    (row.probe && status === 'alive'
-      ? Number(Boolean(row.probe.height)) + Number(Boolean(row.probe.fps)) + Number(effectiveVideoBitrate(row.probe) !== undefined)
-      : 1);
-
   return (
     <div className={`spp-row spp-row-${status}`} ref={manual ? setNodeRef : undefined}
       style={manual ? { transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 2 : undefined } : undefined}
@@ -100,15 +94,14 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
         aria-label={row.name} aria-describedby={detail.length ? detailId : undefined} title={detail.join('\n') || undefined}>
         <span className="spp-row-line">
           <span className="spp-row-name">{row.name}</span>
-          {compact && <span className="spp-badge" aria-label={t('panelChipCount', { count: chipCount })}>{chipCount}</span>}
-          {!compact && row.match === 'live' && <span className="spp-badge spp-live">{t('panelLiveBadge')}</span>}
-          {!compact && row.match === 'upcoming' && row.matchStartMs !== undefined && (
+          {row.match === 'live' && <span className="spp-badge spp-live">{t('panelLiveBadge')}</span>}
+          {row.match === 'upcoming' && row.matchStartMs !== undefined && (
             <span className="spp-badge">{formatTime(new Date(row.matchStartMs), {
               hour: '2-digit', minute: '2-digit', hour12: clockFormat !== '24h',
             })}</span>
           )}
         </span>
-        {!compact && <span className="spp-row-line">
+        <span className="spp-row-line">
           <ProviderTag sourceId={row.sourceId} name={row.providerName || t('panelUnknownProvider')} color={color} compact />
           <CategoryChip label={row.categoryLabel} />
           {probing ? (
@@ -120,7 +113,7 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
           ) : (
             <span className="spp-badge">{t('panelWaiting')}</span>
           )}
-        </span>}
+        </span>
         {detail.length > 0 && (
           <span className="spp-row-detail" id={detailId}>
             {detail.map((line) => <span key={line}>{line}</span>)}

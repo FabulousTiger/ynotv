@@ -5460,8 +5460,7 @@
     "panelLastSync": "Synced {{time}}",
     "panelCompact": "Compact",
     "panelFilters": "Filters",
-    "panelChipCount_one": "{{count}} badge",
-    "panelChipCount_other": "{{count}} badges",
-    "panelProgramAt": "{{title}} ({{time}})"
+    "panelProgramAt": "{{title}} ({{time}})",
+    "panelActiveFilters": "Filters ({{count}} active)"
   }
 }

@@ -1,10 +1,11 @@
 .search-probe-panel {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   color: var(--text-secondary, #cbd5e1);
   font-size: 0.75rem;
 }
@@ -15,25 +16,31 @@
 
 .spp-results {
   flex: 1;
-  min-height: 112px;
-  overflow: auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .spp-provider-status {
   display: flex;
-  gap: 0.65rem;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.65rem;
   margin: 0;
   padding: 0.25rem 0.5rem;
-  overflow-x: auto;
+  max-height: 20%;
+  overflow-x: hidden;
+  overflow-y: auto;
   border-bottom: 1px solid var(--surface-border, #334155);
   list-style: none;
 }
 
 .spp-provider-status li {
   display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 0.3rem;
-  white-space: nowrap;
 }
 
 .spp-provider-panes,
@@ -42,7 +49,10 @@
   flex-direction: column;
 }
 
-.spp-provider-pane,
+.spp-provider-pane:has(.spp-pane-scroll:not([hidden])) {
+  min-height: 66px;
+}
+
 .spp-divider {
   flex: none;
 }
@@ -51,7 +61,6 @@
   display: flex;
   flex: none;
   align-items: center;
-  height: 40px;
   box-sizing: border-box;
   padding-inline-start: 0.4rem;
   border-bottom: 1px solid var(--surface-border, #334155);
@@ -60,12 +69,12 @@
 
 .spp-pane-heading {
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow: hidden;
 }
 
 .spp-pane-heading .spp-group-heading {
   flex-wrap: nowrap;
+  padding-block: 0;
   border-bottom: 0;
   white-space: nowrap;
 }
@@ -73,7 +82,8 @@
 .spp-pane-scroll {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
 }
 
@@ -111,6 +121,45 @@
 .spp-filter-dropdown > summary {
   width: fit-content;
   margin: 0.4rem 0.5rem;
+}
+
+.spp-filter-dropdown[open] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow-y: auto;
+  background: var(--bg-secondary, #141721);
+}
+
+.search-probe-panel:has(> .spp-filter-dropdown[open]) > :not(.spp-filter-dropdown) {
+  visibility: hidden;
+}
+
+.spp-filter-dropdown[open] > summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.spp-compact :is(.spp-header, .spp-provider-status, .spp-row) {
+  padding: 0.2rem 0.25rem;
+}
+
+.spp-compact .spp-row-main {
+  gap: 0;
+  padding: 0;
+}
+
+.spp-compact .spp-summary {
+  flex-wrap: nowrap;
+}
+
+.spp-compact .spp-summary span {
+  flex: none;
+}
+
+.spp-compact .spp-filter-dropdown > summary {
+  margin: 0.2rem 0.25rem;
 }
 
 .spp-header,
@@ -205,6 +254,7 @@
 .spp-control-line,
 .spp-group-heading {
   flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .spp-controls > .spp-control-line + .spp-control-line {

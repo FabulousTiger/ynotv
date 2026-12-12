@@ -32,12 +32,14 @@ export function SearchProbePanel({
   const { t } = useTranslation('probe');
   const { group, order, filters, compact, manualOrders, setGroup, setOrder, setFilters, setCompact, setManualOrder } = useSearchPanelStore();
   const root = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
-  const isCompact = compact || narrow;
+  const [small, setSmall] = useState(false);
+  const isCompact = compact || small;
   useEffect(() => {
     const element = root.current;
     if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < 360));
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      setSmall(contentRect.width < 600 || contentRect.height < 700);
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -134,28 +136,29 @@ export function SearchProbePanel({
       {rows.length > 0 && (
         <>
           <ProviderStatusStrip rows={rows} providerStyles={providerStyles} />
-          <FilterBar rows={currentRows} filters={filters} onChange={setFilters} providerStyles={providerStyles} compact={isCompact} />
-          <div className="spp-controls spp-control-line">
-            <div className="spp-control-line" role="group" aria-label={t('panelGroup')}>
-              <span>{t('panelGroup')}</span>
-              {panelGroups.map((mode) => (
-                <button type="button" key={mode} className="spp-chip" aria-pressed={group === mode} onClick={() => setGroup(mode)}>
-                  {groupLabels[mode]}
-                </button>
-              ))}
+          <FilterBar rows={currentRows} filters={filters} onChange={setFilters} providerStyles={providerStyles} compact={isCompact}>
+            <div className="spp-controls spp-control-line">
+              <div className="spp-control-line" role="group" aria-label={t('panelGroup')}>
+                <span>{t('panelGroup')}</span>
+                {panelGroups.map((mode) => (
+                  <button type="button" key={mode} className="spp-chip" aria-pressed={group === mode} onClick={() => setGroup(mode)}>
+                    {groupLabels[mode]}
+                  </button>
+                ))}
+              </div>
+              <div className="spp-control-line" role="group" aria-label={t('panelOrder')}>
+                <span>{t('panelOrder')}</span>
+                {panelOrders.map((mode) => (
+                  <button type="button" key={mode} className="spp-chip" aria-pressed={order === mode} onClick={() => setOrder(mode)}>
+                    {orderLabels[mode]}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="spp-chip" aria-pressed={compact} onClick={() => setCompact(!compact)}>
+                {t('panelCompact')}
+              </button>
             </div>
-            <div className="spp-control-line" role="group" aria-label={t('panelOrder')}>
-              <span>{t('panelOrder')}</span>
-              {panelOrders.map((mode) => (
-                <button type="button" key={mode} className="spp-chip" aria-pressed={order === mode} onClick={() => setOrder(mode)}>
-                  {orderLabels[mode]}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="spp-chip" aria-pressed={compact} onClick={() => setCompact(!compact)}>
-              {t('panelCompact')}
-            </button>
-          </div>
+          </FilterBar>
         </>
       )}
 

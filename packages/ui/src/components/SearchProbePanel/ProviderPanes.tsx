@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { MIN_PANE_HEIGHT, resizeSplitPanes, splitPaneHeights } from '../../services/splitPanes';
 import { useSearchPanelStore } from '../../stores/searchPanelStore';
 
-const HEADER_HEIGHT = 40;
+const HEADER_HEIGHT = 32;
 const DIVIDER_HEIGHT = 8;
 
 interface Pane {
@@ -58,8 +58,8 @@ export function ProviderPanes({ panes }: { panes: Pane[] }) {
         return (
           <Fragment key={id}>
             <section className="spp-provider-pane" aria-labelledby={`${bodyId}-heading`}
-              style={{ height: isCollapsed ? HEADER_HEIGHT : heights[before] }}>
-              <div className="spp-pane-header">
+              style={{ height: isCollapsed ? HEADER_HEIGHT : heights[before], flexShrink: !isCollapsed && open.length <= 3 ? 1 : 0 }}>
+              <div className="spp-pane-header" style={{ height: HEADER_HEIGHT }}>
                 <button type="button" className="spp-chip spp-collapse" aria-expanded={!isCollapsed}
                   aria-controls={bodyId} aria-label={t(isCollapsed ? 'panelExpandProvider' : 'panelCollapseProvider', { name })}
                   onClick={() => setCollapsed((prev) => {
