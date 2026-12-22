@@ -1,0 +1,69 @@
+# Android version
+
+Plan and decisions for the Android build. Status: planning; no Android code yet.
+
+Branch `android` starts from `fork-beta` (`09aab3cb`), on top of upstream 2.5.7.
+
+## Decisions
+
+- One codebase. Android is added beside the Windows build; desktop code is gated, not removed.
+- Android phone first. Android TV after the phone version works.
+- New touch UI for Android (compact, Android style) on top of the shared data, sync, playlist and guide code.
+- Player: prebuilt [tauri-video-plugin](https://github.com/get-air/tauri-video-plugin), Media3 by default.
+- LibVLC (bundled in the app) is added only if Media3 fails on real streams.
+- All playback stays in the app. No hand-off to external player apps.
+- Streams: HLS and MPEG-TS. No playback speed control; seek forward and back is required.
+- Memory use matters, especially on TV. APK size matters, but less.
+
+## Keeping Windows and upstream merges safe
+
+- Put Android code in new files and folders where possible.
+- Gate desktop-only code with `#[cfg(desktop)]` or `[target.'cfg(...)'.dependencies]`.
+- Keep edits to upstream files small; do not move or reformat upstream code.
+
+## Phases
+
+1. Get an empty Android build compiling.
+2. Add the player and run the checks below.
+3. Import a full playlist and guide; measure load time, scrolling and memory.
+4. Build the touch UI: live TV, guide, search, favourites, then movies and series.
+5. Background sync and reminders, picture-in-picture.
+6. Later features.
+
+## Player checks (phase 2)
+
+- HLS and TS live channels play on a phone.
+- Sound works, including AC3 and MP2 channels.
+- Seek forward and back works.
+- The plugin reports the buffered amount and allows a larger buffer limit.
+
+## Desktop-only parts to gate
+
+Found by reading `packages/app/src-tauri`; not yet confirmed by an Android build.
+
+| Part | Where |
+|---|---|
+| libmpv crates and link step | `Cargo.toml` (`libmpv2`, `libmpv2-sys`), `build.rs` |
+| mpv player modules | `mpv_core`, `mpv_canvas`, `mpv_popout`; `init_mpv` in `lib.rs` sends Android to `mpv_core` today |
+| mpv sidecar | `tauri.conf.json` `externalBin` |
+| Gamepad libraries | `gilrs`, `hidapi` (`gamepad.rs`, `raw_hid_gamepad.rs`) |
+| Discord presence | `discord-rich-presence`, `discord_rp.rs` |
+| Desktop shell | `tray-icon` feature, updater plugin, `keyring` |
+
+`lib.rs` already has `tauri::mobile_entry_point`.
+
+Unverified on Android: `rust_cast`, `mdns-sd`, `sysinfo`, `which`.
+
+## Live rewind
+
+- Movies and series seek normally.
+- Live HLS rewinds only as far as the provider's stream window.
+- Live TS usually has no rewind: use the provider's HLS variant, or record a local buffer.
+
+## Later features
+
+- Buffer button: pause, measure how fast video arrives (`r` = seconds of video downloaded per second),
+  and resume when enough is buffered. Watching `T` without stalls needs about `T × (1 − r)` when `r < 1`,
+  plus a margin. Show the expected wait and a "play now" option.
+- Local live rewind buffer on storage.
+- Recording.
