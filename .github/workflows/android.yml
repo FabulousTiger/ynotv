@@ -1,0 +1,124 @@
+name: Build Android APK
+
+# Debug-signed test APKs, uploaded as run artifacts. Publishes nothing.
+# See docs/ANDROID.md.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android
+      - android-ci
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: UI type check and tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      # Same checks as scripts/android/ui-check.sh.
+      - name: Type check
+        run: pnpm typecheck
+        working-directory: packages/ui
+
+      - name: Unit tests
+        run: pnpm test
+        working-directory: packages/ui
+
+      - name: Production build
+        run: pnpm build
+        working-directory: packages/ui
+
+  apk:
+    name: APK ${{ matrix.abi }}
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64
+          - abi: x86_64
+            target: x86_64
+    env:
+      NDK_VERSION: '27.2.12479018'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "platforms;android-34" "platforms;android-36" "build-tools;35.0.0" "ndk;$NDK_VERSION"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'pnpm'
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/ynotv-build-target
+          key: android-cargo-${{ matrix.target }}-${{ hashFiles('packages/app/src-tauri/Cargo.lock') }}
+          restore-keys: android-cargo-${{ matrix.target }}-
+
+      # A new key on every run, so installing over an older CI APK needs an uninstall first.
+      - name: Throwaway debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Build APK
+        run: bash scripts/android/build-apk.sh
+        env:
+          ANDROID_TARGET: ${{ matrix.target }}
+
+      - name: Collect APK and checksum
+        run: |
+          mkdir dist-apk
+          cp "$HOME"/ynotv-build/packages/app/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk \
+            "dist-apk/ynotv-android-${{ matrix.abi }}.apk"
+          cd dist-apk
+          sha256sum "ynotv-android-${{ matrix.abi }}.apk" | tee "ynotv-android-${{ matrix.abi }}.apk.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ynotv-android-${{ matrix.abi }}
+          path: dist-apk/
+          if-no-files-found: error

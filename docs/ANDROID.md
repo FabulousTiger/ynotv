@@ -38,8 +38,13 @@ Build host: claude-ct, tools in `~/android-build` (`scripts/android/setup-build-
 
 1. `scripts/android/init-gen.sh` once: generates `packages/app/src-tauri/gen/android` (committed).
 2. `scripts/android/build-apk.sh`: syncs the checkout to `~/ynotv-build`, builds a stripped release APK
-   for arm64-v8a only, output in `gen/android/app/build/outputs/apk/universal/release/`.
+   for arm64-v8a (`ANDROID_TARGET=x86_64` for the emulator), output in
+   `gen/android/app/build/outputs/apk/universal/release/`.
 3. `scripts/android/ui-check.sh`: type check, unit tests and production build of the UI.
+
+GitHub Actions (`.github/workflows/android.yml`, pushes to `android` and `android-ci`) runs the same checks and
+uploads arm64-v8a and x86_64 APKs with sha256 as run artifacts. Each run signs with a new debug key, so
+uninstall an older CI build before installing.
 
 Release build settings in `gen/android/app/build.gradle.kts`: cleartext http allowed (IPTV providers
 use plain http), signed with the debug keystore (`~/.android/debug.keystore`) for sideloading,
