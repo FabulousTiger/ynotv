@@ -1,0 +1,216 @@
+// Reads what an IPTV channel label says besides the channel: country prefix, quality tags,
+// separator and empty event rows, film/24-7 categories, dates of event channels, language.
+// Pure; used by the sports stream ranking. See docs/sports-broadcasters.md.
+
+import { foldName } from './teamNames';
+
+export type ChannelKind = 'live' | 'separator' | 'placeholder' | 'ended' | 'event' | 'vod';
+export type LanguageGroup = 'no' | 'scandinavian' | 'en';
+export const LANGUAGE_GROUPS: LanguageGroup[] = ['no', 'scandinavian', 'en'];
+
+export interface ChannelLabel {
+  /** Folded name without prefix, region tags and quality words ("v sport premier league 1"). */
+  base: string;
+  /** Countries named by the name, its category or its EPG id, strongest first ("no"). */
+  regions: string[];
+  kind: ChannelKind;
+  /** Higher is better: FHD, HD, RAW, UHD, plain, SD; HEVC and backup copies lower. */
+  quality: number;
+  /** Day/month dates written in the name of an event channel. */
+  dates: { day: number; month: number; year?: number }[];
+}
+
+// Superscript and modifier letters providers use for tags (ᴴᴰ ᴿᴬᵂ ⱽᴵᴾ ³⁸⁴⁰ᴾ ʰᵉᵛᶜ ⁽ᴮᴷ²⁾).
+const SUPERSCRIPT = /[²³¹ʰ-˿ᴬ-ᵪᶛ-ᶿ⁰-₟ⱼⱽ]+/g;
+
+const CODE_ALIASES: Record<string, string> = {
+  uk: 'gb', en: 'gb', eng: 'gb', fl: 'fi', nor: 'no', swe: 'se', den: 'dk', ger: 'de', usa: 'us',
+};
+// Region words in old-style categories and suffixes ("NORWAY | SPORT", "TV 2 Play (NO)").
+const REGION_WORDS: Record<string, string[]> = {
+  no: ['no', 'nor', 'norway', 'norge', 'norsk', 'nordic', 'nordics', 'scandinavia'],
+  gb: ['uk', 'gb', 'en', 'eng', 'united kingdom', 'england', 'british'],
+  se: ['se', 'swe', 'sweden', 'sverige'],
+  dk: ['dk', 'den', 'denmark', 'danmark'],
+  fi: ['fi', 'fin', 'finland', 'suomi'],
+  us: ['us', 'usa'],
+  de: ['de', 'ger', 'germany', 'deutschland'],
+  ie: ['ie', 'irl', 'ireland'],
+  ua: ['ukraine'],
+};
+const REGION_WORD_SET = new Set(Object.values(REGION_WORDS).flat());
+// Two-letter heads that are services or quality, not countries ("4K:", "VIP:", "T2:").
+const NOT_REGION = new Set(['4k', '8k', 'hd', 'sd', 'tv', 'pl', 'cl', 'el']);
+
+const QUALITY_WORDS: Record<string, number> = {
+  fhd: 6, '1080p': 6, hd: 5, raw: 4, uhd: 3, '4k': 3, '8k': 3, '3840p': 3, '2160p': 3, sd: 0,
+};
+const QUALITY_ADJUST: Record<string, number> = {
+  hevc: -1, h265: -1, '50fps': 1, '60fps': 1, backup: -2, bk: -2, bk1: -2, bk2: -2, bk3: -2,
+};
+const TAIL_WORDS = new Set([
+  ...Object.keys(QUALITY_WORDS), ...Object.keys(QUALITY_ADJUST), 'h264', 'fps', 'vip', 'live', 'multi', 'audio', 'sub',
+  'exclusive', 'dolby', 'atmos', '50', '60',
+]);
+const VOD_CATEGORY = /\b(24 7|cinema|cine|movies?|films?|filme|filmy|vod|replay|replays|radio|kids|adults?|music|series|seriale|tv shows|documentar\w*|christmas)\b/;
+const VOD_NAME = /\b(24 7|movies?|cinema|films?|replay)\b/;
+const EVENT_CATEGORY = /\b(ppv|events?)\b/;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function code(raw: string): string | null {
+  const c = raw.toLowerCase();
+  if (!/^[a-z]{2,3}$/.test(c) || NOT_REGION.has(c)) return null;
+  if (c.length === 3 && !CODE_ALIASES[c]) return null;
+  return CODE_ALIASES[c] || c;
+}
+
+function regionWords(folded: string, into: string[]): void {
+  for (const [country, words] of Object.entries(REGION_WORDS)) {
+    if (words.some((w) => ` ${folded} `.includes(` ${w} `)) && !into.includes(country)) into.push(country);
+  }
+}
+
+function categoryRegion(category: string): string | null {
+  const head = /^\s*([A-Za-z]{2,3})\s*\|/.exec(category);
+  if (!head) return null;
+  if (/\bukraine\b/i.test(category)) return 'ua';
+  return code(head[1]);
+}
+
+function parseDates(raw: string): ChannelLabel['dates'] {
+  const out: ChannelLabel['dates'] = [];
+  for (const m of raw.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) out.push({ year: +m[1], month: +m[2], day: +m[3] });
+  for (const m of raw.matchAll(/(?<![\d:])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d:])/g)) {
+    const day = +m[1];
+    const month = +m[2];
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) out.push({ day, month, year: m[3] ? +m[3] % 100 + 2000 : undefined });
+  }
+  const mon = MONTHS.join('|');
+  for (const m of raw.matchAll(new RegExp(`\\b(${mon})[a-z]*\\.?\\s+(\\d{1,2})\\b`, 'gi'))) out.push({ month: MONTHS.indexOf(m[1].toLowerCase().slice(0, 3)) + 1, day: +m[2] });
+  for (const m of raw.matchAll(new RegExp(`\\b(\\d{1,2})\\.?\\s+(${mon})[a-z]*\\b`, 'gi'))) out.push({ month: MONTHS.indexOf(m[2].toLowerCase().slice(0, 3)) + 1, day: +m[1] });
+  return out;
+}
+
+/** "NO: V SPORT PREMIER LEAGUE 1 ᴿᴬᵂ" in "NO| NORWAY ᴴᴰ/ᴿᴬᵂ" -> base "v sport premier league 1", regions ["no"]. */
+export function parseChannelLabel(name: string, categoryName?: string, epgId?: string | null): ChannelLabel {
+  const tags: string[] = [];
+  let raw = (name || '').replace(SUPERSCRIPT, (s) => {
+    tags.push(...s.normalize('NFKD').toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(Boolean));
+    return ' ';
+  });
+  const category = categoryName || '';
+  const foldedCategory = foldName(category.replace(SUPERSCRIPT, ' '));
+  const regions: string[] = [];
+  let kind: ChannelKind = 'live';
+
+  if (/^\s*(ended|end)\s*\|/i.test(raw)) kind = 'ended';
+  else if (/no event streaming/i.test(raw)) kind = 'placeholder';
+  else if (/^\s*[#=*~_-]{2,}|[#=*~]{2,}\s*$/.test(raw)) kind = 'separator';
+  else if (/^\s*:/.test(raw)) kind = 'placeholder';
+
+  // Head prefixes: "NO:", "NO|", "|NO|", "[NO]", "(NO)", "VIP:", "4K:", "AU (STAN 46) |".
+  const withService = /^\s*([A-Za-z]{2,3})\s*\([^)]*\)\s*[|:]\s*/.exec(raw);
+  const head = withService || /^\s*[[(|]*\s*([^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
+  if (head) {
+    const parts = head[1].split(/\s*[-/]\s*/);
+    const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null);
+    if (c) regions.push(c);
+    raw = raw.slice(head[0].length);
+  }
+  const catRegion = categoryRegion(category);
+  // "NO V SPORT 1" without a separator, when the category says the same country.
+  const bare = /^\s*([A-Za-z]{2})\s+/.exec(raw);
+  if (!head && bare && catRegion && code(bare[1]) === catRegion) raw = raw.slice(bare[0].length);
+
+  const words = foldName(raw).split(' ').filter(Boolean);
+  const tail: string[] = [];
+  const popTail = () => {
+    while (words.length > 1 && TAIL_WORDS.has(words[words.length - 1])) tail.push(words.pop()!);
+  };
+  popTail();
+  const last = words[words.length - 1];
+  const suffix = words.length > 1 ? Object.entries(REGION_WORDS).find(([, w]) => w.includes(last)) : undefined;
+  if (suffix) {
+    if (!regions.includes(suffix[0])) regions.push(suffix[0]);
+    words.pop();
+    popTail();
+  }
+  // "UK: ..." inside "UK| UKRAINE": the same head code, read the way the category spells it out.
+  const catHead = /^\s*([A-Za-z]{2,3})\s*\|/.exec(category)?.[1].toLowerCase();
+  if (catRegion && head && catHead === head[1].toLowerCase() && regions[0] !== catRegion) regions.splice(0, 1, catRegion);
+  else if (catRegion && !regions.includes(catRegion)) regions.push(catRegion);
+  if (!catRegion && foldedCategory) regionWords(foldedCategory, regions);
+  const tld = /\.([a-z]{2})$/i.exec(epgId || '');
+  if (regions.length === 0 && tld) {
+    const c = code(tld[1]);
+    if (c) regions.push(c);
+  }
+
+  const base = words.join(' ').replace(/\bmain events\b/, 'main event');
+  if (kind === 'live' && !base) kind = 'placeholder';
+  const dates = parseDates(name || '');
+  if (kind === 'live') {
+    if (VOD_CATEGORY.test(foldedCategory) || VOD_NAME.test(base)) kind = 'vod';
+    else if (EVENT_CATEGORY.test(foldedCategory) || dates.length > 0) kind = 'event';
+  }
+
+  let resolution: number | undefined;
+  let adjust = 0;
+  for (const t of [...tags, ...tail]) {
+    if (t in QUALITY_WORDS) resolution = Math.max(resolution ?? -Infinity, QUALITY_WORDS[t]);
+    if (t in QUALITY_ADJUST) adjust += QUALITY_ADJUST[t];
+  }
+  return { base, regions, kind, quality: (resolution ?? 2) + adjust, dates };
+}
+
+/** True when the name carries no date, or a date within a day of the kick-off. */
+export function datesFitKickoff(dates: ChannelLabel['dates'], kickoff: number): boolean {
+  if (dates.length === 0) return true;
+  const ko = new Date(kickoff);
+  return dates.some((d) => {
+    for (const year of d.year ? [d.year] : [ko.getUTCFullYear() - 1, ko.getUTCFullYear(), ko.getUTCFullYear() + 1]) {
+      const t = Date.UTC(year, d.month - 1, d.day, 12);
+      if (Math.abs(t - kickoff) <= 36 * 60 * 60 * 1000) return true;
+    }
+    return false;
+  });
+}
+
+const ENGLISH = new Set(['gb', 'us', 'ie', 'au', 'nz']);
+
+/** Likely audio language from the strongest region: "no", "sv", "da", "en", another country code, or undefined. */
+export function channelLanguage(label: ChannelLabel, categoryName?: string): string | undefined {
+  const r = label.regions[0];
+  if (!r) return undefined;
+  if (r === 'no') return 'no';
+  if (r === 'se') return 'sv';
+  if (r === 'dk') return 'da';
+  if (ENGLISH.has(r)) return 'en';
+  if (r === 'ca') return /\b(fr|french|quebec)\b/.test(foldName(categoryName)) ? 'fr' : 'en';
+  return r;
+}
+
+export function languageGroup(language: string | undefined): LanguageGroup | undefined {
+  if (language === 'no') return 'no';
+  if (language === 'sv' || language === 'da') return 'scandinavian';
+  if (language === 'en') return 'en';
+  return undefined;
+}
+
+/** Short tag shown next to a stream: NO, SE, DK, EN, or the country code. */
+export function languageTag(language: string | undefined, region: string | undefined): string | undefined {
+  if (language === 'no') return 'NO';
+  if (language === 'sv') return 'SE';
+  if (language === 'da') return 'DK';
+  if (language === 'en') return 'EN';
+  return region ? region.toUpperCase() : undefined;
+}
+
+/** Keeps streams in the chosen groups; no groups chosen keeps everything, unknown included. */
+export function filterByLanguage<T extends { language?: string }>(items: T[], groups: LanguageGroup[]): T[] {
+  if (groups.length === 0) return items;
+  return items.filter((i) => {
+    const g = languageGroup(i.language);
+    return g !== undefined && groups.includes(g);
+  });
+}

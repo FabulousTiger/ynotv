@@ -3,6 +3,7 @@
 // Users override both tables with the 'sports_broadcaster_overrides' pref (see loadBroadcasterOverrides).
 
 import { foldName } from './teamNames';
+import { parseChannelLabel } from './channelLabels';
 
 export interface BroadcasterDef {
   id: string;
@@ -18,7 +19,7 @@ export const BROADCASTERS: BroadcasterDef[] = [
   { id: 'viaplay-no', name: 'Viaplay', country: 'no', channelPatterns: ['v sport', 'vsport', 'viaplay'], listingNames: ['viaplay', 'v sport'] },
   { id: 'tv2-no', name: 'TV 2', country: 'no', channelPatterns: ['tv 2 sport', 'tv2 sport', 'tv 2 play', 'tv2 play'], listingNames: ['tv 2', 'tv2'] },
   { id: 'dazn-no', name: 'DAZN', country: 'no', channelPatterns: ['dazn'], listingNames: ['dazn'] },
-  { id: 'disney-no', name: 'Disney+', country: 'no', channelPatterns: ['disney'], listingNames: ['disney'] },
+  { id: 'disney-no', name: 'Disney+', country: 'no', channelPatterns: ['disney plus'], listingNames: ['disney'] },
   { id: 'tv3-no', name: 'TV3', country: 'no', channelPatterns: ['tv3'], listingNames: ['tv3'] },
   { id: 'sky-gb', name: 'Sky Sports', country: 'gb', channelPatterns: ['sky sports'], listingNames: ['sky sports', 'now'] },
   { id: 'tnt-gb', name: 'TNT Sports', country: 'gb', channelPatterns: ['tnt sports', 'tnt sport', 'bt sport'], listingNames: ['tnt sports', 'hbo max', 'discovery'] },
@@ -84,54 +85,17 @@ export function mergeBroadcasterTables(overrides?: BroadcasterOverrides | null):
   return { broadcasters: [...byId.values()], competitions, countries };
 }
 
-// Region tags providers put in front of or after channel names.
-const REGION_TAGS: Record<string, string[]> = {
-  no: ['no', 'nor', 'norway', 'norge', 'norsk', 'nordic', 'nordics', 'scandinavia'],
-  gb: ['uk', 'gb', 'en', 'eng', 'united kingdom', 'england', 'british'],
-  se: ['se', 'swe', 'sweden', 'sverige'],
-  dk: ['dk', 'den', 'denmark', 'danmark'],
-  fi: ['fi', 'fin', 'finland'],
-  us: ['us', 'usa'],
-  de: ['de', 'ger', 'germany', 'deutschland'],
-};
-const QUALITY = new Set(['hd', 'fhd', 'uhd', 'sd', '4k', '8k', 'hevc', 'h265', 'h264', '50fps', '60fps', 'fps', 'raw', 'vip', 'backup', 'live']);
-const KNOWN_TAGS = new Set(Object.values(REGION_TAGS).flat());
-
 export interface NormalisedChannel {
   /** Folded name without region tags and quality words ("v sport premier league 1"). */
   base: string;
-  /** Countries named by tags in the channel name or its category ("no"). */
+  /** Countries named by the name, its category or its EPG id, strongest first ("no"). */
   regions: string[];
 }
 
 /** "NO| V SPORT PREMIER LEAGUE 1 FHD" -> { base: "v sport premier league 1", regions: ["no"] }. */
-export function normaliseChannelName(name: string, categoryName?: string): NormalisedChannel {
-  const regions = new Set<string>();
-  const tagMatch = (folded: string) => {
-    for (const [country, tags] of Object.entries(REGION_TAGS)) {
-      if (tags.some((t) => ` ${folded} `.includes(` ${t} `))) regions.add(country);
-    }
-  };
-  // Prefixes like "NO|", "|NO|", "NO:", "[NO]", "(NO)" and suffixes like " NO" / "(NO)".
-  const raw = name.replace(/[ᴴᴰ⁴ᴷ]+/g, ' ');
-  const prefix = /^\s*[[(|]*\s*([A-Za-z]{2,3}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>-]+\s*/.exec(raw);
-  let rest = raw;
-  const prefixTag = prefix ? foldName(prefix[1]) : '';
-  if (prefix && (KNOWN_TAGS.has(prefixTag) || prefixTag.replace(/ /g, '').length === 2)) {
-    tagMatch(prefixTag);
-    rest = raw.slice(prefix[0].length);
-  }
-  const words = foldName(rest).split(' ').filter(Boolean);
-  while (words.length > 1 && QUALITY.has(words[words.length - 1])) words.pop();
-  const last = words[words.length - 1];
-  const regionSuffix = Object.entries(REGION_TAGS).find(([, tags]) => tags.includes(last));
-  if (words.length > 1 && regionSuffix) {
-    regions.add(regionSuffix[0]);
-    words.pop();
-    while (words.length > 1 && QUALITY.has(words[words.length - 1])) words.pop();
-  }
-  if (categoryName) tagMatch(foldName(categoryName));
-  return { base: words.join(' '), regions: [...regions] };
+export function normaliseChannelName(name: string, categoryName?: string, epgId?: string | null): NormalisedChannel {
+  const { base, regions } = parseChannelLabel(name, categoryName, epgId);
+  return { base, regions };
 }
 
 // Listing names carry a country tag too: "V sport Premier League 1 NO", "TV 2 Play (NO)".
@@ -139,7 +103,7 @@ export function normaliseListingName(name: string): string {
   return normaliseChannelName(name).base;
 }
 
-const PL_SHORT: [RegExp, string][] = [
+export const PL_SHORT: [RegExp, string][] = [
   [/\bpremier league\b/g, 'pl'],
   [/\bchampions league\b/g, 'cl'],
   [/\bmain event\b/g, 'me'],

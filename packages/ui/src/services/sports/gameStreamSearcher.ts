@@ -241,11 +241,14 @@ export async function searchGameStreams(
 
     const nowIso = new Date().toISOString();
     const mergedMap = new Map<string, StoredChannel>();
+    // With a fixture the ranking drops separators, copies and stale event rows, so fetch more.
+    const sqlLimit = event ? Math.max(limit, 200) : limit;
 
     if (channelClauses.length > 0) {
       const wordLikeClauses = channelClauses.join(' OR ');
       const channelMatches = await db.query<StoredChannel>(
-        `SELECT DISTINCT c.* FROM channels c CROSS JOIN json_each(c.category_ids) AS cat WHERE (${wordLikeClauses}) AND c.source_id IN (${sourcePlaceholders}) AND (c.enabled IS NULL OR c.enabled != 0) AND cat.value IN (${categoryPlaceholders}) LIMIT ${limit}`,
+        // EXISTS after the name test: the category JSON is only read for rows whose name matches.
+        `SELECT c.* FROM channels c WHERE (${wordLikeClauses}) AND c.source_id IN (${sourcePlaceholders}) AND (c.enabled IS NULL OR c.enabled != 0) AND EXISTS (SELECT 1 FROM json_each(c.category_ids) AS cat WHERE cat.value IN (${categoryPlaceholders})) LIMIT ${sqlLimit}`,
         [...channelParams, ...targetSourceIds, ...targetCategoryIds]
       );
       for (const ch of channelMatches) mergedMap.set(ch.stream_id, ch);
@@ -254,7 +257,7 @@ export async function searchGameStreams(
     if (programClauses.length > 0) {
       const progLikeClauses = programClauses.join(' OR ');
       const programMatches = await db.query<StoredChannel>(
-        `SELECT DISTINCT c.* FROM channels c INNER JOIN programs p ON p.stream_id = c.stream_id CROSS JOIN json_each(c.category_ids) AS cat WHERE (${progLikeClauses}) AND p.end > ? AND c.source_id IN (${sourcePlaceholders}) AND (c.enabled IS NULL OR c.enabled != 0) AND cat.value IN (${categoryPlaceholders}) LIMIT ${limit}`,
+        `SELECT DISTINCT c.* FROM channels c INNER JOIN programs p ON p.stream_id = c.stream_id CROSS JOIN json_each(c.category_ids) AS cat WHERE (${progLikeClauses}) AND p.end > ? AND c.source_id IN (${sourcePlaceholders}) AND (c.enabled IS NULL OR c.enabled != 0) AND cat.value IN (${categoryPlaceholders}) LIMIT ${sqlLimit}`,
         [...programParams, nowIso, ...targetSourceIds, ...targetCategoryIds]
       );
       for (const ch of programMatches) mergedMap.set(ch.stream_id, ch);

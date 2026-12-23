@@ -70,6 +70,18 @@ describe('rankEventStreams on SQLite', () => {
     expect(rows.some((r) => r.startsWith('D ') || r.startsWith('E ') || r.startsWith('F '))).toBe(false);
   });
 
+  it('finds the listed channel behind hundreds of LIKE lookalikes ("TV SPORT n" matches %v_sport%)', async () => {
+    const ins = sqlite.prepare(`INSERT INTO channels VALUES (?, ?, NULL, 'no1', '["10"]', 1)`);
+    for (let i = 0; i < 700; i++) ins.run(`T${i}`, `XX: TV SPORT ${i}`);
+    ins.run('PL1', 'NO: V SPORT PREMIER LEAGUE 1 ᴿᴬᵂ');
+    const scope = { sourceIds: ['no1', 'uk1'], categoryIds: ['10', '20'] };
+    const everton = { ...event, id: 'ev2', homeTeam: { id: '1', name: 'Everton' }, awayTeam: { id: '2', name: 'Sunderland' } } as unknown as SportsEvent;
+    const ranked = await rankEventStreams(everton, [], scope, 5, [{ country: 'no', broadcasters: ['V sport Premier League 1 NO'] }]);
+    expect(ranked[0]?.stream_id).toBe('PL1');
+    expect(ranked.some((c) => c.stream_id.startsWith('T'))).toBe(false);
+    sqlite.exec(`DELETE FROM channels WHERE stream_id LIKE 'T%' OR stream_id = 'PL1'`);
+  });
+
   it('falls back to the plain results when the database fails', async () => {
     const legacy = [{ stream_id: 'X', name: 'X' } as any];
     const ranked = await rankEventStreams(event, legacy, { sourceIds: [], categoryIds: [] }, 5, []);

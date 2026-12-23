@@ -1,0 +1,90 @@
+// Label shapes taken from a real provider list (names only): superscript quality tags,
+// service prefixes, separator rows, empty event slots and event channels with dates.
+import { describe, it, expect } from 'vitest';
+import {
+  parseChannelLabel, datesFitKickoff, channelLanguage, languageGroup, languageTag, filterByLanguage,
+} from '../channelLabels';
+
+const p = (name: string, category?: string, epg?: string) => parseChannelLabel(name, category, epg);
+
+describe('parseChannelLabel', () => {
+  it('drops superscript quality tags and reads the country prefix', () => {
+    expect(p('NO: V SPORT PREMIER LEAGUE 1 ᴿᴬᵂ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ')).toMatchObject({ base: 'v sport premier league 1', regions: ['no'], kind: 'live' });
+    expect(p('UK: SKY SPORTS + ᴴᴰ ◉', 'UK| SPORT ᴴᴰ')).toMatchObject({ base: 'sky sports plus', regions: ['gb'] });
+    expect(p('NO: V SPORT ULTRA ᴿᴬᵂ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ').base).toBe('v sport ultra');
+    expect(p('UK: SKY SPORTS MAIN EVENTS ᴴᴰ ◉', 'UK| SPORT ᴴᴰ').base).toBe('sky sports main event');
+  });
+
+  it('takes the country from the category or EPG id behind a service prefix', () => {
+    expect(p('GOLD: V SPORT 1 ᴿᴬᵂ', 'NO| NORWAY ᴳᴼᴸᴰ ᴿᴬᵂ')).toMatchObject({ base: 'v sport 1', regions: ['no'] });
+    expect(p('VIP: TNT SPORTS 1 ᴿᴬᵂ ⁵⁰ FPS', 'UK| TNT SPORT ᴿᴬᵂ ⱽᴵᴾ', 'TNTSport1.uk')).toMatchObject({ base: 'tnt sports 1', regions: ['gb'] });
+    expect(p('4K: V SPORT ᵁᴴᴰ ³⁸⁴⁰ᴾ', '4K| ᵁᴴᴰ ³⁸⁴⁰ᴾ', 'VSportUltraHD.no')).toMatchObject({ base: 'v sport', regions: ['no'] });
+    expect(p('NO V SPORT 1 ᴿᴬᵂ ⱽᴵᴾ', 'NO| NORWAY ⱽᴵᴾ')).toMatchObject({ base: 'v sport 1', regions: ['no'] });
+    expect(p('FL: V SPORT FOOTBALL ᴿᴬᵂ', '8K| SPORT ON AIR ⁸ᴷ', 'vsportfootball.fi').regions).toEqual(['fi']);
+    expect(p('UK: 1+1 MARATHON', 'UK| UKRAINE HD/4K').regions).toEqual(['ua']);
+  });
+
+  it('marks rows that are not channels', () => {
+    expect(p('##### NORWAY ⱽᴵᴾ #####', 'NO| NORWAY ⱽᴵᴾ').kind).toBe('separator');
+    expect(p(':Viaplay NO  21', 'NO| VIAPLAY PPV ⱽᴵᴾ').kind).toBe('placeholder');
+    expect(p('- NO EVENT STREAMING - | 8K EXCLUSIVE | US: VIAPLAY PPV 2', 'US| VIAPLAY NHL PPV').kind).toBe('placeholder');
+    expect(p('End | Mansfield - Sheffield United | Carabao Cup Ronde 1 2026 | 2026-08-09', 'NL| VIAPLAY PPV').kind).toBe('ended');
+    expect(p('NO: V FILM ACTION ᴴᴰ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ').kind).toBe('vod');
+    expect(p('UK: ARSENAL V CHELSEA', 'UK| SOCCER REPLAY ᴿᴬᵂ').kind).toBe('vod');
+  });
+
+  it('reads event channels and their dates', () => {
+    const ev = p('EPL 03: 15:00 Fulham vs Brighton & Hove Albion 26/12', 'UK| PPV EVENT');
+    expect(ev.kind).toBe('event');
+    expect(ev.dates).toEqual([{ day: 26, month: 12, year: undefined }]);
+    expect(p('Danmark vs Nederland @ Dec 18 2:55 PM :Viaplay NO  02', 'NO| VIAPLAY PPV ⱽᴵᴾ').dates).toEqual([{ day: 18, month: 12 }]);
+    const au = p('AU (STAN 46) | Coventry City v Brentford  Premier League Matchweek 18 (2026-12-31 06:20:50)', 'AU| STAN PPV');
+    expect(au).toMatchObject({ kind: 'event', regions: ['au'] });
+  });
+
+  it('ranks quality copies: HD above RAW above UHD above SD; HEVC lower', () => {
+    const q = (n: string) => p(n, 'UK| SPORT').quality;
+    expect(q('UK: TNT SPORTS 1 ᴴᴰ')).toBeGreaterThan(q('UK: TNT SPORTS 1 ᴿᴬᵂ'));
+    expect(q('UK: TNT SPORTS 1 ᴿᴬᵂ')).toBeGreaterThan(q('UK: TNT SPORTS 1 HEVC 4K'));
+    expect(q('UK: TNT SPORTS 1 HEVC HD')).toBeLessThan(q('UK: TNT SPORTS 1 ᴴᴰ'));
+    expect(q('UK: TNT SPORTS 1 SD')).toBeLessThan(q('UK: TNT SPORTS 1'));
+  });
+});
+
+describe('datesFitKickoff', () => {
+  const ko = Date.parse('2026-12-26T15:00:00Z');
+  it('accepts no date or a date within a day, rejects another round', () => {
+    expect(datesFitKickoff([], ko)).toBe(true);
+    expect(datesFitKickoff([{ day: 26, month: 12 }], ko)).toBe(true);
+    expect(datesFitKickoff([{ day: 27, month: 12, year: 2026 }], ko)).toBe(true);
+    expect(datesFitKickoff([{ day: 26, month: 12 }], Date.parse('2027-01-09T15:00:00Z'))).toBe(false);
+  });
+});
+
+describe('language', () => {
+  const lang = (name: string, category: string) => channelLanguage(p(name, category), category);
+  it('maps prefixes to a language and a filter group', () => {
+    expect(lang('NO: TV2 SPORT 1 ᴴᴰ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ')).toBe('no');
+    expect(lang('SE: V SPORT PREMIER LEAGUE', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ')).toBe('sv');
+    expect(lang('DK: TV3 SPORT', 'DK| DENMARK ᴴᴰ/ᴿᴬᵂ')).toBe('da');
+    for (const [n, c] of [['UK: TNT SPORTS 1', 'UK| SPORT'], ['US: NBC', 'US| NBC'], ['IE: RTE 2', 'IE| IRELAND'], ['AU: OPTUS SPORT', 'AU| AUSTRALIA VIP'], ['CA: TSN 1', 'CA| GENERAL EN']]) {
+      expect(lang(n, c)).toBe('en');
+    }
+    expect(lang('CA: RDS', 'CA| GENERAL FR')).toBe('fr');
+    expect(languageGroup('no')).toBe('no');
+    expect(languageGroup('sv')).toBe('scandinavian');
+    expect(languageGroup('da')).toBe('scandinavian');
+    expect(languageGroup('en')).toBe('en');
+    expect(languageGroup('de')).toBeUndefined();
+    expect(languageTag('sv', 'se')).toBe('SE');
+    expect(languageTag('de', 'de')).toBe('DE');
+    expect(languageTag(undefined, undefined)).toBeUndefined();
+  });
+
+  it('filters by group; no group keeps everything, unknown included', () => {
+    const rows = [{ language: 'no' }, { language: 'sv' }, { language: 'en' }, { language: 'de' }, {}];
+    expect(filterByLanguage(rows, [])).toHaveLength(5);
+    expect(filterByLanguage(rows, ['no'])).toEqual([{ language: 'no' }]);
+    expect(filterByLanguage(rows, ['scandinavian', 'en'])).toEqual([{ language: 'sv' }, { language: 'en' }]);
+  });
+});

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseFotmobTvGuide, findListedMatch, type EventListing } from '../tvListings';
-import { rankCandidates, programsInMatchWindow, namesAFixture } from '../streamRanking';
+import { rankCandidates, programsInMatchWindow, namesAFixture, withLanguageReserve } from '../streamRanking';
 import { mergeBroadcasterTables, normaliseChannelName, channelNameForms } from '../broadcasters';
 import { syntheticCandidates } from './fixtures/syntheticLineup';
 
@@ -126,6 +126,67 @@ describe('namesAFixture', () => {
     const i = ranked.findIndex((r) => r.name === 'NO| V SPORT PREMIER LEAGUE FHD');
     expect(ranked[i].matchReason).toMatch(/EPG differs/);
     expect(i).toBeGreaterThan(ranked.findIndex((r) => r.name.startsWith('SE:')));
+  });
+});
+
+// Real provider label shapes (names only) that the first version ranked wrongly.
+describe('provider label shapes', () => {
+  const row = (id: string, name: string, categoryName: string, epg?: string) => ({
+    channel: { stream_id: id, name, epg_channel_id: epg, source_id: 'src1', category_ids: ['1'] } as any,
+    categoryName,
+    programs: [],
+  });
+  const ev = fixture('Everton');
+  const listings: EventListing[] = [{ country: 'no', broadcasters: ['Viaplay NO', 'V sport Premier League 1 NO'] }];
+
+  it('keeps separators, empty event slots, other countries\' slots and kids channels out', () => {
+    const ranked = rankCandidates([
+      row('a', '##### VIAPLAY PPV #####', 'NO| VIAPLAY PPV'),
+      row('b', ':Viaplay NL  03', 'NL| VIAPLAY PPV'),
+      row('c', 'FL: V SPORT FOOTBALL ᴿᴬᵂ', '8K| SPORT ON AIR ⁸ᴷ', 'vsportfootball.fi'),
+      row('d', 'NO: V GOLF ᴴᴰ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ'),
+      row('e', 'NO: V SPORT PREMIER LEAGUE 1 ᴿᴬᵂ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ'),
+      row('f', 'NO: V SPORT GOLF ⱽᴵᴾ', 'NO| NORWAY ⱽᴵᴾ'),
+    ], ev, listings, tables);
+    expect(ranked.map((r) => r.stream_id)).toEqual(['e']);
+    expect(ranked[0]).toMatchObject({ language: 'no', region: 'no', matchReason: 'TV NO: V sport Premier League 1' });
+  });
+
+  it('shows one row per channel, best quality first, and counts the copies', () => {
+    const ranked = rankCandidates([
+      row('1', 'UK: TNT SPORTS 1 SD', 'UK| SPORT SD'),
+      row('2', 'UK: TNT SPORTS 1 HEVC 4K', 'UK| SPORT ʰᵉᵛᶜ'),
+      row('3', 'UK: TNT SPORTS 1 ᴴᴰ ◉', 'UK| SPORT ᴴᴰ'),
+      row('4', 'VIP: TNT SPORTS 1 ᴿᴬᵂ ⁵⁰ FPS', 'UK| TNT SPORT ᴿᴬᵂ ⱽᴵᴾ', 'TNTSport1.uk'),
+      row('5', 'UK: TNT SPORTS 2 ᴴᴰ ◉', 'UK| SPORT ᴴᴰ'),
+    ], fixture('Aston Villa'), [{ country: 'gb', broadcasters: ['TNT Sports 1'] }], tables);
+    expect(ranked.map((r) => `${r.stream_id} ${r.variantCount ?? 0}`)).toEqual(['3 3', '5 0']);
+  });
+
+  it('drops an event channel named for another round', () => {
+    const cup = { ...fixture('Fulham'), start: Date.parse('2027-01-09T15:00:00Z'), leagueId: 'soccer-eng.fa' };
+    const ranked = rankCandidates([
+      row('old', 'EPL 03: 15:00 Fulham vs Brighton & Hove Albion 26/12', 'UK| PPV EVENT'),
+      row('new', 'EPL 03: 15:00 Fulham vs Brighton & Hove Albion 09/01', 'UK| PPV EVENT'),
+    ], cup, [], tables);
+    expect(ranked.map((r) => r.stream_id)).toEqual(['new']);
+  });
+
+  it('puts Swedish and Danish copies after Norway and before the UK on equal evidence', () => {
+    const both = (id: string, name: string, cat: string) => ({ ...row(id, name, cat), programs: [{ title: 'Everton - Sunderland', start: ev.start, end: ev.start + 7200000 }] });
+    const ranked = rankCandidates([
+      both('uk', 'UK: CHANNEL 9', 'UK| GENERAL'),
+      both('dk', 'DK: KANAL 9', 'DK| DENMARK'),
+      both('no', 'NO: KANAL 9', 'NO| NORWAY'),
+      both('se', 'SE: KANAL 9', 'SE| SWEDEN'),
+    ], ev, [], tables);
+    expect(ranked.map((r) => r.stream_id)).toEqual(['no', 'dk', 'se', 'uk']);
+  });
+
+  it('withLanguageReserve keeps a few rows of each language beyond the limit', () => {
+    const r = (id: string, language?: string) => ({ stream_id: id, name: id, language } as any);
+    const ranked = [r('n1', 'no'), r('n2', 'no'), r('n3', 'no'), r('e1', 'en'), r('x', 'de'), r('s1', 'sv')];
+    expect(withLanguageReserve(ranked, 2, 1).map((x) => x.stream_id)).toEqual(['n1', 'n2', 'e1', 's1']);
   });
 });
 

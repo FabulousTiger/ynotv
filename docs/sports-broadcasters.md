@@ -54,4 +54,15 @@ The preference `sports_broadcaster_overrides` holds JSON with three optional key
 
 A broadcaster with an existing id replaces the default one. A competition row replaces the default for the countries it names.
 
-There is no settings screen for it yet. Channel names are compared after the region prefix (`NO|`, `NO:`, `|NO|`, `[NO]`) and quality suffixes (`HD`, `FHD`, `UHD`, `4K`) are removed.
+There is no settings screen for it yet.
+
+## How channel labels are read
+
+`channelLabels.ts` reads each provider label before it is compared:
+
+- The country comes from the name prefix (`NO:`, `NO|`, `|NO|`, `[NO]`, `NO V SPORT 1` when the category says NO, `AU (STAN 46) |`), else the category head (`NO| NORWAY`), else the EPG id's ending (`vsportultra.no`). Service prefixes such as `VIP:`, `GOLD:`, `NOW:`, `PRIME:` and `4K:` are dropped and the category decides. When name and category use the same head code, the category's meaning wins (`UK|` for Ukraine).
+- Quality tags are removed, including superscript ones (`ᴴᴰ`, `ᴿᴬᵂ`, `ⱽᴵᴾ`, `³⁸⁴⁰ᴾ`, `ʰᵉᵛᶜ`). Copies of one channel in one country become one row, the best copy first (FHD, HD, RAW, UHD, plain, SD; HEVC and backup copies lower), with the number of other copies kept.
+- Separator rows (`##### NORWAY #####`), empty event slots (`:Viaplay NO 21`, `NO EVENT STREAMING`), finished events (`End |`, `ENDED |`) and film, series, 24/7, replay, radio and kids categories are never suggested.
+- Event channels (PPV/EVENT categories, or a date in the name) count only when their name or EPG names both teams, and only if a date in the name is within a day of kick-off. A broadcaster's channels for another sport (`V Sport Golf`) do not count as that broadcaster's football.
+
+Country order is the user's order with Sweden and Denmark together right after Norway (default NO, SE/DK, GB). Each suggestion gets a likely language from its country: NO is Norwegian; SE and DK are Scandinavian; UK, US, IE, AU and English-language Canada are English. The language filter keeps a few rows of each group beyond the usual 15.
