@@ -10,23 +10,38 @@ export type { RankedChannel };
 
 interface CacheEntry {
   channels: RankedChannel[];
-  timestamp: number;
+  expiresAt: number;
 }
 
-// In-memory cache for game streams (persists throughout session until sources re-sync)
+const LISTED_TTL_MS = 3 * 60 * 60 * 1000;
+const UNLISTED_TTL_MS = 20 * 60 * 1000;
+
+/** How long a search result stays valid: a few hours with a TV listing, 20 minutes without (the listing may still come). */
+export function streamCacheTtl(channels: RankedChannel[]): number {
+  return channels.some((c) => c.matchReason?.startsWith('TV ')) ? LISTED_TTL_MS : UNLISTED_TTL_MS;
+}
+
+/** Event part of a cache key: the id plus the kick-off, so a moved fixture is searched again. */
+export function eventCacheKey(event: Pick<SportsEvent, 'id' | 'startTime'>): string {
+  const t = event.startTime ? new Date(event.startTime).getTime() : '';
+  return `${event.id}@${t}`;
+}
+
+// In-memory cache for game streams, cleared when sources re-sync.
 const streamSearchCache = new Map<string, CacheEntry>();
 
 export function getCachedGameStreams(cacheKey: string): RankedChannel[] | null {
   const entry = streamSearchCache.get(cacheKey);
   if (!entry) return null;
+  if (Date.now() >= entry.expiresAt) {
+    streamSearchCache.delete(cacheKey);
+    return null;
+  }
   return entry.channels;
 }
 
 export function setCachedGameStreams(cacheKey: string, channels: RankedChannel[]): void {
-  streamSearchCache.set(cacheKey, {
-    channels,
-    timestamp: Date.now(),
-  });
+  streamSearchCache.set(cacheKey, { channels, expiresAt: Date.now() + streamCacheTtl(channels) });
 }
 
 export function clearCachedGameStreams(): void {
@@ -59,8 +74,8 @@ let isPrefetching = false;
 const prefetchQueue: PrefetchItem[] = [];
 const queuedSearches = new Map<string, Promise<RankedChannel[]>>();
 
-const prefetchKey = (eventId: string, query: string | string[], leagueId: string) =>
-  `${eventId}_${Array.isArray(query) ? query.join('||') : query}_${leagueId}`;
+export const prefetchKey = (eventId: string, query: string | string[], leagueId: string, event?: SportsEvent) =>
+  `${event ? eventCacheKey(event) : eventId}_${Array.isArray(query) ? query.join('||') : query}_${leagueId}`;
 
 // Fire-and-forget background prefetch (desktop sports sidebar).
 export function queuePrefetchGameStreams(
@@ -70,7 +85,7 @@ export function queuePrefetchGameStreams(
   limit = 15,
   event?: SportsEvent
 ): void {
-  const key = prefetchKey(eventId, query, leagueId);
+  const key = prefetchKey(eventId, query, leagueId, event);
   if (getCachedGameStreams(key) || queuedSearches.has(key)) return;
   enqueueGameStreamSearch(eventId, query, leagueId, limit, false, event);
 }
@@ -89,7 +104,7 @@ export function getGameStreamsForEvent(
 ): Promise<RankedChannel[]> {
   const limit = opts?.limit ?? 15;
   const priority = opts?.priority ?? false;
-  const key = prefetchKey(eventId, query, leagueId);
+  const key = prefetchKey(eventId, query, leagueId, opts?.event);
 
   const cached = getCachedGameStreams(key);
   if (cached) return Promise.resolve(cached.slice(0, limit));
@@ -110,7 +125,7 @@ function enqueueGameStreamSearch(
   priority: boolean,
   event?: SportsEvent
 ): Promise<RankedChannel[]> {
-  const key = prefetchKey(eventId, query, leagueId);
+  const key = prefetchKey(eventId, query, leagueId, event);
   const promise = new Promise<RankedChannel[]>((resolve) => {
     prefetchQueue.push({ eventId, query, leagueId, limit, priority, event, resolve });
   });
@@ -135,7 +150,7 @@ async function processPrefetchQueue(): Promise<void> {
     const item = prefetchQueue.splice(priorityIndex === -1 ? 0 : priorityIndex, 1)[0];
     if (!item) break;
 
-    const cacheKey = prefetchKey(item.eventId, item.query, item.leagueId);
+    const cacheKey = prefetchKey(item.eventId, item.query, item.leagueId, item.event);
     let results = getCachedGameStreams(cacheKey);
     if (!results) {
       try {
@@ -173,7 +188,7 @@ export async function searchGameStreams(
 
   if (cleanQueries.length === 0) return [];
 
-  const cacheKey = `${cleanQueries.join('||')}_${leagueId || 'all'}_${limit}${event ? `_ev${event.id}` : ''}`;
+  const cacheKey = `${cleanQueries.join('||')}_${leagueId || 'all'}_${limit}${event ? `_ev${eventCacheKey(event)}` : ''}`;
   const cached = getCachedGameStreams(cacheKey);
   if (cached) {
     return cached;

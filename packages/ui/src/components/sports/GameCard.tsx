@@ -5,7 +5,7 @@ import { formatEventTime } from '../../services/sports';
 import { db } from '../../db';
 import type { StoredChannel, TeamChannelLink } from '../../db';
 import { splitTeamName, buildTeamSearchQuery, buildTeamSearchQueries } from '../../services/sports/teamChannelMatcher';
-import { searchGameStreams, type RankedChannel } from '../../services/sports/gameStreamSearcher';
+import { searchGameStreams, eventCacheKey, streamCacheTtl, type RankedChannel } from '../../services/sports/gameStreamSearcher';
 import { useTeamChannelLinks, useTeamLinks } from '../../stores/teamChannelLinksStore';
 import { useSportsSelectedChannels, useSetSportsSelectedChannel, useEpgClockFormat } from '../../stores/uiStore';
 import { useTranslation } from 'react-i18next';
@@ -217,7 +217,18 @@ interface GameCardProps {
   compact?: boolean;
 }
 
-const inlineSearchCache = new Map<string, RankedChannel[]>();
+// Last inline search per fixture and kick-off, kept as long as the search cache would keep it.
+const inlineSearchCache = new Map<string, { channels: RankedChannel[]; expiresAt: number }>();
+
+function getInlineSearch(event: SportsEvent): RankedChannel[] | null {
+  const entry = inlineSearchCache.get(eventCacheKey(event));
+  if (!entry || Date.now() >= entry.expiresAt) return null;
+  return entry.channels;
+}
+
+function setInlineSearch(event: SportsEvent, channels: RankedChannel[]): void {
+  inlineSearchCache.set(eventCacheKey(event), { channels, expiresAt: Date.now() + streamCacheTtl(channels) });
+}
 
 // Signature of everything GameCard renders — used by the memo comparator so a
 // poll that didn't change a card's displayed data skips re-rendering it.
@@ -255,7 +266,7 @@ export const GameCard = memo(
   const sport = event.league.sport.toLowerCase();
 
   const [isSearching, setIsSearching] = useState(false);
-  const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(() => inlineSearchCache.get(event.id) || null);
+  const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(() => getInlineSearch(event));
   const visibleSearchChannels = useLanguageFilteredStreams(localSearchChannels);
 
   const sportsSelectedChannels = useSportsSelectedChannels();
@@ -296,7 +307,7 @@ export const GameCard = memo(
   const toggleLocalSearch = useCallback(async () => {
     if (localSearchChannels && localSearchChannels.length > 0) {
       setLocalSearchChannels(null);
-      inlineSearchCache.delete(event.id);
+      inlineSearchCache.delete(eventCacheKey(event));
       return;
     }
 
@@ -304,12 +315,12 @@ export const GameCard = memo(
     try {
       const queries = buildTeamSearchQueries(event.homeTeam.name, event.awayTeam.name, event.league.id, event.title);
       const results = await searchGameStreams(queries, event.league.id, 15, event);
-      inlineSearchCache.set(event.id, results);
+      setInlineSearch(event, results);
       setLocalSearchChannels(results);
     } catch (err) {
       console.error('Inline local search failed:', err);
       setLocalSearchChannels([]);
-      inlineSearchCache.set(event.id, []);
+      setInlineSearch(event, []);
     } finally {
       setIsSearching(false);
     }

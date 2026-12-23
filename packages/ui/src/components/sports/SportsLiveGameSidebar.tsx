@@ -16,6 +16,7 @@ import {
   getCachedGameStreams,
   setCachedGameStreams,
   queuePrefetchGameStreams,
+  prefetchKey,
   type RankedChannel,
 } from '../../services/sports/gameStreamSearcher';
 import { applyTvFocus } from '../../services/spatialNavigation';
@@ -362,8 +363,8 @@ export function MiniGameCard({
     setIsSearching(true);
     try {
       const queries = buildTeamSearchQueries(event.homeTeam.name, event.awayTeam.name, event.league.id, event.title);
-      const cacheKey = `${event.id}_${queries.join('||')}_${event.league.id}`;
-      const cached = getCachedGameStreams(cacheKey) || getCachedGameStreams(`${queries.join('||')}_${event.league.id}_15`);
+      const cacheKey = prefetchKey(event.id, queries, event.league.id, event);
+      const cached = getCachedGameStreams(cacheKey);
       if (cached) {
         setLocalSearchChannels(cached);
         setIsSearching(false);
