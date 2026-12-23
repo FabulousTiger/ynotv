@@ -86,6 +86,16 @@ function videoElement(): HTMLVideoElement {
     return el;
 }
 
+/** Place the video in part of the window (portrait player); null = full window. */
+export function setAndroidVideoRect(rect: { top: number; left: number; width: number; height: number } | null) {
+    const s = videoElement().style;
+    if (!rect) {
+        s.top = '0'; s.left = '0'; s.width = '100vw'; s.height = '100vh';
+        return;
+    }
+    s.top = `${rect.top}px`; s.left = `${rect.left}px`; s.width = `${rect.width}px`; s.height = `${rect.height}px`;
+}
+
 async function videoClient(): Promise<VideoClient> {
     if (!client) {
         const { createTauriVideoClient } = await import('@get-air/video-tauri');

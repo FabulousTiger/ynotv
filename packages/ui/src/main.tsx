@@ -1,6 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { isAndroid } from './services/android-player';
+// Android phones get the touch UI (docs/ANDROID.md); desktop keeps App.
+const MobileApp = lazy(() => import('./mobile/MobileApp'));
 import { SourceVersionProvider } from './contexts/SourceVersionContext';
 import { I18nextProvider } from 'react-i18next';
 import i18n from './i18n';
@@ -95,6 +98,7 @@ function RecoveryGate() {
       />
     );
   }
+  if (isAndroid()) return <Suspense fallback={null}><MobileApp /></Suspense>;
   return <App />;
 }
 
