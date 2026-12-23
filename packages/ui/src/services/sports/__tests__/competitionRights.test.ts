@@ -1,0 +1,86 @@
+import { describe, it, expect } from 'vitest';
+import { DEFAULT_COMPETITION_BROADCASTERS, mergeBroadcasterTables, broadcasterForChannel } from '../broadcasters';
+import { parseChannelLabel, channelLanguage, filterByLanguage } from '../channelLabels';
+import { rankCandidates, withLanguageReserve } from '../streamRanking';
+
+const tables = mergeBroadcasterTables();
+const claim = (name: string, category: string) => {
+  const l = parseChannelLabel(name, category);
+  return broadcasterForChannel(l.base, tables, l.regions)?.id;
+};
+const row = (id: string, name: string, categoryName: string) => ({ channel: { stream_id: id, name } as any, categoryName, programs: [] });
+const match = (leagueId: string) => ({ start: Date.parse('2027-01-09T15:00:00Z'), home: 'Arsenal', away: 'Chelsea', leagueId });
+
+describe('default rights for every competition', () => {
+  it('every row names a known broadcaster of its own country', () => {
+    const country = new Map(tables.broadcasters.map((b) => [b.id, b.country]));
+    for (const [comp, byCountry] of Object.entries(DEFAULT_COMPETITION_BROADCASTERS)) {
+      for (const [code, ids] of Object.entries(byCountry)) {
+        for (const id of ids) expect(country.get(id), `${comp} ${code} ${id}`).toBe(code);
+      }
+    }
+  });
+
+  it('keeps the Norwegian, Swedish, Danish and earlier UK rows as they were', () => {
+    const viaplay = { no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'] };
+    const before: Record<string, Record<string, string[]>> = {
+      'soccer-eng.1': { ...viaplay, gb: ['sky-gb', 'tnt-gb'] },
+      'soccer-eng.2': { ...viaplay, gb: ['sky-gb'] },
+      'soccer-eng.fa': { no: ['viaplay-no'], gb: ['tnt-gb', 'bbc-gb'] },
+      'soccer-eng.league_cup': { no: ['viaplay-no'], gb: ['sky-gb', 'itv-gb'] },
+      'soccer-eng.charity': { gb: ['tnt-gb'] },
+      'soccer-uefa.champions': { no: ['tv2-no'], gb: ['tnt-gb', 'amazon-gb'] },
+      'soccer-uefa.europa': { no: ['viaplay-no', 'tv2-no'], gb: ['tnt-gb'] },
+      'soccer-uefa.europa.conf': { no: ['viaplay-no', 'tv2-no'], gb: ['tnt-gb'] },
+      'soccer-uefa.super_cup': { gb: ['tnt-gb'] },
+      'soccer-esp.1': { no: ['viaplay-no'], gb: ['premier-gb'] },
+      'soccer-esp.copa_del_rey': { no: ['disney-no'], gb: ['premier-gb'] },
+      'soccer-ita.coppa_italia': { gb: ['premier-gb'] },
+      'soccer-ger.1': { no: ['viaplay-no'] },
+      'soccer-fra.1': { no: ['viaplay-no'] },
+    };
+    for (const [comp, old] of Object.entries(before)) {
+      for (const code of ['no', 'se', 'dk', 'gb']) {
+        // La Liga and others only gain rows where there was none.
+        if (old[code]) expect(DEFAULT_COMPETITION_BROADCASTERS[comp][code], `${comp} ${code}`).toEqual(old[code]);
+      }
+    }
+  });
+
+  it.each([
+    ['soccer-eng.fa', 'us', 'CA', 'US: ESPN HD', 'US| SPORT', 'Rights US: ESPN'],
+    ['soccer-eng.fa', 'ca', 'CA', 'CA EN: SPORTSNET ONE 4K', 'CA| SPORTS EN', 'Rights CA: Sportsnet'],
+    ['soccer-esp.1', 'ca', 'CA', 'CA EN: TSN 1', 'CA| SPORTS EN', 'Rights CA: TSN'],
+    ['soccer-uefa.champions', 'ie', 'IE', 'IRL: RTE TWO 4K', 'IE| IRELAND HD/4K', 'Rights IE: RTÉ'],
+    ['soccer-ita.1', 'au', 'AU', 'AU: BEIN SPORTS 1 HD', 'AU| AUSTRALIA VIP', 'Rights AU: beIN SPORTS'],
+    ['soccer-ita.1', 'gb', 'GB', 'UK: DAZN 1 ᴴᴰ ◉', 'UK| SPORT ᴴᴰ', 'Rights GB: DAZN'],
+    ['soccer-uefa.nations', 'us', 'US', 'US: FOX SPORTS 1 HD', 'US| FOX', 'Rights US: FOX Sports'],
+    ['soccer-fifa.wwc', 'nz', 'NZ', 'NZ: TVNZ 1 ᴿᴬᵂ', 'NZ| NEW ZEALAND', 'Rights NZ: TVNZ'],
+  ])('%s suggests the %s rights channel', (leagueId, _c, _d, name, category, reason) => {
+    const ranked = rankCandidates([row('x', name, category)], match(leagueId), [], tables);
+    expect(ranked.map((r) => [r.matchReason, r.language])).toEqual([[reason, 'en']]);
+  });
+
+  it('keeps Norway before the UK and both before the English-speaking countries without a filter', () => {
+    const ranked = withLanguageReserve(rankCandidates([
+      row('us', 'US: ESPN HD', 'US| SPORT'),
+      row('gb', 'UK: TNT SPORTS 1 ᴴᴰ', 'UK| SPORT ᴴᴰ'),
+      row('no', 'NO: V SPORT 1 ᴴᴰ', 'NO| NORWAY'),
+    ], match('soccer-eng.fa'), [], tables), 15);
+    expect(filterByLanguage(ranked, []).map((r) => r.stream_id)).toEqual(['no', 'gb', 'us']);
+  });
+
+  it('keeps an unlabelled DAZN channel Norwegian and leaves Spanish and regional feeds alone', () => {
+    expect(broadcasterForChannel('dazn 1', tables)?.id).toBe('dazn-no');
+    expect(claim('AT&T: ESPN DEPORTES ᴿᴬᵂ', 'US| AT&T')).toBeUndefined();
+    expect(claim('MT: TSN 1', 'MA| MALTA')).toBeUndefined();
+    expect(claim('AT&T: SPORTSNET PITTSBURGH', 'US| AT&T')).toBeUndefined();
+    expect(claim('CA FR: TSN/RDS EXTRA 1', 'CA| SPORTS FR')).toBeUndefined();
+  });
+
+  it('reads "CA EN:" as Canada, not as part of the channel name', () => {
+    const l = parseChannelLabel('CA EN: TSN 1', 'CA| SPORTS EN');
+    expect([l.base, l.regions, channelLanguage(l, 'CA| SPORTS EN')]).toEqual(['tsn 1', ['ca'], 'en']);
+    expect(channelLanguage(parseChannelLabel('CA EN: UNIVISION HD', 'CA| CANADA'), 'CA| CANADA')).toBe('es');
+  });
+});

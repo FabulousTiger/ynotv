@@ -35,6 +35,14 @@ English-speaking countries (patterns checked against the same provider list):
 | New Zealand | Sky Sport | Sky Sport 1-9, Sky Sport Premier League | Sky Sports Premier League |
 | Ireland | Sky Sports, TNT Sports, Premier Sports | as named, with an `IE:`/`IRL:` label | Sky Sports ..., TNT Sports ..., Premier Sports ... |
 | South Africa | SuperSport | DStv SuperSport ... | SuperSport ..., DStv Now |
+| US | ESPN | ESPN, ESPN2, ESPN+ (not Deportes, News, U or The Ocho) | ESPN ... |
+| Canada | TSN, Sportsnet, OneSoccer, beIN SPORTS | TSN 1-5 (not RDS), Sportsnet ..., One Soccer, beIN Sports; `CA EN:` is read as a Canada prefix | as named |
+| New Zealand | beIN SPORTS, DAZN, TVNZ | as named, with an `NZ:` label | as named |
+| Ireland | DAZN, RTÉ, Virgin Media | DAZN ..., RTE One/Two, Virgin Media One-Four | as named |
+| South Africa | StarTimes, SABC | StarTimes ..., SABC 1-3 | as named |
+| UK | DAZN | DAZN ... (an unlabelled `DAZN` stays Norwegian) | DAZN |
+
+The real provider list of December 2026 has no beIN or DAZN channel labelled New Zealand, no Irish DAZN, Sky or TNT channel and no StarTimes channel. DAZN Canada, DAZN New Zealand and Paramount+ appear there only as event (PPV) slots, which are suggested only when their name or guide names both teams.
 
 A broadcaster of these countries only claims channels that carry a country label (`NZ: SKY SPORT 1`), so an unlabelled `4K: SKY SPORT` stays with the UK. Listing names for apps (`NBC Sports app`, `... online`) match no channel. Each of these countries keeps up to 80 of its own broadcaster channels, the listed ones first, apart from the usual cap of 600, so UK and Norwegian lookalikes cannot crowd them out.
 
@@ -42,26 +50,97 @@ Listing names that differ from the channel name are mapped: `V Ultra HD` and `Vi
 
 ## Default rights table (checked December 2026)
 
-| Competition | Norway | Sweden | Denmark | UK |
-|---|---|---|---|---|
-| Premier League | Viaplay | Viaplay (Prime Video has the early Saturday match, to 2027-28) | Viaplay (Prime Video has the early Saturday match, to 2027-28) | Sky Sports, TNT Sports |
-| Championship | Viaplay (to 2028) | Viaplay (to 2028) | Viaplay (to 2028) | Sky Sports |
-| FA Cup | Viaplay | not verified | not verified | TNT Sports, BBC (2025-26 to 2028-29) |
-| Carabao Cup | Viaplay | not verified | not verified | Sky Sports (2024-29), ITV (selected matches to 2026-27) |
-| Community Shield | not verified | not verified | not verified | TNT Sports |
-| Champions League | TV 2 (2024-27) | not verified | not verified | TNT Sports, Prime Video (to 2027) |
-| Europa League, Conference League | Viaplay, TV 2 | not verified | not verified | TNT Sports |
-| UEFA Super Cup | not verified | not verified | not verified | TNT Sports (2026) |
-| La Liga | Viaplay | not verified | not verified | Premier Sports |
-| Copa del Rey | Disney+ (Nordics, to 2029-30) | not verified | not verified | Premier Sports (from December 2025) |
-| Coppa Italia | not verified | not verified | not verified | Premier Sports (2025-26) |
-| Bundesliga, Ligue 1 | Viaplay | not verified | not verified | not set |
+### Norway, Sweden, Denmark
 
-Premier League in the English-speaking countries (2025-26 to 2027-28, from the Premier League's own list): US NBC Sports (NBC, USA Network, Peacock), Canada Fubo, Australia Stan Sport, New Zealand Sky Sport, Ireland Sky Sports, TNT Sports and Premier Sports, South Africa SuperSport. The other competitions have no default rows for these countries; their listings still count.
+| Competition | Norway | Sweden | Denmark |
+|---|---|---|---|
+| Premier League | Viaplay | Viaplay (Prime Video has the early Saturday match, to 2027-28) | Viaplay (same) |
+| Championship | Viaplay (to 2028) | Viaplay (to 2028) | Viaplay (to 2028) |
+| FA Cup, Carabao Cup | Viaplay | not verified | not verified |
+| Champions League | TV 2 (2024-27) | not verified | not verified |
+| Europa League, Conference League | Viaplay, TV 2 | not verified | not verified |
+| La Liga, Bundesliga, Ligue 1 | Viaplay | not verified | not verified |
+| Copa del Rey | Disney+ (to 2029-30) | not verified | not verified |
 
-Left out because no current source confirmed them: Norway for the Community Shield, UEFA Super Cup, DFB-Pokal, Coppa Italia, Coupe de France, Club World Cup and the national super cups; Sweden and Denmark for everything except the Premier League and the Championship; the UK for the DFB-Pokal, Coupe de France, the national super cups and the Club World Cup (next edition 2029). Prime Video's early Saturday match in Sweden and Denmark is not a default row, because the FotMob listing names it for that match.
+### English-speaking countries and the UK
 
-Sources:
+A number is the source in the list below. `-` means no current source was found, or the holder has no television channel; listings still count there.
+
+| Competition | UK | US | Canada | Australia | New Zealand | Ireland | South Africa |
+|---|---|---|---|---|---|---|---|
+| Premier League | Sky, TNT | NBC, USA, Peacock (1) | Fubo (1) | Stan (1) | Sky (1) | Sky, TNT, Premier (1) | SuperSport (1) |
+| Championship | Sky | CBS (2) | DAZN (2) | beIN (2) | beIN (2) | Sky (3) | SuperSport (2) |
+| FA Cup | TNT, BBC | ESPN (4) | Sportsnet (4) | Stan (4) | beIN (4) | TNT (3) | - |
+| Carabao Cup | Sky, ITV | CBS (2) | DAZN (2) | beIN (2) | beIN (2) | Sky (3) | SuperSport (2) |
+| Community Shield | TNT | ESPN (5) | Sportsnet (6) | Stan (7) | beIN (8) | TNT (3) | - |
+| Champions League | TNT, Prime | CBS (9) | DAZN, OneSoccer (9) | Stan (9) | DAZN (9) | Premier, RTE, Virgin (9) | SuperSport (9) |
+| Europa League | TNT | CBS (10) | DAZN, OneSoccer (10) | Stan (10) | DAZN (10) | Premier (10) | SuperSport (10) |
+| Conference League | TNT | CBS (11) | DAZN, OneSoccer (11) | Stan (11) | DAZN (11) | Premier (11) | SuperSport (11) |
+| UEFA Super Cup | TNT | CBS (12) | DAZN (12) | Stan (12) | DAZN (12) | RTE, Premier (12) | SuperSport (12) |
+| Nations League | ITV, BBC (13) | FOX (5) | DAZN (6) | beIN (8) | - | RTE, Ireland's matches (14) | - |
+| La Liga | Premier | ESPN (15) | TSN (15) | beIN (15) | beIN (15) | Premier (15) | SuperSport (15) |
+| Copa del Rey | Premier | ESPN (16) | - | - | - | Premier (16) | - |
+| Supercopa de Espana | - | ESPN (5) | - | beIN (8) | - | - | - |
+| Serie A | DAZN, TNT, BBC (17) | CBS (17) | Fubo, DAZN (17) | beIN (17) | beIN (17) | DAZN, TNT (17) | SuperSport (17) |
+| Coppa Italia | Premier | CBS (5) | Fubo, DAZN (6, 18) | - | - | - | - |
+| Supercoppa Italiana | Premier (13) | CBS (5) | Fubo (6) | beIN (19) | - | - | - |
+| Bundesliga | Sky, BBC, Prime (20) | USA (20) | DAZN, OneSoccer, Fubo (20) | beIN (20) | beIN (20) | Sky (20) | StarTimes (20) |
+| DFB-Pokal | Premier (13) | - | DAZN (6) | - | - | - | - |
+| DFL-Supercup | Prime (21) | USA (5) | DAZN (6) | - | - | - | - |
+| Ligue 1 | - | beIN (22) | beIN (22) | beIN (19) | - | - | SuperSport (22) |
+| Coupe de France | - | beIN (5) | beIN (6) | beIN (19) | - | - | - |
+| Trophee des Champions | - | - | - | - | - | - | - |
+| Eredivisie | Premier (13) | ESPN (5) | Sportsnet (6) | - | - | - | - |
+| KNVB Beker, Johan Cruijff Schaal | - | - | - | - | - | - | - |
+| Primeira Liga | - | beIN (23) | - | - | - | - | - |
+| Taca de Portugal | - | beIN (5) | beIN (6) | - | - | - | - |
+| MLS | - | - (Apple TV) | TSN (6) | - (Apple TV) | - (Apple TV) | - (Apple TV) | - (Apple TV) |
+| NWSL | - | CBS, ESPN (24) | TSN, OneSoccer (6) | Stan (7) | - | - | - |
+| NWSL Challenge Cup | - | - | - | - | - | - | - |
+| Leagues Cup | - | - (Apple TV) | TSN (6) | - | - | - | - |
+| U.S. Open Cup | - | - | - | - | - | - | - |
+| Liga MX | - | CBS, FOX, selected matches (23) | - | - | - | - | - |
+| Women's World Cup 2027 | ITV, BBC (25) | - (Netflix) | - (Netflix) | - | TVNZ (26) | RTE (27) | SABC, 25 matches (28) |
+| FIFA World Cup, Club World Cup | - | - | - | - | - | - | - |
+
+UK cells without a number keep the earlier rows and sources. The World Cup has been played (next 2030) and the next Club World Cup is in 2029. The DFB-Pokal in the US is on the DFB's own German Soccer Network streaming channel and the Coupe de France in the UK is on YouTube. ION and Prime Video also carry the NWSL in the US; `ion` matches too many unrelated names to be a pattern. The U.S. Open Cup deal with CBS ends with 2026. Ligue 1 in Australia is disputed: two guides say no broadcaster since beIN's deal ended, while beIN's own schedule of 18 December 2026 still lists it, so the row follows beIN. FA Cup rights in South Africa are named differently by different sources.
+
+Country rows apply only when FotMob has no listing for that country, and English-speaking countries still rank after Norway, Scandinavia and the UK without a filter.
+
+Norway has no verified row for the Community Shield, UEFA Super Cup, DFB-Pokal, Coppa Italia, Coupe de France, Club World Cup or the national super cups; Sweden and Denmark have none beyond the Premier League and the Championship. Prime Video's early Saturday match there is not a default row, because the FotMob listing names it for that match.
+
+Numbered sources (read 23 December 2026):
+
+1. https://www.premierleague.com/en/news/3703577/premier-league-broadcast-deals-for-2025-2028
+2. https://www.efl.com/how-to-watch/broadcast-partners/
+3. The42 TV guides (Ireland): https://www.the42.ie/tv-guide-weekend-sport-167-7130722-Aug2026/ (Championship, Community Shield), https://www.the42.ie/tv-guide-weekend-sport-166-7123125-Aug2026/ (Carabao Cup), https://www.the42.ie/tv-guide-weekend-sport-179-7217440-Nov2026/ (FA Cup)
+4. https://www.thefa.com/-/media/thefacom-new/files/competitions/2026-27/emirates-fa-cup/emirates-fa-cup-26-27-where-to-watch---second-round-proper.ashx
+5. https://en.wikipedia.org/wiki/Sports_broadcasting_contracts_in_the_United_States
+6. https://en.wikipedia.org/wiki/Sports_broadcasting_contracts_in_Canada
+7. https://en.wikipedia.org/wiki/Stan_(service)
+8. https://en.wikipedia.org/wiki/BeIN_Sports_(Australian_TV_channel)
+9. https://www.uefa.com/uefachampionsleague/news/0253-0d82037aaedd-f371c464f919-1000--where-to-watch-the-champions-league-tv-broadcast-partners-streams/
+10. https://www.uefa.com/uefaeuropaleague/news/028d-1ae6d62165d6-69b17b354deb-1000--where-to-watch-the-europa-league-tv-broadcast-partners-live/
+11. https://www.uefa.com/uefaconferenceleague/news/0285-18f79eae3aac-5c7eb199a66d-1000%E2%80%93where-to-watch-the-conference-league-tv-broadcast-partners-live-streams/
+12. https://www.uefa.com/uefasupercup/news/02a8-2154ac408a1c-c4d889234689-1000--where-to-watch-the-uefa-super-cup-tv-broadcast-partners-live-streams/
+13. https://en.wikipedia.org/wiki/Sports_broadcasting_contracts_in_the_United_Kingdom
+14. https://www.the42.ie/rte-ireland-israel-broadcast-2-7167319-Sep2026/
+15. https://www.fourfourtwo.com/competition/how-to-watch-la-liga-2026-27
+16. https://www.athletic-club.eus/en/news/2026/12/16/where-to-watch-granada-cf-vs-athletic-club-copa-2026-27-round-of-32/
+17. https://www.fourfourtwo.com/competition/watch-serie-a-2026-27
+18. https://football-italia.net/coppa-italia-how-to-watch-first-round-fixtures/
+19. https://www.beinsports.com/en-au/football/articles/watch-live-this-week-on-bein-sports-2026-12-18
+20. https://www.fourfourtwo.com/competition/watch-bundesliga-2026-27-free
+21. https://www.bundesliga.com/en/bundesliga/news/bundesliga-international-unveils-multi-layered-strategy-in-uk-and-ireland-33589
+22. https://www.fourfourtwo.com/competition/watch-ligue-1-2026-27
+23. https://heavy.com/sports/soccer/where-to-watch-soccer-leagues-us-2026-27/
+24. https://www.sportsvideo.org/2026/01/16/nwsl-announces-2026-season-schedule-and-broadcast-details/
+25. https://indiantelevision.com/television/bbc-and-itv-reveal-live-broadcast-schedule-for-womens-world-cup-2027/
+26. https://www.1news.co.nz/2026/12/11/tvnz-wins-exclusive-fifa-womens-world-cup-rights/
+27. https://about.rte.ie/2026/12/07/the-republic-of-ireland-are-off-to-the-fifa-womens-world-cup-2027-in-brazil-live-across-rte/
+28. https://www.sportcal.com/news/sabc-secures-2026-world-cup-2027-wwc-sub-licenses-with-hollywoodbets/
+
+Sources for Norway, Sweden, Denmark and the earlier UK rows:
 - Premier League broadcast partners 2025-2028 by country (13 May 2025): https://www.premierleague.com/en/news/3703577/premier-league-broadcast-deals-for-2025-2028
 - Viaplay Premier League rights in the Nordics to 2027-28 and the Prime Video sublicence in Sweden and Denmark: https://www.sportcal.com/media/amazon-to-show-premier-league-in-denmark-and-sweden-through-viaplay-deal/
 - Viaplay Championship rights in Sweden, Norway, Denmark, Finland and Iceland through 2028 (February 2026): https://www.insideworldfootball.com/2026/02/23/viaplay-adds-efl-championship-english-football-output/

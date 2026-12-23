@@ -58,6 +58,27 @@ export const BROADCASTERS: BroadcasterDef[] = [
   { id: 'tnt-ie', name: 'TNT Sports', country: 'ie', channelPatterns: ['tnt sports', 'tnt sport'], listingNames: ['tnt sports'] },
   { id: 'premier-ie', name: 'Premier Sports', country: 'ie', channelPatterns: ['premier sports', 'premier sport'], listingNames: ['premier sports'] },
   { id: 'supersport-za', name: 'SuperSport', country: 'za', channelPatterns: ['supersport', 'supersports'], listingNames: ['supersport', 'dstv'] },
+  // Holders of the other competitions. After the rows above, so an untagged "DAZN 1" stays Norwegian.
+  { id: 'dazn-gb', name: 'DAZN', country: 'gb', channelPatterns: ['dazn'], listingNames: ['dazn'] },
+  {
+    id: 'espn-us', name: 'ESPN', country: 'us', channelPatterns: ['espn'], listingNames: ['espn'],
+    exclude: ['deportes', 'ocho', 'espnu', 'espnews', 'news'],
+  },
+  { id: 'tsn-ca', name: 'TSN', country: 'ca', channelPatterns: ['tsn'], listingNames: ['tsn'], exclude: ['rds'] },
+  { id: 'sportsnet-ca', name: 'Sportsnet', country: 'ca', channelPatterns: ['sportsnet', 'rogers sportsnet'], listingNames: ['sportsnet'] },
+  { id: 'onesoccer-ca', name: 'OneSoccer', country: 'ca', channelPatterns: ['one soccer', 'onesoccer'], listingNames: ['onesoccer', 'one soccer'] },
+  { id: 'bein-ca', name: 'beIN SPORTS', country: 'ca', channelPatterns: ['bein sports'], listingNames: ['bein sports'], exclude: ['espanol'] },
+  { id: 'bein-nz', name: 'beIN SPORTS', country: 'nz', channelPatterns: ['bein sports'], listingNames: ['bein sports'] },
+  { id: 'dazn-nz', name: 'DAZN', country: 'nz', channelPatterns: ['dazn'], listingNames: ['dazn'] },
+  { id: 'tvnz-nz', name: 'TVNZ', country: 'nz', channelPatterns: ['tvnz'], listingNames: ['tvnz'] },
+  { id: 'dazn-ie', name: 'DAZN', country: 'ie', channelPatterns: ['dazn'], listingNames: ['dazn'] },
+  { id: 'rte-ie', name: 'RTÉ', country: 'ie', channelPatterns: ['rte one', 'rte two', 'rte 2'], listingNames: ['rte'] },
+  {
+    id: 'virgin-ie', name: 'Virgin Media', country: 'ie', listingNames: ['virgin media'],
+    channelPatterns: ['virgin media one', 'virgin media two', 'virgin media three', 'virgin media four'],
+  },
+  { id: 'startimes-za', name: 'StarTimes', country: 'za', channelPatterns: ['startimes', 'star times'], listingNames: ['startimes'] },
+  { id: 'sabc-za', name: 'SABC', country: 'za', channelPatterns: ['sabc 1', 'sabc 2', 'sabc 3', 'sabc sport'], listingNames: ['sabc'] },
 ];
 
 /** Default rights holders per competition and country (2026-27 season, verified 2026-12-23). */
@@ -67,19 +88,67 @@ export const DEFAULT_COMPETITION_BROADCASTERS: Record<string, Record<string, str
     us: ['nbc-us', 'usa-us', 'peacock-us'], ca: ['fubo-ca'], au: ['stan-au'], nz: ['sky-nz'],
     ie: ['sky-ie', 'tnt-ie', 'premier-ie'], za: ['supersport-za'],
   },
-  'soccer-eng.2': { no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb'] },
-  'soccer-eng.fa': { no: ['viaplay-no'], gb: ['tnt-gb', 'bbc-gb'] },
-  'soccer-eng.league_cup': { no: ['viaplay-no'], gb: ['sky-gb', 'itv-gb'] },
-  'soccer-eng.charity': { gb: ['tnt-gb'] },
-  'soccer-uefa.champions': { no: ['tv2-no'], gb: ['tnt-gb', 'amazon-gb'] },
-  'soccer-uefa.europa': { no: ['viaplay-no', 'tv2-no'], gb: ['tnt-gb'] },
-  'soccer-uefa.europa.conf': { no: ['viaplay-no', 'tv2-no'], gb: ['tnt-gb'] },
-  'soccer-uefa.super_cup': { gb: ['tnt-gb'] },
-  'soccer-esp.1': { no: ['viaplay-no'], gb: ['premier-gb'] },
-  'soccer-esp.copa_del_rey': { no: ['disney-no'], gb: ['premier-gb'] },
-  'soccer-ita.coppa_italia': { gb: ['premier-gb'] },
-  'soccer-ger.1': { no: ['viaplay-no'] },
-  'soccer-fra.1': { no: ['viaplay-no'] },
+  'soccer-eng.2': {
+    no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb'],
+    us: ['cbs-us'], ca: ['dazn-ca'], au: ['bein-au'], nz: ['bein-nz'], ie: ['sky-ie'], za: ['supersport-za'],
+  },
+  'soccer-eng.fa': {
+    no: ['viaplay-no'], gb: ['tnt-gb', 'bbc-gb'],
+    us: ['espn-us'], ca: ['sportsnet-ca'], au: ['stan-au'], nz: ['bein-nz'], ie: ['tnt-ie'],
+  },
+  'soccer-eng.league_cup': {
+    no: ['viaplay-no'], gb: ['sky-gb', 'itv-gb'],
+    us: ['cbs-us'], ca: ['dazn-ca'], au: ['bein-au'], nz: ['bein-nz'], ie: ['sky-ie'], za: ['supersport-za'],
+  },
+  'soccer-eng.charity': {
+    gb: ['tnt-gb'], us: ['espn-us'], ca: ['sportsnet-ca'], au: ['stan-au'], nz: ['bein-nz'], ie: ['tnt-ie'],
+  },
+  'soccer-uefa.champions': {
+    no: ['tv2-no'], gb: ['tnt-gb', 'amazon-gb'],
+    us: ['cbs-us'], ca: ['dazn-ca', 'onesoccer-ca'], au: ['stan-au'], nz: ['dazn-nz'],
+    ie: ['premier-ie', 'rte-ie', 'virgin-ie'], za: ['supersport-za'],
+  },
+  'soccer-uefa.europa': {
+    no: ['viaplay-no', 'tv2-no'], gb: ['tnt-gb'],
+    us: ['cbs-us'], ca: ['dazn-ca', 'onesoccer-ca'], au: ['stan-au'], nz: ['dazn-nz'], ie: ['premier-ie'], za: ['supersport-za'],
+  },
+  'soccer-uefa.europa.conf': {
+    no: ['viaplay-no', 'tv2-no'], gb: ['tnt-gb'],
+    us: ['cbs-us'], ca: ['dazn-ca', 'onesoccer-ca'], au: ['stan-au'], nz: ['dazn-nz'], ie: ['premier-ie'], za: ['supersport-za'],
+  },
+  'soccer-uefa.super_cup': {
+    gb: ['tnt-gb'],
+    us: ['cbs-us'], ca: ['dazn-ca'], au: ['stan-au'], nz: ['dazn-nz'], ie: ['rte-ie', 'premier-ie'], za: ['supersport-za'],
+  },
+  'soccer-uefa.nations': { gb: ['itv-gb', 'bbc-gb'], us: ['fox-us'], ca: ['dazn-ca'], au: ['bein-au'], ie: ['rte-ie'] },
+  'soccer-esp.1': {
+    no: ['viaplay-no'], gb: ['premier-gb'],
+    us: ['espn-us'], ca: ['tsn-ca'], au: ['bein-au'], nz: ['bein-nz'], ie: ['premier-ie'], za: ['supersport-za'],
+  },
+  'soccer-esp.copa_del_rey': { no: ['disney-no'], gb: ['premier-gb'], us: ['espn-us'], ie: ['premier-ie'] },
+  'soccer-esp.super_cup': { us: ['espn-us'], au: ['bein-au'] },
+  'soccer-ita.1': {
+    gb: ['dazn-gb', 'tnt-gb', 'bbc-gb'],
+    us: ['cbs-us'], ca: ['fubo-ca', 'dazn-ca'], au: ['bein-au'], nz: ['bein-nz'], ie: ['dazn-ie', 'tnt-ie'], za: ['supersport-za'],
+  },
+  'soccer-ita.coppa_italia': { gb: ['premier-gb'], us: ['cbs-us'], ca: ['fubo-ca', 'dazn-ca'] },
+  'soccer-ita.super_cup': { gb: ['premier-gb'], us: ['cbs-us'], ca: ['fubo-ca'], au: ['bein-au'] },
+  'soccer-ger.1': {
+    no: ['viaplay-no'], gb: ['sky-gb', 'bbc-gb', 'amazon-gb'],
+    us: ['usa-us'], ca: ['dazn-ca', 'onesoccer-ca', 'fubo-ca'], au: ['bein-au'], nz: ['bein-nz'], ie: ['sky-ie'], za: ['startimes-za'],
+  },
+  'soccer-ger.dfb_pokal': { gb: ['premier-gb'], ca: ['dazn-ca'] },
+  'soccer-ger.super_cup': { gb: ['amazon-gb'], us: ['usa-us'], ca: ['dazn-ca'] },
+  'soccer-fra.1': { no: ['viaplay-no'], us: ['bein-us'], ca: ['bein-ca'], au: ['bein-au'], za: ['supersport-za'] },
+  'soccer-fra.coupe_de_france': { us: ['bein-us'], ca: ['bein-ca'], au: ['bein-au'] },
+  'soccer-ned.1': { gb: ['premier-gb'], us: ['espn-us'], ca: ['sportsnet-ca'] },
+  'soccer-por.1': { us: ['bein-us'] },
+  'soccer-por.taca.portugal': { us: ['bein-us'], ca: ['bein-ca'] },
+  'soccer-usa.1': { ca: ['tsn-ca'] },
+  'soccer-usa.nwsl': { us: ['cbs-us', 'espn-us'], ca: ['tsn-ca', 'onesoccer-ca'], au: ['stan-au'] },
+  'soccer-concacaf.leagues.cup': { ca: ['tsn-ca'] },
+  'soccer-mex.1': { us: ['cbs-us', 'fox-us'] },
+  'soccer-fifa.wwc': { gb: ['itv-gb', 'bbc-gb'], nz: ['tvnz-nz'], ie: ['rte-ie'], za: ['sabc-za'] },
 };
 
 export interface BroadcasterOverrides {

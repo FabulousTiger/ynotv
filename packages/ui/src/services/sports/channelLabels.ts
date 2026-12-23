@@ -118,9 +118,16 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   else if (/^\s*[#=*~_-]{2,}|[#=*~]{2,}\s*$/.test(raw)) kind = 'separator';
   else if (/^\s*:/.test(raw)) kind = 'placeholder';
 
+  // "CA EN: TSN 1" is Canada's English feed, not a channel called "en tsn 1".
+  const canadaEnglish = /^\s*CA\s+EN\s*[:|]\s*/i.exec(raw);
+  if (canadaEnglish) {
+    regions.push('ca');
+    raw = raw.slice(canadaEnglish[0].length);
+  }
+
   // Head prefixes: "NO:", "NO|", "|NO|", "[NO]", "(NO)", "VIP:", "4K:", "AU (STAN 46) |".
   const withService = /^\s*([A-Za-z]{2,3})\s*\([^)]*\)\s*[|:]\s*/.exec(raw);
-  const head = withService || /^\s*[[(|]*\s*([^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
+  const head = canadaEnglish ? null : withService || /^\s*[[(|]*\s*([^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
   if (head) {
     const parts = head[1].split(/\s*[-/]\s*/);
     const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null) || SERVICE_REGION[head[1].toLowerCase()];
@@ -130,7 +137,7 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   const catRegion = categoryRegion(category);
   // "NO V SPORT 1" without a separator, when the category says the same country.
   const bare = /^\s*([A-Za-z]{2})\s+/.exec(raw);
-  if (!head && bare && catRegion && code(bare[1]) === catRegion) raw = raw.slice(bare[0].length);
+  if (!head && !canadaEnglish && bare && catRegion && code(bare[1]) === catRegion) raw = raw.slice(bare[0].length);
 
   const words = foldName(raw).split(' ').filter(Boolean);
   const tail: string[] = [];
