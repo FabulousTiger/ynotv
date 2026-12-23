@@ -11,6 +11,10 @@ import i18n, { translateNativeError } from '../i18n';
 import { useSettingsStore } from '../stores/settingsStore';
 import { setSubtitleIntent } from '../utils/subtitleIntent';
 import { setAddonSubtitleTraceEnabled } from './addonSubtitleLog';
+import { AndroidPlayer, isAndroid } from './android-player';
+
+// Android has no mpv: playback goes through tauri-video-plugin (docs/ANDROID.md).
+const ANDROID = isAndroid();
 
 // Store instance for Tauri
 let store: Store | null = null;
@@ -331,6 +335,7 @@ export const Bridge = {
     async initMpv(timeshiftEnabled?: boolean, timeshiftCacheBytes?: number) {
         console.log('[Bridge.initMpv] Called with:', { timeshiftEnabled, timeshiftCacheBytes });
         console.trace('[Bridge.initMpv] Stack trace:');
+        if (ANDROID) return AndroidPlayer.init();
 
         // Build args array with cache settings if provided
         const args: string[] = [];
@@ -448,6 +453,7 @@ export const Bridge = {
         }
         try {
             activeSubtitleTrackId = null;
+            if (ANDROID) return await AndroidPlayer.load(url, userAgent);
             await invoke('mpv_load', { url });
             return { success: true };
         } catch (e: any) {
@@ -463,6 +469,7 @@ export const Bridge = {
                 console.warn('[Bridge.play] Cast play failed, falling back to MPV:', e);
             }
         }
+        if (ANDROID) return AndroidPlayer.play();
         return invoke('mpv_play');
     },
 
@@ -474,6 +481,7 @@ export const Bridge = {
                 console.warn('[Bridge.pause] Cast pause failed, falling back to MPV:', e);
             }
         }
+        if (ANDROID) return AndroidPlayer.pause();
         return invoke('mpv_pause');
     },
 
@@ -485,6 +493,7 @@ export const Bridge = {
                 console.warn('[Bridge.resume] Cast resume failed, falling back to MPV:', e);
             }
         }
+        if (ANDROID) return AndroidPlayer.resume();
         return invoke('mpv_resume');
     },
 
@@ -497,10 +506,12 @@ export const Bridge = {
                 console.warn('[Bridge.stop] Cast stop (pause) failed, falling back to MPV:', e);
             }
         }
+        if (ANDROID) return AndroidPlayer.stop();
         return invoke('mpv_stop');
     },
 
     async stopLocalVideo() {
+        if (ANDROID) return AndroidPlayer.stop();
         return invoke('mpv_stop');
     },
 
@@ -519,6 +530,7 @@ export const Bridge = {
                 console.warn('[Bridge.setVolume] Cast set volume failed, falling back to MPV:', e);
             }
         }
+        if (ANDROID) return AndroidPlayer.setVolume(parseFloat(String(volume)));
         return invoke('mpv_set_volume', { volume: parseFloat(String(volume)) });
     },
 
@@ -530,6 +542,7 @@ export const Bridge = {
                 console.warn('[Bridge.seek] Cast seek failed, falling back to MPV:', e);
             }
         }
+        if (ANDROID) return AndroidPlayer.seek(parseFloat(String(seconds)));
         return invoke('mpv_seek', { seconds: parseFloat(String(seconds)) });
     },
 
@@ -553,6 +566,7 @@ export const Bridge = {
                 console.warn('[Bridge.toggleMute] Cast toggle mute failed, falling back to MPV:', e);
             }
         }
+        if (ANDROID) return AndroidPlayer.toggleMute();
         return invoke('mpv_toggle_mute');
     },
 
@@ -646,11 +660,13 @@ export const Bridge = {
     },
 
     async getTrackList(): Promise<any[]> {
+        if (ANDROID) return AndroidPlayer.getTrackList();
         const result = await invoke('mpv_get_track_list');
         return result as any[] || [];
     },
 
     async setAudioTrack(id: number) {
+        if (ANDROID) return AndroidPlayer.setTrack('audio', id);
         return invoke('mpv_set_audio', { id });
     },
 
@@ -672,6 +688,7 @@ export const Bridge = {
             // request to fall back to the setting.
             setSubtitleIntent({ id });
         }
+        if (ANDROID) return AndroidPlayer.setTrack('sub', id);
         const res = await invoke('mpv_set_subtitle', { id });
         if (id > 0) {
             // Force rendering on. A user-supplied --sub-visibility=no in custom
