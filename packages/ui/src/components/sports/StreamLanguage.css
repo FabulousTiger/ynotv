@@ -21,6 +21,18 @@
   margin: 6px 0 4px;
 }
 
+/* On a match card the chips sit in the results strip, with the card's padding */
+.game-card > .gc-lang-filter {
+  margin: 0;
+  padding: 8px 14px 2px;
+  background: rgba(0, 0, 0, 0.15);
+  border-top: 1px dashed rgba(255, 255, 255, 0.06);
+}
+
+.game-card > .gc-lang-filter + .gc-inline-results {
+  border-top: none;
+}
+
 .gc-lang-chip {
   background: transparent;
   border: 1px solid var(--border-color, rgba(255, 255, 255, 0.18));
