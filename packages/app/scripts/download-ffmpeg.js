@@ -142,26 +142,23 @@ console.log('[FFmpeg Downloader] This may take a few minutes (~50MB)...');
 
 // Download file with redirect handling
 function downloadFile(url, dest, callback) {
-    const file = fs.createWriteStream(dest);
-
     https.get(url, (response) => {
-        // Handle redirects
+        // Follow redirects before creating the file: deleting and reopening it
+        // right away fails with EPERM on Windows.
         if (response.statusCode === 301 || response.statusCode === 302) {
-            const redirectUrl = response.headers.location;
             console.log('[FFmpeg Downloader] Following redirect...');
-            file.close();
-            fs.unlinkSync(dest);
-            downloadFile(redirectUrl, dest, callback);
+            response.resume();
+            downloadFile(response.headers.location, dest, callback);
             return;
         }
 
         if (response.statusCode !== 200) {
-            file.close();
             console.error('[FFmpeg Downloader] ❌ Download failed with status:', response.statusCode);
             process.exit(1);
             return;
         }
 
+        const file = fs.createWriteStream(dest);
         response.pipe(file);
 
         file.on('finish', () => {
@@ -182,12 +179,12 @@ function downloadFile(url, dest, callback) {
         });
 
         file.on('error', (err) => {
-            fs.unlinkSync(dest);
+            fs.rmSync(dest, { force: true });
             console.error('[FFmpeg Downloader] ❌ File write error:', err.message);
             process.exit(1);
         });
     }).on('error', (err) => {
-        fs.unlinkSync(dest);
+        fs.rmSync(dest, { force: true });
         console.error('[FFmpeg Downloader] ❌ Download failed:', err.message);
         process.exit(1);
     });
