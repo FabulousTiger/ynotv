@@ -102,9 +102,16 @@ export function pruneExpired(
   return changed ? next : entries;
 }
 
-/** Cache copy of a result without the stream URL (it can embed credentials). */
+const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi;
+
+/** Cache copy of a result without the stream URL (it can embed credentials), also in the error text. */
 export function slimResult(result: ProbeChannelResult): ProbeChannelResult {
-  return { ...result, url: '', screenshot_path: undefined };
+  return {
+    ...result,
+    url: '',
+    screenshot_path: undefined,
+    error_reason: result.error_reason?.replace(URL_IN_TEXT, '<url>'),
+  };
 }
 
 export function buildLogEntry(result: ProbeChannelResult, at: number, sourceName?: string): ProbeLogEntry {
@@ -145,7 +152,8 @@ export function sanitizeProbeCache(value: unknown, now: number): ProbeCacheKvVal
   for (const [key, raw] of Object.entries(v.entries as Record<string, unknown>)) {
     const e = raw as Partial<ProbeCacheEntry> | null;
     if (e && typeof e.at === 'number' && e.result && typeof e.result === 'object') {
-      entries[key] = e as ProbeCacheEntry;
+      // Entries saved by earlier versions can still hold a URL in their error text.
+      entries[key] = { ...(e as ProbeCacheEntry), result: slimResult(e.result) };
     }
   }
   const log = (v.log as ProbeLogEntry[]).slice(-PROBE_LOG_MAX);

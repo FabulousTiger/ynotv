@@ -17,7 +17,7 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::probe_cancel;
+use crate::{probe_cancel, redact};
 
 // Static compiled regexes for parsing FFmpeg stderr
 static VIDEO_RE: Lazy<Regex> =
@@ -427,16 +427,17 @@ async fn check_http_stream_with_ua(
         Ok(res) => res,
         Err(err) => {
             let elapsed = start_time.elapsed().as_millis() as u64;
+            let http_status = err.status().map(|s| s.as_u16());
             let reason = if err.is_timeout() {
                 "Request timed out".to_string()
             } else if err.is_connect() {
                 "Connection refused or unreachable".to_string()
             } else {
-                err.to_string()
+                redact::request_error(err)
             };
             return HttpCheckResult {
                 status: "dead".to_string(),
-                http_status: err.status().map(|s| s.as_u16()),
+                http_status,
                 latency_ms: Some(elapsed),
                 error_reason: Some(reason),
                 playable_url: url.to_string(),
@@ -1408,5 +1409,21 @@ mod cancel_tests {
         .await;
         assert!(closed.is_ok(), "the provider connection stayed open");
         assert!(probe.await.unwrap().is_err());
+    }
+
+    /// An answer that is not HTTP is neither a timeout nor a connect error.
+    #[tokio::test]
+    async fn a_probe_error_does_not_carry_the_stream_url() {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/live/alice/hunter2/1.ts", listener.local_addr().unwrap());
+        let probe = tokio::spawn(probe_single_stream(url, None, Some(10.0), None, None));
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = [0u8; 4096];
+        let _ = socket.read(&mut request).await;
+        socket.write_all(b"not http at all\r\n\r\n").await.unwrap();
+
+        let reason = probe.await.unwrap().unwrap().error_reason.unwrap();
+        assert!(!reason.contains("hunter2"), "{reason}");
     }
 }
