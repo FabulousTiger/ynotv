@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import i18n from '../i18n';
 import type { StoredChannel } from '../db';
 import type { ProbeChannelResult } from '../services/stream-probe';
 import { useProbeRun } from '../hooks/useProbeRun';
@@ -20,7 +21,7 @@ import {
 import { ageMinutes, cacheKey } from '../services/probeCache';
 import { useProbeCacheStore } from '../stores/probeCacheStore';
 import { channelLanguages } from '../services/sports/eventStreamSearch';
-import { languageGroup } from '../services/sports/channelLabels';
+import { channelsInLanguages } from '../services/sports/channelLabels';
 import { useSportsStreamFilterStore } from '../stores/sportsStreamFilterStore';
 import { StreamLanguageFilter, StreamLanguageTag } from './sports/StreamLanguage';
 import './SportsProbeRankModal.css';
@@ -114,19 +115,18 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
   }, [channels]);
 
   // Language tag and filter, the same as the sports tab's (the filter choice is shared).
-  const [langs, setLangs] = useState<Map<string, { language?: string; region?: string }>>(new Map());
+  // null until the languages of the current channels are read; the filter waits for them.
+  const [langs, setLangs] = useState<Map<string, { language?: string; region?: string }> | null>(null);
   useEffect(() => {
+    setLangs(null);
     if (!isOpen || channels.length === 0) return;
     let live = true;
-    channelLanguages(channels).then((m) => { if (live) setLangs(m); }).catch(() => {});
+    channelLanguages(channels).then((m) => { if (live) setLangs(m); }).catch(() => { if (live) setLangs(new Map()); });
     return () => { live = false; };
   }, [isOpen, channels]);
   const langGroups = useSportsStreamFilterStore((s) => s.languageGroups);
-  const shownChannels = useMemo(
-    () => (langGroups.length === 0 ? channels : channels.filter((c) => {
-      const g = languageGroup(langs.get(c.stream_id)?.language);
-      return g !== undefined && langGroups.includes(g);
-    })),
+  const { shown: shownChannels, noneInLanguage } = useMemo(
+    () => channelsInLanguages(channels, langs, langGroups),
     [channels, langs, langGroups]
   );
 
@@ -172,7 +172,7 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
         <div className="spr-row-main">
           <div className="spr-row-name">
             {r.name}
-            <StreamLanguageTag language={langs.get(r.stream_id)?.language} region={langs.get(r.stream_id)?.region} />
+            <StreamLanguageTag language={langs?.get(r.stream_id)?.language} region={langs?.get(r.stream_id)?.region} />
           </div>
           <div className="spr-row-info">
             {alive ? (
@@ -328,7 +328,11 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
           {renderSection('ranked', t('rankSectionRanked'), groups.ranked)}
           {!hideDead && renderSection('dead', t('rankSectionDead'), groups.dead)}
           {renderSection('pending', t('rankSectionPending'), pendingSorted)}
-          {nothingVisible && <div className="spr-empty">{t('rankEmpty')}</div>}
+          {noneInLanguage ? (
+            <div className="spr-empty">{i18n.t('sports:noStreamsInLanguage')}</div>
+          ) : (
+            nothingVisible && <div className="spr-empty">{t('rankEmpty')}</div>
+          )}
         </div>
       </div>
     </div>

@@ -2,7 +2,7 @@
 // service prefixes, separator rows, empty event slots and event channels with dates.
 import { describe, it, expect } from 'vitest';
 import {
-  parseChannelLabel, datesFitKickoff, channelLanguage, languageGroup, languageTag, filterByLanguage,
+  parseChannelLabel, datesFitKickoff, channelLanguage, languageGroup, languageTag, filterByLanguage, channelsInLanguages,
 } from '../channelLabels';
 import { broadcasterForChannel, mergeBroadcasterTables } from '../broadcasters';
 
@@ -148,6 +148,16 @@ describe('language', () => {
     expect(l.regions).toEqual(['cl']);
     expect(channelLanguage(l, '8K| SPORT ON AIR ⁸ᴷ')).toBe('cl');
     expect(broadcasterForChannel(l.base, mergeBroadcasterTables(), l.regions)).toBeNull();
+  });
+
+  it('probe ranking: keeps every channel while languages load, then hints when none match', () => {
+    const chans = [{ stream_id: 'a' }, { stream_id: 'b' }];
+    expect(channelsInLanguages(chans, null, ['no'])).toEqual({ shown: chans, noneInLanguage: false });
+    const langs = new Map([['a', { language: 'en' }], ['b', { language: 'de' }]]);
+    expect(channelsInLanguages(chans, langs, ['no'])).toEqual({ shown: [], noneInLanguage: true });
+    expect(channelsInLanguages(chans, langs, ['en']).shown.map((c) => c.stream_id)).toEqual(['a']);
+    expect(channelsInLanguages(chans, langs, [])).toEqual({ shown: chans, noneInLanguage: false });
+    expect(channelsInLanguages([], langs, ['no']).noneInLanguage).toBe(false);
   });
 
   it('reads a ball standing in for the letter o', () => {

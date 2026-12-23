@@ -267,6 +267,21 @@ export function languageTag(language: string | undefined, region: string | undef
   return region ? region.toUpperCase() : undefined;
 }
 
+// Plain channels (probe ranking) in the chosen groups; all kept until their languages are known
+// (languages null), so the list is never empty while loading. noneInLanguage asks for a hint.
+export function channelsInLanguages<T extends { stream_id: string }>(
+  channels: T[],
+  languages: Map<string, { language?: string }> | null,
+  groups: LanguageGroup[]
+): { shown: T[]; noneInLanguage: boolean } {
+  if (groups.length === 0 || !languages) return { shown: channels, noneInLanguage: false };
+  const shown = channels.filter((c) => {
+    const g = languageGroup(languages.get(c.stream_id)?.language);
+    return g !== undefined && groups.includes(g);
+  });
+  return { shown, noneInLanguage: shown.length === 0 && channels.length > 0 };
+}
+
 // Keeps streams in the chosen groups, strongest evidence first (a US listing above a UK rights guess);
 // no groups chosen keeps the top rows in country order (not the language reserve), unknown included.
 export function filterByLanguage<T extends { language?: string; languageReserve?: boolean; matchScore?: number; matchReason?: string }>(items: T[], groups: LanguageGroup[]): T[] {
