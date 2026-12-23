@@ -24,7 +24,7 @@ export interface ChannelLabel {
 const SUPERSCRIPT = /[²³¹ʰ-˿ᴬ-ᵪᶛ-ᶿ⁰-₟ⱼⱽ]+/g;
 
 const CODE_ALIASES: Record<string, string> = {
-  uk: 'gb', en: 'gb', eng: 'gb', fl: 'fi', nor: 'no', swe: 'se', den: 'dk', ger: 'de', usa: 'us', irl: 'ie', aus: 'au', rsa: 'za',
+  uk: 'gb', en: 'gb', eng: 'gb', fl: 'fi', nor: 'no', swe: 'se', den: 'dk', ger: 'de', usa: 'us', irl: 'ie', aus: 'au', rsa: 'za', alb: 'al',
 };
 // Service prefixes that name a country's platform ("DSTV: SUPERSPORT PL HD" is South Africa's DStv).
 const SERVICE_REGION: Record<string, string> = { dstv: 'za' };
@@ -43,10 +43,11 @@ const REGION_WORDS: Record<string, string[]> = {
   nz: ['nz', 'new zealand'],
   za: ['za', 'rsa', 'south africa'],
   ua: ['ukraine'],
+  al: ['albania'],
 };
 const REGION_WORD_SET = new Set(Object.values(REGION_WORDS).flat());
-// Two-letter heads that are services or quality, not countries ("4K:", "VIP:", "T2:").
-const NOT_REGION = new Set(['4k', '8k', 'hd', 'sd', 'tv', 'pl', 'cl', 'el']);
+// Two-letter heads that are services or quality, not countries ("4K:", "VIP:", "T2:"); "CL:" is Chile.
+const NOT_REGION = new Set(['4k', '8k', 'hd', 'sd', 'tv', 'pl', 'el']);
 
 const QUALITY_WORDS: Record<string, number> = {
   fhd: 6, '1080p': 6, hd: 5, raw: 4, uhd: 3, '4k': 3, '8k': 3, '3840p': 3, '2160p': 3, sd: 0,
@@ -196,9 +197,14 @@ export function datesFitKickoff(dates: ChannelLabel['dates'], kickoff: number): 
 // English-speaking countries; Canada is English unless the category or name says French.
 const ENGLISH = new Set(['gb', 'us', 'ie', 'au', 'nz', 'za', 'jm', 'tt']);
 // Spanish-language US networks and feeds ("Universo", "TUDN", "beIN Sports en Español", "US| LATIN UNIVISION").
-const SPANISH_NAME = /\b(universo|teleuniverso|telemundo|tudn|univision|unimas|galavision|deportes|espanol|spanish|latino|vix)\b/;
+// Also TyC Sports, GolTV and "Yes Network Latin".
+const SPANISH_NAME = /\b(universo|teleuniverso|telemundo|tudn|univision\d*|unimas|galavision|deportes|espanol|spanish|latin|latino|vix|tyc|gol tv|goltv)\b/;
 const SPANISH_CATEGORY = /\b(latin|latino|telemundo|univision|unimas)\b/;
-const FRENCH_CANADA = /\b(fr|french|francais|quebec|rds|tva|ici|noovo)\b/;
+const FRENCH_CANADA = /\b(fr|french|francais|quebec|rds|tva|ici|noovo|canal d)\b/;
+const HINDI = /\b(hindi|zee)\b/;
+// SuperSport Máximo is SuperSport's Portuguese feed for Angola and Mozambique.
+const PORTUGUESE_NAME = /\bsuper ?sports? maximo\b/;
+const SUPERSPORT = /\bsuper ?sports?\b/;
 // English feeds whatever the country label says: beIN "ENGLISH", SuperSport, StarHub Hub Premier, Caribbean networks.
 const ENGLISH_NAME = /\b(english|supersports?|hub premier|hub sports|sportsmax|flow sports|espn caribbean|willow)\b/;
 const ENGLISH_CATEGORY = /\b(english|en)$/;
@@ -225,11 +231,15 @@ export function channelLanguage(label: ChannelLabel, categoryName?: string): str
   const category = foldName((categoryName || '').replace(SUPERSCRIPT, ' '));
   const name = label.base;
   if (SPANISH_NAME.test(name) || SPANISH_CATEGORY.test(category)) return 'es';
+  if (PORTUGUESE_NAME.test(name)) return 'pt';
+  if (HINDI.test(name) || HINDI.test(category)) return 'hi';
   const catRegion = categoryRegion(categoryName || '');
   let r = label.regions[0];
   if (r && catRegion && r !== catRegion && (ENGLISH.has(catRegion) || catRegion === 'ca') && !isCountryCode(r)) r = catRegion;
   if (r === 'ca' && (FRENCH_CANADA.test(category) || FRENCH_CANADA.test(name))) return 'fr';
-  if (ENGLISH_NAME.test(name) || ENGLISH_CATEGORY.test(category)) return 'en';
+  // Albania has its own SuperSport, in Albanian.
+  const albanianSuperSport = r === 'al' && SUPERSPORT.test(name);
+  if ((ENGLISH_NAME.test(name) && !albanianSuperSport) || ENGLISH_CATEGORY.test(category)) return 'en';
   if (!r) return undefined;
   if (r === 'no') return 'no';
   if (r === 'se') return 'sv';

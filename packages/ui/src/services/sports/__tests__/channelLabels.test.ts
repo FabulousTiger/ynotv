@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   parseChannelLabel, datesFitKickoff, channelLanguage, languageGroup, languageTag, filterByLanguage,
 } from '../channelLabels';
+import { broadcasterForChannel, mergeBroadcasterTables } from '../broadcasters';
 
 const p = (name: string, category?: string, epg?: string) => parseChannelLabel(name, category, epg);
 
@@ -123,6 +124,30 @@ describe('language', () => {
     expect(lang3('◉: beIN Sp⚽rts 1 HD', 'AR| BEIN SPORTS ◉ ⚽')).toBe('ar');
     expect(lang3('HT: TELE METROPOLE ᴴᴰ', 'CR| HAITI')).toBe('ht');
     expect(languageTag('es', 'us')).toBe('ES');
+  });
+
+  it('keeps Albanian, Portuguese, Latin American, Quebec and Hindi channels out of English', () => {
+    const lang3 = (n: string, c: string, e?: string) => channelLanguage(p(n, c, e), c);
+    expect(lang3('AL: SUPERSPORT 1 HD', 'AL| ALBANIA')).toBe('al');
+    expect(lang3('ALB: SUPERSPORT 3', 'ALBANIA')).toBe('al');
+    expect(lang3('UGA: SUPERSPORT MAXIMO 1', 'AFR| AFRICA VIP HD/4K')).toBe('pt');
+    expect(lang3('DSTV: SUPERSPORT MAXIMO 1', 'AFR| DSTV VIP HD/4K')).toBe('pt');
+    expect(lang3('US: Univision23 (WLTV) Miami (A) HS HD', 'US| MIAMI ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('AT&T: TYC SPORTS ᴿᴬᵂ', 'US| AT&T ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('US: GOL TV HD', 'US| SPORT ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ', 'GolTVEnglish.us')).toBe('es');
+    expect(lang3('US: (GT) Yes Network Latin ᴴᴰ', 'US| SPORT ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('CA: CANAL D', 'CA| CANADA ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ', 'CanalD.ca')).toBe('fr');
+    expect(lang3('HINDI: ZEE TV CANADA', 'ASIA| HINDI')).toBe('hi');
+    expect(lang3('CA: ZEE TV CANADA', 'CA| CANADA ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('hi');
+    // South Africa's SuperSport stays English.
+    expect(lang3('DSTV: SUPERSPORT PREMIER LEAGUE HD', 'AFR| DSTV VIP HD/4K')).toBe('en');
+  });
+
+  it('reads "CL:" as Chile, so Chile\'s TNT Sport is not TNT Sports UK', () => {
+    const l = p('CL: TNT SPORT ᴿᴬᵂ', '8K| SPORT ON AIR ⁸ᴷ', 'tntsport.cl');
+    expect(l.regions).toEqual(['cl']);
+    expect(channelLanguage(l, '8K| SPORT ON AIR ⁸ᴷ')).toBe('cl');
+    expect(broadcasterForChannel(l.base, mergeBroadcasterTables(), l.regions)).toBeNull();
   });
 
   it('reads a ball standing in for the letter o', () => {
