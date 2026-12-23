@@ -88,5 +88,5 @@ jobs:
             </dependency>
           </assembly>
           '@
-          Get-ChildItem target/debug/deps/*.exe | ForEach-Object { Set-Content -Path "$($_.FullName).manifest" -Value $manifest }
+          Get-ChildItem target/debug -Recurse -Filter *.exe |ForEach-Object { Set-Content -Path "$($_.FullName).manifest" -Value $manifest }
           cargo test --locked
