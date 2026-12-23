@@ -47,6 +47,19 @@ describe('phone remote streams', () => {
     expect(filter(rows, ['en']).map((r) => r.stream_id)).toEqual(['sky', 'ss1', 'nbc', 'ss2']);
   });
 
+  it('escAttr gives back the exact value inside onclick="fn(\'...\')"', () => {
+    const script = remoteScript();
+    const from = script.indexOf('function escAttr');
+    const escAttr: (s: string) => string = new Function(`${script.slice(from, script.indexOf('function showPairScreen', from))}; return escAttr;`)();
+    // What the browser does to the attribute value before running it as JS.
+    const unescapeHtml = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+    for (const value of ['Tom & "Jerry"', "it's \\ fine", 'line one\nline two\r\n', 'a &quot; b', '<b>x</b>', 'para\u2028sep']) {
+      const attr = escAttr(value);
+      expect(attr).not.toMatch(/["\n\r<>]/);
+      expect(new Function(`return '${unescapeHtml(attr)}';`)()).toBe(value);
+    }
+  });
+
   it('the phone page script still parses', () => {
     expect(() => new Function(remoteScript())).not.toThrow();
   });

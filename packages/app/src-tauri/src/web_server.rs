@@ -3315,12 +3315,17 @@ async fn serve_remote_html() -> impl IntoResponse {
 
     // Escape a value for embedding inside a single-quoted JS string literal that
     // lives in an HTML attribute (e.g. onclick="fn('...')").
+    // JS escapes first, then HTML with & first so "&quot;" is not turned into "&amp;quot;".
     function escAttr(s) {
       return String(s == null ? '' : s)
         .replace(/\\/g, '\\\\')
         .replace(/'/g, "\\'")
-        .replace(/"/g, '&quot;')
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029')
         .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
     }
