@@ -26,6 +26,7 @@ export interface SearchScope {
 const HOUR = 60 * 60 * 1000;
 const MAX_CANDIDATES = 600;
 const MAX_PRESELECT = 8000;
+const ID_BATCH = 200;
 
 let tablesPromise: Promise<BroadcasterTables> | null = null;
 
@@ -118,13 +119,31 @@ async function windowPrograms(
   shiftH: number,
   opts: { streamIds?: string[]; titlePatterns?: string[]; scope: SearchScope }
 ): Promise<ProgramRow[]> {
-  const rawFrom = new Date(from - shiftH * HOUR).toISOString();
-  const rawTo = new Date(to + shiftH * HOUR).toISOString();
-  const where: string[] = ['p.start < ?', 'p.end > ?', 'IFNULL(o.is_deleted, 0) = 0'];
-  const params: string[] = [rawTo, rawFrom];
-  let join = '';
   if (opts.streamIds) {
     if (opts.streamIds.length === 0) return [];
+    // Batches keep the row cap per channel group, so many busy channels can't push one out.
+    const out: ProgramRow[] = [];
+    for (let i = 0; i < opts.streamIds.length; i += ID_BATCH) {
+      out.push(...await windowProgramsOnce(from, to, shiftH, { ...opts, streamIds: opts.streamIds.slice(i, i + ID_BATCH) }));
+    }
+    return out;
+  }
+  return windowProgramsOnce(from, to, shiftH, opts);
+}
+
+async function windowProgramsOnce(
+  from: number,
+  to: number,
+  shiftH: number,
+  opts: { streamIds?: string[]; titlePatterns?: string[]; scope: SearchScope }
+): Promise<ProgramRow[]> {
+  // The raw range with the largest shift only narrows the scan; each row is then checked on its own shifted times.
+  const rawFrom = new Date(from - shiftH * HOUR).toISOString();
+  const rawTo = new Date(to + shiftH * HOUR).toISOString();
+  const where: string[] = ['p.start < ?', 'p.end > ?', `${EFFECTIVE('start')} < ?`, `${EFFECTIVE('end')} > ?`, 'IFNULL(o.is_deleted, 0) = 0'];
+  const params: string[] = [rawTo, rawFrom, new Date(to).toISOString(), new Date(from).toISOString()];
+  let join = '';
+  if (opts.streamIds) {
     where.push(`p.stream_id IN (${inList(opts.streamIds.length)})`);
     params.push(...opts.streamIds);
   } else if (opts.titlePatterns && opts.titlePatterns.length > 0) {

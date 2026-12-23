@@ -82,6 +82,35 @@ describe('rankEventStreams on SQLite', () => {
     sqlite.exec(`DELETE FROM channels WHERE stream_id LIKE 'T%' OR stream_id = 'PL1'`);
   });
 
+  it('keeps the matching channel when one unrelated channel has a large timeshift', async () => {
+    // A 6 h shift on one channel used to widen every channel's window, and the 6000-row cap cut the match off.
+    const kickoff = event.startTime.getTime();
+    const insCh = sqlite.prepare(`INSERT INTO channels VALUES (?, ?, NULL, 'no1', '["10"]', 1)`);
+    const insP = sqlite.prepare(`INSERT INTO programs VALUES (?, ?, 'Studio', '', '', ?, ?, 'no1')`);
+    sqlite.exec('BEGIN');
+    for (let c = 0; c < 500; c++) {
+      const id = `S${String(c).padStart(4, '0')}`;
+      insCh.run(id, `NO: V SPORT EVENT CH ${c}`);
+      for (let h = -30; h < 30; h++) {
+        const s = kickoff + h * 3600_000;
+        insP.run(`${id}_${h}`, id, new Date(s).toISOString(), new Date(s + 3600_000).toISOString());
+      }
+    }
+    insCh.run('zz_match', 'NO: V SPORT PREMIER LEAGUE 9');
+    sqlite.prepare(`INSERT INTO programs VALUES ('m1', 'zz_match', 'Premier League: Hull City - Liverpool', '', '', ?, ?, 'no1')`)
+      .run(new Date(kickoff - 15 * 60_000 - 3600_000).toISOString(), new Date(kickoff + 120 * 60_000 - 3600_000).toISOString());
+    sqlite.exec(`INSERT INTO epg_channel_overrides VALUES ('unrelated', 6); COMMIT`);
+    try {
+      const ranked = await rankEventStreams(event, [], { sourceIds: ['no1'], categoryIds: ['10'] }, 15, []);
+      expect(ranked[0]?.stream_id).toBe('zz_match');
+      expect(ranked[0]?.matchReason).toBe('EPG: Premier League: Hull City - Liverpool');
+    } finally {
+      sqlite.exec(`DELETE FROM programs WHERE stream_id LIKE 'S%' OR stream_id = 'zz_match';
+        DELETE FROM channels WHERE stream_id LIKE 'S%' OR stream_id = 'zz_match';
+        DELETE FROM epg_channel_overrides WHERE stream_id = 'unrelated'`);
+    }
+  });
+
   it('falls back to the plain results when the database fails', async () => {
     const legacy = [{ stream_id: 'X', name: 'X' } as any];
     const ranked = await rankEventStreams(event, legacy, { sourceIds: [], categoryIds: [] }, 5, []);
