@@ -74,6 +74,16 @@ describe('getTeamSchedule for soccer', () => {
     const times = upcoming.map((e) => e.startTime.getTime());
     expect([...times].sort((a, b) => a - b)).toEqual(times);
   });
+
+  it('asks for the league and the cup fixture lists at the same time', async () => {
+    const { fetchJson } = await import('../client');
+    const mock = vi.mocked(fetchJson);
+    mock.mockClear();
+    const pending = getTeamSchedule('364', 'soccer-eng.1');
+    // Both requests are started before either answer is awaited.
+    expect(mock).toHaveBeenCalledTimes(2);
+    await pending;
+  });
 });
 
 describe('Your teams section dates', () => {

@@ -137,16 +137,15 @@ export async function getTeamSchedule(teamId: string, leagueId: string): Promise
   const config = SPORT_CONFIG[leagueId];
   if (!config) return { upcoming: [], past: [] };
 
-  const data = await fetchJson<{ events?: ESPNEvent[] }>(
-    buildTeamScheduleUrl(config.sport, config.league, teamId)
-  );
-
-  // Soccer: the "all" fixture list also has the team's cup and European ties.
-  const cupFixtures = config.sport === 'soccer'
-    ? await fetchJson<{ events?: Array<ESPNEvent & { league?: { slug?: string } }> }>(
-        `${buildTeamScheduleUrl('soccer', 'all', teamId)}?fixture=true`, { suppressWarns: true }
-      ).catch(() => null)
-    : null;
+  // Soccer: the "all" fixture list also has the team's cup and European ties. Both requests run at once.
+  const [data, cupFixtures] = await Promise.all([
+    fetchJson<{ events?: ESPNEvent[] }>(buildTeamScheduleUrl(config.sport, config.league, teamId)),
+    config.sport === 'soccer'
+      ? fetchJson<{ events?: Array<ESPNEvent & { league?: { slug?: string } }> }>(
+          `${buildTeamScheduleUrl('soccer', 'all', teamId)}?fixture=true`, { suppressWarns: true }
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
   if (!data?.events && !cupFixtures?.events) return { upcoming: [], past: [] };
 
