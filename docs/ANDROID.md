@@ -1,6 +1,28 @@
 # Android version
 
-Plan and decisions for the Android build. Status: planning; no Android code yet.
+Plan and decisions for the Android build. Status: phases 1 and 2 built (arm64-v8a APK, Media3 player);
+not yet tested on a phone. The UI is still the desktop UI.
+
+## Building the APK
+
+Build host: claude-ct, tools in `~/android-build` (`scripts/android/setup-build-host.sh`).
+
+1. `scripts/android/init-gen.sh` once: generates `packages/app/src-tauri/gen/android` (committed).
+2. `scripts/android/build-apk.sh`: syncs the checkout to `~/ynotv-build`, builds a stripped release APK
+   for arm64-v8a only, output in `gen/android/app/build/outputs/apk/universal/release/`.
+3. `scripts/android/ui-check.sh`: type check, unit tests and production build of the UI.
+
+Release build settings in `gen/android/app/build.gradle.kts`: cleartext http allowed (IPTV providers
+use plain http), signed with the debug keystore (`~/.android/debug.keystore`) for sideloading,
+R8 minify off until keep rules cover plugin classes loaded by reflection.
+
+## Android stand-ins
+
+- Credentials: no OS keyring. `src/android/credentials.rs` stores each secret as a 0600 file in the
+  app-private data dir. Not encrypted; Android Keystore encryption is a later step.
+- mpv, canvas, gamepad, Discord and window calls are no-ops (`src/android/`).
+- Player: `packages/ui/src/services/android-player.ts` drives tauri-video-plugin (Media3) and emits the
+  same `mpv-*` events, wired in `tauri-bridge.ts`, so the existing player hooks work unchanged.
 
 Branch `android` starts from `fork-beta` (`09aab3cb`), on top of upstream 2.5.7.
 
