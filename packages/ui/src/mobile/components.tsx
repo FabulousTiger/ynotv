@@ -79,6 +79,10 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   );
 }
 
+export function useScrollToTop(ref: React.RefObject<HTMLDivElement | null>, resetKey: string | null) {
+  useEffect(() => { ref.current?.scrollTo({ top: 0 }); }, [ref, resetKey]);
+}
+
 /** Virtualized list over a paged data source. Only visible rows are mounted. */
 export function VirtualList<T>({ list, rowHeight, renderRow, empty, className, onRange }: {
   list: PagedList<T>;
@@ -98,7 +102,7 @@ export function VirtualList<T>({ list, rowHeight, renderRow, empty, className, o
     if (total > 0) list.ensure(first, last);
     onRange?.(first, last);
   }, [first, last, total, list, onRange]);
-  useEffect(() => { parent.current?.scrollTo({ top: 0 }); }, [list.ensure]);
+  useScrollToTop(parent, list.resetKey);
 
   if (list.total === 0 && empty) return <div className="m-empty">{empty}</div>;
   return (

@@ -142,7 +142,7 @@ export function VodScreen() {
   useEffect(() => setText(vodSearch), [vodSearch]);
   useEffect(() => { const t = setTimeout(() => setVodSearch(text), 300); return () => clearTimeout(t); }, [text, setVodSearch]);
 
-  const key = sourceIds ? `${kind}|${category?.id ?? ''}|${vodSearch}|${sourceIds.join(',')}|${version}` : null;
+  const key = sourceIds ? `${kind}|${category?.id ?? ''}|${vodSearch}|${sourceIds.join(',')}` : null;
   // Rows of COLS posters; pages are fetched in poster units.
   const items = usePagedList<VodRow>(key,
     async () => {
@@ -150,12 +150,14 @@ export function VodScreen() {
       return Number(r[0]?.n ?? 0);
     },
     (offset, limit) => run<VodRow>(buildVodPage(kind, sourceIds ?? [], { categoryId: category?.id, text: vodSearch, offset, limit })),
+    version,
     60);
   const rows = useMemo(() => ({
+    resetKey: items.resetKey,
     total: items.total === null ? null : Math.ceil(items.total / COLS),
     get: (i: number) => [0, 1, 2].map((c) => items.get(i * COLS + c)),
     ensure: (a: number, b: number) => items.ensure(a * COLS, b * COLS + COLS - 1),
-  }), [items.total, items.get, items.ensure]);
+  }), [items.resetKey, items.total, items.get, items.ensure]);
 
   const open = async (r: VodRow) => {
     if (kind === 'series') { setSeries(r); return; }

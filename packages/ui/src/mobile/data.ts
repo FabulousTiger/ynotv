@@ -77,6 +77,8 @@ export function useCategories(sourceIds: string[] | null): MobileCategory[] {
 }
 
 export interface PagedList<T> {
+  /** Identifies what is listed (not how fresh it is); the view scrolls to top when it changes. */
+  resetKey: string | null;
   total: number | null;
   get(index: number): T | undefined;
   /** Load the pages covering [start, end]. */
@@ -88,53 +90,52 @@ export function usePagedList<T>(
   key: string | null,
   count: () => Promise<number>,
   page: (offset: number, limit: number) => Promise<T[]>,
+  version: number,
   pageSize = 100,
 ): PagedList<T> {
   const [counted, setCounted] = useState<{ key: string | null; n: number | null }>({ key: null, n: null });
   const [, setTick] = useState(0);
-  const pages = useRef(new Map<number, T[]>());
-  const loading = useRef(new Set<number>());
-  const cacheKey = useRef<string | null>(null);
+  const newCache = (pages: Map<number, T[]>) => ({ key, version, pages, stale: new Set(pages.keys()), loading: new Set<number>() });
+  const cache = useRef<ReturnType<typeof newCache> | null>(null);
   const fns = useRef({ count, page });
   fns.current = { count, page };
 
   // Reset during render, so child effects never ask for pages of the old key.
-  if (cacheKey.current !== key) {
-    cacheKey.current = key;
-    pages.current = new Map();
-    loading.current = new Set();
-  }
+  // A new version keeps the old rows on screen until their replacements arrive.
+  if (!cache.current || cache.current.key !== key) cache.current = newCache(new Map());
+  else if (cache.current.version !== version) cache.current = newCache(cache.current.pages);
 
   useEffect(() => {
     if (key === null) return;
-    fns.current.count().then((n) => { if (cacheKey.current === key) setCounted({ key, n }); });
-  }, [key]);
+    const c = cache.current;
+    fns.current.count().then((n) => { if (cache.current === c) setCounted({ key, n }); });
+  }, [key, version]);
   const total = counted.key === key ? counted.n : null;
 
   const ensure = useCallback((start: number, end: number) => {
-    if (key === null || cacheKey.current !== key) return;
-    const map = pages.current;
-    const busy = loading.current;
+    const c = cache.current;
+    if (key === null || !c || c.key !== key) return;
     for (let p = Math.floor(Math.max(0, start) / pageSize); p <= Math.floor(Math.max(0, end) / pageSize); p++) {
-      if (map.has(p) || busy.has(p)) continue;
-      busy.add(p);
+      if ((c.pages.has(p) && !c.stale.has(p)) || c.loading.has(p)) continue;
+      c.loading.add(p);
       fns.current.page(p * pageSize, pageSize).then((rows) => {
-        busy.delete(p);
-        if (cacheKey.current !== key) return;
-        pages.current.set(p, rows);
+        c.loading.delete(p);
+        if (cache.current !== c) return;
+        c.pages.set(p, rows);
+        c.stale.delete(p);
         // Keep memory bounded: hold at most 12 pages around the latest one.
-        if (pages.current.size > 12) {
-          const far = [...pages.current.keys()].sort((a, b) => Math.abs(b - p) - Math.abs(a - p));
-          for (const k of far.slice(0, pages.current.size - 12)) pages.current.delete(k);
+        if (c.pages.size > 12) {
+          const far = [...c.pages.keys()].sort((a, b) => Math.abs(b - p) - Math.abs(a - p));
+          for (const k of far.slice(0, c.pages.size - 12)) c.pages.delete(k);
         }
         setTick((t) => t + 1);
       });
     }
-  }, [key, pageSize]);
+  }, [key, version, pageSize]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const get = useCallback((index: number) => pages.current.get(Math.floor(index / pageSize))?.[index % pageSize], [pageSize, key]);
-  return { total, get, ensure };
+  const get = useCallback((index: number) => cache.current?.pages.get(Math.floor(index / pageSize))?.[index % pageSize], [pageSize, key]);
+  return { resetKey: key, total, get, ensure };
 }
 
 export function filterKey(filter: ChannelFilter): string {
@@ -143,7 +144,7 @@ export function filterKey(filter: ChannelFilter): string {
 
 export function useChannelList(filter: ChannelFilter | null, sourceIds: string[] | null): PagedList<MobileChannel> {
   const version = useDataVersion();
-  const key = filter && sourceIds ? `${filterKey(filter)}#${sourceIds.join('|')}#${version}` : null;
+  const key = filter && sourceIds ? `${filterKey(filter)}#${sourceIds.join('|')}` : null;
   return usePagedList<MobileChannel>(
     key,
     async () => {
@@ -160,6 +161,7 @@ export function useChannelList(filter: ChannelFilter | null, sourceIds: string[]
       const byId = new Map(rows.map((r) => [r.stream_id, r]));
       return filter.ids.slice(offset, offset + limit).map((id) => byId.get(id)).filter(Boolean) as MobileChannel[];
     },
+    version,
   );
 }
 
