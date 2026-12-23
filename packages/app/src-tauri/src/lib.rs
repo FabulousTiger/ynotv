@@ -4475,7 +4475,7 @@ async fn ffmpeg_download(
                 match line_res {
                     Ok(Some(line)) => {
                         if line.contains("rror") || line.contains("Invalid") || line.contains("HTTP") {
-                            warn!("[ffmpeg] {}", line.split(' ').map(|w| if w.contains("://") { redact::url(w) } else { w.to_string() }).collect::<Vec<_>>().join(" "));
+                            warn!("[ffmpeg] {}", redact::text(&line));
                         }
                         // Try to parse "Duration: hh:mm:ss" if we don't have a duration yet
                         if resolved_duration_secs.is_none() || resolved_duration_secs == Some(0) {
@@ -4635,7 +4635,7 @@ async fn do_download(
                 tokio::spawn(async move {
                     let mut err_reader = tokio::io::BufReader::new(stderr).lines();
                     while let Ok(Some(line)) = err_reader.next_line().await {
-                        warn!("[yt-dlp stderr] {}", line);
+                        warn!("[yt-dlp stderr] {}", redact::text(&line));
                     }
                 });
             }
@@ -4651,9 +4651,9 @@ async fn do_download(
                         match line_res {
                             Ok(Some(line)) => {
                                 if line.contains("ERROR") || line.contains("WARNING") {
-                                    warn!("[yt-dlp] {}", line);
+                                    warn!("[yt-dlp] {}", redact::text(&line));
                                 } else {
-                                    trace!("[yt-dlp] {}", line);
+                                    trace!("[yt-dlp] {}", redact::text(&line));
                                 }
                                 if last_emit.elapsed() >= std::time::Duration::from_millis(500) {
                                     let (progress_pct, speed, total) = parse_ytdlp_line(&line);
