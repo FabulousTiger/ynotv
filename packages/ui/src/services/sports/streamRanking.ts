@@ -131,13 +131,16 @@ export function rankCandidates(
   const listedCountries = new Set(listings.map((l) => l.country));
 
   // Exact listed channel names and listed broadcaster families per country.
-  const exactForms = new Map<string, { country: string; label: string }>();
+  // A form can be listed in several countries ("v sport 1" in NO and SE); the first listing of each country is kept.
+  const exactForms = new Map<string, { country: string; label: string }[]>();
   const listedFamilies = new Map<string, { country: string; label: string }>();
   for (const l of listings) {
     for (const name of l.broadcasters) {
       const base = normaliseListingName(name);
       for (const form of channelNameForms(base)) {
-        if (!exactForms.has(form)) exactForms.set(form, { country: l.country, label: name });
+        const entries = exactForms.get(form) || [];
+        if (!entries.some((e) => e.country === l.country)) entries.push({ country: l.country, label: name });
+        exactForms.set(form, entries);
       }
       for (const b of broadcastersForListingName(name, l.country, tables)) {
         if (!listedFamilies.has(b.id)) listedFamilies.set(b.id, { country: l.country, label: b.name });
@@ -173,7 +176,7 @@ export function rankCandidates(
     let broadcaster = null as ReturnType<typeof broadcasterForChannel>;
     // Event slots of a broadcaster ("Viaplay NO 12") carry whatever is booked; only their name counts.
     if (!isEvent && !norms.some((n) => OTHER_SPORT.test(n.base))) {
-      for (const n of norms) broadcaster = broadcaster || broadcasterForChannel(n.base, tables);
+      for (const n of norms) broadcaster = broadcaster || broadcasterForChannel(n.base, tables, regions);
     }
     // A tagged channel from another country (e.g. "SE: V sport ...") is not that broadcaster.
     if (broadcaster && regions.length > 0 && !regions.includes(broadcaster.country)) broadcaster = null;
@@ -198,8 +201,12 @@ export function rankCandidates(
     const nameBoth = Boolean(textMentionsTeam(nameText, homeAliases) && textMentionsTeam(nameText, awayAliases));
 
     let exact: { country: string; label: string } | undefined;
-    if (!isEvent) for (const n of norms) exact = exact || exactForms.get(n.base);
-    if (exact && effectiveRegions.length > 0 && !effectiveRegions.includes(exact.country)) exact = undefined;
+    if (!isEvent) {
+      for (const n of norms) {
+        const entries = exactForms.get(n.base) || [];
+        exact = exact || (effectiveRegions.length > 0 ? entries.find((e) => effectiveRegions.includes(e.country)) : entries[0]);
+      }
+    }
     const family = broadcaster ? listedFamilies.get(broadcaster.id) : undefined;
     const defaultCountry = broadcaster ? defaultFamilies.get(broadcaster.id) : undefined;
     const contradicted = epgOther && !epgBoth && !epgFootball;
@@ -211,7 +218,7 @@ export function rankCandidates(
       score = contradicted ? 540 : 1000;
       reason = contradicted
         ? `Listed TV ${exact.country.toUpperCase()}, EPG differs`
-        : `TV ${exact.country.toUpperCase()}: ${exact.label.replace(/\s*[([]?\b(no|uk|gb)\b[)\]]?\s*$/i, '').trim()}`;
+        : `TV ${exact.country.toUpperCase()}: ${exact.label.replace(/\s*[([]?\b(no|uk|gb|se|dk)\b[)\]]?\s*$/i, '').trim()}`;
     } else if (family && epgBoth) {
       score = 950;
       reason = `TV ${family.country.toUpperCase()}: ${family.label} · EPG`;

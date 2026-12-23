@@ -2,33 +2,50 @@
 
 The sports tab suggests channels for a match in this order:
 
-1. The channel named in the external TV listing for that match. Listings come from FotMob's public `/tv-guide/no` and `/tv-guide/gb` pages, read from the page's JSON-LD `BroadcastEvent.publishedOn` data. The app never uses FotMob's `/api/`. Listings are cached for 6 hours. A failed fetch is retried after 20 minutes, and the last good copy is kept until then.
+1. The channel named in the external TV listing for that match. Listings come from FotMob's public `/tv-guide/no`, `/tv-guide/se`, `/tv-guide/da` and `/tv-guide/gb` pages, read from the page's JSON-LD `BroadcastEvent.publishedOn` data. Denmark is `/tv-guide/da`: `/tv-guide/dk` only redirects there, and the app keeps the country code `dk`. The app never uses FotMob's `/api/`. Listings are cached for 6 hours. The countries are fetched in parallel, and each one fails on its own without stopping the others. A failed fetch is retried after 20 minutes, and the last good copy is kept until then.
 2. Other channels of the listed broadcaster, and channels whose guide entry around kick-off names both teams. Guide times include the provider and channel timeshift and the user's title overrides.
 3. The competition's default rights holder in each country (the table below), when no listing is found.
 4. Channel names that contain both teams, then the old name search.
 
-Norway comes before the UK. ESPN's own broadcast data is US-only and is not used.
+Norway comes first, then Sweden and Denmark, then the UK. ESPN's own broadcast data is US-only and is not used.
+
+## Broadcasters per country
+
+A channel is matched to a broadcaster of its own country (the country read from its label), longest name pattern first. Patterns for Sweden and Denmark were checked against a real provider list in December 2026:
+
+| Country | Broadcaster | Channel names | FotMob listing names |
+|---|---|---|---|
+| Sweden | Viaplay | V Sport 1, V Sport Extra, V Sport Premium, V Sport Ultra, V Fotboll / V Sport Football, Viaplay Sport | Viaplay SE, V Sport ..., V Ultra HD |
+| Sweden | TV4 | TV4 Fotboll, TV4 Sportkanalen, TV4 Live 1-5 | TV4 Fotboll, TV4 Play Sport |
+| Sweden | DAZN, Prime Video | DAZN ..., Prime Video ... | DAZN Sverige, Prime Video (SE) |
+| Denmark | Viaplay | V Sport Ultra, TV3 Max, TV3 Sport, TV3+, Viaplay Sport News | Viaplay DK, TV3 Max, TV3 Sport, TV3 Plus, Viasat Ultra HD |
+| Denmark | TV 2 | TV 2 Sport, TV 2 Sport X | TV 2 |
+| Denmark | See, DAZN, Prime Video | See, DAZN ..., Prime Video ... | See, DAZN Danmark, Prime Video (DK) |
+
+Listing names that differ from the channel name are mapped: `V Ultra HD` and `Viasat Ultra HD` to `V Sport Ultra`, and `V Sport Football` to `V Fotboll`. A name listed in more than one country (`V Sport 1`) counts as listed in each of them.
 
 ## Default rights table (checked December 2026)
 
-| Competition | Norway | UK |
-|---|---|---|
-| Premier League | Viaplay | Sky Sports, TNT Sports |
-| Championship | Viaplay (to 2028) | Sky Sports |
-| FA Cup | Viaplay | TNT Sports, BBC (2025-26 to 2028-29) |
-| Carabao Cup | Viaplay | Sky Sports (2024-29), ITV (selected matches to 2026-27) |
-| Community Shield | not verified | TNT Sports |
-| Champions League | TV 2 (2024-27) | TNT Sports, Prime Video (to 2027) |
-| Europa League, Conference League | Viaplay, TV 2 | TNT Sports |
-| UEFA Super Cup | not verified | TNT Sports (2026) |
-| La Liga | Viaplay | Premier Sports |
-| Copa del Rey | Disney+ (Nordics, to 2029-30) | Premier Sports (from December 2025) |
-| Coppa Italia | not verified | Premier Sports (2025-26) |
-| Bundesliga, Ligue 1 | Viaplay | not set |
+| Competition | Norway | Sweden | Denmark | UK |
+|---|---|---|---|---|
+| Premier League | Viaplay | Viaplay (Prime Video has the early Saturday match, to 2027-28) | Viaplay (Prime Video has the early Saturday match, to 2027-28) | Sky Sports, TNT Sports |
+| Championship | Viaplay (to 2028) | Viaplay (to 2028) | Viaplay (to 2028) | Sky Sports |
+| FA Cup | Viaplay | not verified | not verified | TNT Sports, BBC (2025-26 to 2028-29) |
+| Carabao Cup | Viaplay | not verified | not verified | Sky Sports (2024-29), ITV (selected matches to 2026-27) |
+| Community Shield | not verified | not verified | not verified | TNT Sports |
+| Champions League | TV 2 (2024-27) | not verified | not verified | TNT Sports, Prime Video (to 2027) |
+| Europa League, Conference League | Viaplay, TV 2 | not verified | not verified | TNT Sports |
+| UEFA Super Cup | not verified | not verified | not verified | TNT Sports (2026) |
+| La Liga | Viaplay | not verified | not verified | Premier Sports |
+| Copa del Rey | Disney+ (Nordics, to 2029-30) | not verified | not verified | Premier Sports (from December 2025) |
+| Coppa Italia | not verified | not verified | not verified | Premier Sports (2025-26) |
+| Bundesliga, Ligue 1 | Viaplay | not verified | not verified | not set |
 
-Left out because no current source confirmed them: Norway for the Community Shield, UEFA Super Cup, DFB-Pokal, Coppa Italia, Coupe de France, Club World Cup and the national super cups; the UK for the DFB-Pokal, Coupe de France, the national super cups and the Club World Cup (next edition 2029).
+Left out because no current source confirmed them: Norway for the Community Shield, UEFA Super Cup, DFB-Pokal, Coppa Italia, Coupe de France, Club World Cup and the national super cups; Sweden and Denmark for everything except the Premier League and the Championship; the UK for the DFB-Pokal, Coupe de France, the national super cups and the Club World Cup (next edition 2029). Prime Video's early Saturday match in Sweden and Denmark is not a default row, because the FotMob listing names it for that match.
 
 Sources:
+- Viaplay Premier League rights in the Nordics to 2027-28 and the Prime Video sublicence in Sweden and Denmark: https://www.sportcal.com/media/amazon-to-show-premier-league-in-denmark-and-sweden-through-viaplay-deal/
+- Viaplay Championship rights in Sweden, Norway, Denmark, Finland and Iceland through 2028 (February 2026): https://www.insideworldfootball.com/2026/02/23/viaplay-adds-efl-championship-english-football-output/
 - Viaplay and TV 2 Norway sharing football rights (Viaplay Group release, July 2025): https://www.inderes.dk/en/releases/viaplay-group-viaplay-and-tv-2-norway-collaborate-to-make-selected-football-rights-more-accessible
 - TV 2 Champions League renewal in Norway: https://www.sportcal.com/media/tv2-in-norwegian-ucl-media-rights-renewal/
 - Viaplay UEFA club competitions in the Nordics: https://www.sportcal.com/media/viaplay-lands-uefa-club-competitions-in-nordics-btv-extends-in-bulgaria/
@@ -46,7 +63,7 @@ The preference `sports_broadcaster_overrides` holds JSON with three optional key
 
 ```json
 {
-  "countries": ["gb", "no"],
+  "countries": ["gb", "no", "se", "dk"],
   "broadcasters": [{ "id": "viaplay-no", "name": "Viaplay", "country": "no", "channelPatterns": ["v sport", "viaplay"], "listingNames": ["viaplay", "v sport"] }],
   "competitions": { "soccer-eng.1": { "no": ["viaplay-no"] } }
 }
@@ -65,4 +82,4 @@ There is no settings screen for it yet.
 - Separator rows (`##### NORWAY #####`), empty event slots (`:Viaplay NO 21`, `NO EVENT STREAMING`), finished events (`End |`, `ENDED |`) and film, series, 24/7, replay, radio and kids categories are never suggested.
 - Event channels (PPV/EVENT categories, or a date in the name) count only when their name or EPG names both teams, and only if a date in the name is within a day of kick-off. A broadcaster's channels for another sport (`V Sport Golf`) do not count as that broadcaster's football.
 
-Country order is the user's order with Sweden and Denmark together right after Norway (default NO, SE/DK, GB). Each suggestion gets a likely language from its country: NO is Norwegian; SE and DK are Scandinavian; UK, US, IE, AU and English-language Canada are English. The language filter keeps a few rows of each group beyond the usual 15.
+Country order is the user's order with Sweden and Denmark together right after Norway (default NO, SE, DK, GB; SE and DK share one place when ranking). Leaving `se` and `dk` out of the `countries` override stops their listings from being fetched. Each suggestion gets a likely language from its country: NO is Norwegian; SE and DK are Scandinavian; UK, US, IE, AU and English-language Canada are English. The language filter keeps a few rows of each group beyond the usual 15.

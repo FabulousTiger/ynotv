@@ -102,7 +102,7 @@ async function broadcasterChannels(
     const first = parseCategoryIds(ch.category_ids as any)[0];
     const label = parseChannelLabel(ch.name, first ? categoryNames.get(first) : undefined, ch.epg_channel_id);
     if (label.kind !== 'live') continue;
-    const b = broadcasterForChannel(label.base, tables);
+    const b = broadcasterForChannel(label.base, tables, label.regions);
     if (!b || !familyIds.has(b.id) || (label.regions.length > 0 && !label.regions.includes(b.country))) continue;
     kept.push({ ch, rank: rankOf(label.regions[0] || b.country) });
   }

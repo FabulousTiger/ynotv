@@ -13,7 +13,7 @@ export interface ListedMatch {
 }
 
 export interface CountryListing {
-  country: string; // lowercase ISO code used in the URL (no, gb, ...)
+  country: string; // lowercase ISO code (no, se, dk, gb, ...); the URL slug may differ (dk -> da)
   fetchedAt: number;
   matches: ListedMatch[];
 }
@@ -27,6 +27,8 @@ export const LISTINGS_TTL_MS = 6 * 60 * 60 * 1000;
 const FAILURE_TTL_MS = 20 * 60 * 1000;
 const KICKOFF_TOLERANCE_MS = 20 * 60 * 1000;
 const CACHE_PREFIX = 'sports_tv_listings_v1_';
+// FotMob's Danish page is /tv-guide/da (/tv-guide/dk redirects there); the app keeps the country code.
+const PAGE_SLUG: Record<string, string> = { dk: 'da' };
 
 /** Parses the JSON-LD blocks of a FotMob TV guide page. Pure. */
 export function parseFotmobTvGuide(html: string): ListedMatch[] {
@@ -138,7 +140,7 @@ export async function getCountryListing(country: string, fetcher: Fetcher = defa
   if (pending) return pending;
 
   const p = (async () => {
-    const html = await fetcher(`https://www.fotmob.com/tv-guide/${encodeURIComponent(code)}`).catch(() => null);
+    const html = await fetcher(`https://www.fotmob.com/tv-guide/${encodeURIComponent(PAGE_SLUG[code] || code)}`).catch(() => null);
     let matches: ListedMatch[] = [];
     try {
       matches = html ? parseFotmobTvGuide(html) : [];
@@ -163,17 +165,20 @@ export async function getEventListings(
   countries: string[],
   fetcher?: Fetcher
 ): Promise<EventListing[]> {
-  const out: EventListing[] = [];
-  for (const country of countries) {
-    try {
-      const listing = await getCountryListing(country, fetcher);
-      const match = findListedMatch(listing.matches, event);
-      if (match) out.push({ country: listing.country, broadcasters: match.broadcasters });
-    } catch {
-      // Listings are optional: the search falls back to the default table and EPG.
-    }
-  }
-  return out;
+  // Countries are fetched in parallel; each one fails on its own without touching the others.
+  const found = await Promise.all(
+    countries.map(async (country): Promise<EventListing | null> => {
+      try {
+        const listing = await getCountryListing(country, fetcher);
+        const match = findListedMatch(listing.matches, event);
+        return match ? { country: listing.country, broadcasters: match.broadcasters } : null;
+      } catch {
+        // Listings are optional: the search falls back to the default table and EPG.
+        return null;
+      }
+    })
+  );
+  return found.filter((l): l is EventListing => l !== null);
 }
 
 /** Drops cached listings (memory, plus the stored copies of the given countries). */

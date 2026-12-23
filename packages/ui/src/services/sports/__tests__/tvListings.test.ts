@@ -11,10 +11,12 @@ import {
   LISTINGS_TTL_MS,
 } from '../tvListings';
 
-// Real pages saved 2026-12-23 from https://www.fotmob.com/tv-guide/{no,gb}, trimmed to 26-27 Dec.
+// Real pages saved 2026-12-23 from https://www.fotmob.com/tv-guide/{no,se,da,gb}, trimmed to 26-27 Dec.
 const FIX = join(__dirname, 'fixtures');
 const NO_HTML = readFileSync(join(FIX, 'fotmob-tv-no-2026-12-26.html'), 'utf-8');
 const GB_HTML = readFileSync(join(FIX, 'fotmob-tv-gb-2026-12-26.html'), 'utf-8');
+const SE_HTML = readFileSync(join(FIX, 'fotmob-tv-se-2026-12-26.html'), 'utf-8');
+const DK_HTML = readFileSync(join(FIX, 'fotmob-tv-dk-2026-12-26.html'), 'utf-8');
 const ESPN = JSON.parse(readFileSync(join(FIX, 'espn-eng.1-2026-12-26.json'), 'utf-8'));
 
 function espnFixtures() {
@@ -75,7 +77,7 @@ describe('findListedMatch on the 26 Dec Premier League round', () => {
 });
 
 describe('getCountryListing cache and failure handling', () => {
-  beforeEach(() => clearTvListingsMemory(['no', 'gb', 'xx']));
+  beforeEach(() => clearTvListingsMemory(['no', 'se', 'dk', 'gb', 'xx']));
 
   it('fetches once, then serves from cache inside the TTL', async () => {
     let calls = 0;
@@ -116,5 +118,43 @@ describe('getCountryListing cache and failure handling', () => {
     expect(out.map((l) => l.country)).toEqual(['no', 'gb']);
     const boom = await getEventListings(ev, ['no'], async () => { throw new Error('x'); });
     expect(Array.isArray(boom)).toBe(true);
+  });
+
+  it('reads Denmark from /tv-guide/da and keeps the order NO, SE, DK, GB', async () => {
+    const urls: string[] = [];
+    const pages: Record<string, string> = { no: NO_HTML, se: SE_HTML, da: DK_HTML, gb: GB_HTML };
+    const fetcher = async (url: string) => {
+      urls.push(url);
+      return pages[url.split('/').pop()!] ?? null;
+    };
+    const ev = { start: Date.parse('2026-12-26T17:30:00Z'), home: 'Hull City', away: 'Liverpool' };
+    const out = await getEventListings(ev, ['no', 'se', 'dk', 'gb'], fetcher);
+    expect(urls).toContain('https://www.fotmob.com/tv-guide/da');
+    expect(urls).not.toContain('https://www.fotmob.com/tv-guide/dk');
+    expect(out.map((l) => l.country)).toEqual(['no', 'se', 'dk', 'gb']);
+  });
+
+  it('a failing country is skipped silently and the others still answer', async () => {
+    const fetcher = async (url: string) => {
+      if (url.endsWith('/se')) throw new Error('offline');
+      if (url.endsWith('/da')) return '<html>not a guide</html>';
+      return url.endsWith('/no') ? NO_HTML : url.endsWith('/gb') ? GB_HTML : null;
+    };
+    const ev = { start: Date.parse('2026-12-26T17:30:00Z'), home: 'Hull City', away: 'Liverpool' };
+    const out = await getEventListings(ev, ['no', 'se', 'dk', 'gb'], fetcher);
+    expect(out.map((l) => l.country)).toEqual(['no', 'gb']);
+  });
+});
+
+describe('Swedish and Danish TV guide pages', () => {
+  const se = parseFotmobTvGuide(SE_HTML);
+  const dk = parseFotmobTvGuide(DK_HTML);
+
+  it('lists every 26 Dec Premier League fixture with Swedish and Danish broadcasters', () => {
+    const seen: Record<string, [string[], string[]]> = {};
+    for (const f of espnFixtures()) seen[f.home] = [findListedMatch(se, f)?.broadcasters ?? [], findListedMatch(dk, f)?.broadcasters ?? []];
+    expect(seen['Aston Villa']).toEqual([['Prime Video (SE)'], ['Prime Video (DK)']]);
+    expect(seen['Hull City']).toEqual([['V Sport Premium', 'V Ultra HD', 'Viaplay SE'], ['TV3 Max', 'Viasat Ultra HD', 'Viaplay DK']]);
+    expect(Object.values(seen).every(([s, d]) => s.length > 0 && d.length > 0)).toBe(true);
   });
 });

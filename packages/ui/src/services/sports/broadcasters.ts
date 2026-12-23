@@ -27,12 +27,22 @@ export const BROADCASTERS: BroadcasterDef[] = [
   { id: 'itv-gb', name: 'ITV', country: 'gb', channelPatterns: ['itv1', 'itv 1', 'itv4', 'itv 4', 'itv'], listingNames: ['itv', 'stv'] },
   { id: 'amazon-gb', name: 'Prime Video', country: 'gb', channelPatterns: ['prime video', 'amazon prime', 'amazon'], listingNames: ['amazon', 'prime video'] },
   { id: 'premier-gb', name: 'Premier Sports', country: 'gb', channelPatterns: ['premier sports', 'premier sport'], listingNames: ['premier sports'] },
+  // Sweden and Denmark come after NO and GB so a pattern tie on an untagged channel keeps its old owner.
+  { id: 'viaplay-se', name: 'Viaplay', country: 'se', channelPatterns: ['v sport', 'vsport', 'viaplay', 'v fotboll'], listingNames: ['viaplay', 'v sport', 'v ultra'] },
+  { id: 'tv4-se', name: 'TV4', country: 'se', channelPatterns: ['tv4 fotboll', 'tv4 football', 'tv4 sport', 'tv4 live'], listingNames: ['tv4'] },
+  { id: 'dazn-se', name: 'DAZN', country: 'se', channelPatterns: ['dazn'], listingNames: ['dazn'] },
+  { id: 'amazon-se', name: 'Prime Video', country: 'se', channelPatterns: ['prime video', 'amazon prime'], listingNames: ['prime video', 'amazon'] },
+  { id: 'viaplay-dk', name: 'Viaplay', country: 'dk', channelPatterns: ['v sport', 'vsport', 'viaplay', 'tv3 max', 'tv3 sport', 'tv3 plus'], listingNames: ['viaplay', 'v sport', 'viasat', 'tv3'] },
+  { id: 'tv2-dk', name: 'TV 2', country: 'dk', channelPatterns: ['tv 2 sport', 'tv2 sport'], listingNames: ['tv 2', 'tv2'] },
+  { id: 'see-dk', name: 'See', country: 'dk', channelPatterns: ['see'], listingNames: ['see'] },
+  { id: 'dazn-dk', name: 'DAZN', country: 'dk', channelPatterns: ['dazn'], listingNames: ['dazn'] },
+  { id: 'amazon-dk', name: 'Prime Video', country: 'dk', channelPatterns: ['prime video', 'amazon prime'], listingNames: ['prime video', 'amazon'] },
 ];
 
 /** Default rights holders per competition and country (2026-27 season, verified 2026-12-23). */
 export const DEFAULT_COMPETITION_BROADCASTERS: Record<string, Record<string, string[]>> = {
-  'soccer-eng.1': { no: ['viaplay-no'], gb: ['sky-gb', 'tnt-gb'] },
-  'soccer-eng.2': { no: ['viaplay-no'], gb: ['sky-gb'] },
+  'soccer-eng.1': { no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb', 'tnt-gb'] },
+  'soccer-eng.2': { no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb'] },
   'soccer-eng.fa': { no: ['viaplay-no'], gb: ['tnt-gb', 'bbc-gb'] },
   'soccer-eng.league_cup': { no: ['viaplay-no'], gb: ['sky-gb', 'itv-gb'] },
   'soccer-eng.charity': { gb: ['tnt-gb'] },
@@ -56,7 +66,7 @@ export interface BroadcasterOverrides {
   countries?: string[];
 }
 
-export const DEFAULT_COUNTRY_ORDER = ['no', 'gb'];
+export const DEFAULT_COUNTRY_ORDER = ['no', 'se', 'dk', 'gb'];
 
 export interface BroadcasterTables {
   broadcasters: BroadcasterDef[];
@@ -120,13 +130,20 @@ export function channelNameForms(base: string): string[] {
     forms.add(f.replace(/^tv 2\b/, 'tv2'));
     forms.add(f.replace(/^tv2\b/, 'tv 2'));
   }
+  // Swedish and Danish listing names that differ from the channel names ("V Ultra HD" is "V Sport Ultra").
+  for (const f of [...forms]) {
+    forms.add(f.replace(/^(v|viasat) ultra\b/, 'v sport ultra'));
+    forms.add(f.replace(/^v sport football\b/, 'v fotboll'));
+  }
   return [...forms];
 }
 
-export function broadcasterForChannel(base: string, tables: BroadcasterTables): BroadcasterDef | null {
+/** Longest pattern wins; with regions given, only broadcasters of those countries count. */
+export function broadcasterForChannel(base: string, tables: BroadcasterTables, regions: string[] = []): BroadcasterDef | null {
   let best: BroadcasterDef | null = null;
   let bestLen = 0;
   for (const b of tables.broadcasters) {
+    if (regions.length > 0 && !regions.includes(b.country)) continue;
     for (const p of b.channelPatterns) {
       if ((base === p || base.startsWith(p + ' ') || base.startsWith(p)) && p.length > bestLen) {
         best = b;

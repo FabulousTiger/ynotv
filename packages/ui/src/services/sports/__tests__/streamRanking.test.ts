@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { parseFotmobTvGuide, findListedMatch, type EventListing } from '../tvListings';
 import { rankCandidates, programsInMatchWindow, namesAFixture, withLanguageReserve } from '../streamRanking';
-import { mergeBroadcasterTables, normaliseChannelName, channelNameForms } from '../broadcasters';
+import { mergeBroadcasterTables, normaliseChannelName, channelNameForms, broadcasterForChannel } from '../broadcasters';
 import { syntheticCandidates } from './fixtures/syntheticLineup';
 
 const FIX = join(__dirname, 'fixtures');
@@ -52,6 +52,19 @@ describe('channel name normalisation', () => {
 
   it('accepts the short PL form of listed channel names', () => {
     expect(channelNameForms('v sport premier league 1')).toContain('v sport pl 1');
+  });
+
+  it('maps Swedish and Danish listing names to their channel names', () => {
+    expect(channelNameForms('v ultra')).toContain('v sport ultra');
+    expect(channelNameForms('viasat ultra')).toContain('v sport ultra');
+    expect(channelNameForms('v sport football')).toContain('v fotboll');
+  });
+
+  it('picks the broadcaster of the channel\'s own country', () => {
+    expect(broadcasterForChannel('v sport 1', tables, ['se'])?.id).toBe('viaplay-se');
+    expect(broadcasterForChannel('v sport 1', tables, ['dk'])?.id).toBe('viaplay-dk');
+    expect(broadcasterForChannel('v sport 1', tables)?.id).toBe('viaplay-no');
+    expect(broadcasterForChannel('tv3 max', tables, ['no'])?.id).toBe('tv3-no');
   });
 });
 
@@ -181,6 +194,54 @@ describe('provider label shapes', () => {
       both('se', 'SE: KANAL 9', 'SE| SWEDEN'),
     ], ev, [], tables);
     expect(ranked.map((r) => r.stream_id)).toEqual(['no', 'dk', 'se', 'uk']);
+  });
+
+  it('Swedish and Danish listings name their own channels, between Norway and the UK', () => {
+    const hull = fixture('Hull City');
+    const listed: EventListing[] = [
+      { country: 'no', broadcasters: ['Viaplay NO', 'V sport Premier League NO'] },
+      { country: 'se', broadcasters: ['V Sport Premium', 'V Ultra HD', 'Viaplay SE'] },
+      { country: 'dk', broadcasters: ['TV3 Max', 'Viasat Ultra HD', 'Viaplay DK'] },
+      { country: 'gb', broadcasters: ['Sky Sports Main Event'] },
+    ];
+    const ranked = rankCandidates([
+      row('gb', 'UK: SKY SPORTS MAIN EVENT ᴴᴰ', 'UK| SPORT ᴴᴰ'),
+      row('dkmax', 'DK: TV3 MAX ᴴᴰ', 'DK| DENMARK ᴴᴰ/ᴿᴬᵂ', 'tv3max.dk'),
+      row('seultra', 'SE: V SPORT ULTRA ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ', 'viasatsportultra.se'),
+      row('se1', 'SE: V Sport 1 ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ', 'viasatsport.se'),
+      row('sepremium', 'SE: V Sport Premium ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ', 'viasatsportpremium.se'),
+      row('no', 'NO: V SPORT PREMIER LEAGUE ᴿᴬᵂ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ'),
+    ], hull, listed, tables);
+    expect(ranked.map((r) => `${r.stream_id} ${r.matchReason} ${r.language}`)).toEqual([
+      'no TV NO: V sport Premier League no',
+      'sepremium TV SE: V Sport Premium sv',
+      'seultra TV SE: V Ultra HD sv',
+      'dkmax TV DK: TV3 Max da',
+      'gb TV GB: Sky Sports Main Event en',
+      'se1 TV SE: Viaplay sv',
+    ]);
+  });
+
+  it('a channel name listed in two countries counts as listed in each of them', () => {
+    const ful = fixture('Fulham');
+    const listed: EventListing[] = [
+      { country: 'no', broadcasters: ['V Sport 1 NO'] },
+      { country: 'se', broadcasters: ['V Sport 1'] },
+    ];
+    const ranked = rankCandidates([
+      row('no1', 'NO: V SPORT 1 ᴴᴰ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ'),
+      row('se1', 'SE: V Sport 1 ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ'),
+    ], ful, listed, tables);
+    expect(ranked.map((r) => `${r.stream_id} ${r.matchReason}`)).toEqual(['no1 TV NO: V Sport 1', 'se1 TV SE: V Sport 1']);
+  });
+
+  it('without listings, Swedish and Danish Viaplay channels carry the Premier League rights', () => {
+    const ranked = rankCandidates([
+      row('se', 'SE: V Sport 1 ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ'),
+      row('dk', 'DK: TV3 MAX ᴴᴰ', 'DK| DENMARK ᴴᴰ/ᴿᴬᵂ'),
+      row('segolf', 'SE: V SPORT GOLF ⱽᴵᴾ', 'SE| SWEDEN ⱽᴵᴾ'),
+    ], ev, [], tables);
+    expect(ranked.map((r) => `${r.stream_id} ${r.matchReason}`).sort()).toEqual(['dk Rights DK: Viaplay', 'se Rights SE: Viaplay']);
   });
 
   it('withLanguageReserve keeps a few rows of each language beyond the limit', () => {
