@@ -24,6 +24,19 @@ export function splitFavoriteEvents<F>(
   return { favoriteEvents, otherEvents };
 }
 
+/** Events grouped by local calendar day, in first-seen order; each group has that day's date. */
+export function groupEventsByDay(events: SportsEvent[]): { day: Date; events: SportsEvent[] }[] {
+  const groups = new Map<string, { day: Date; events: SportsEvent[] }>();
+  for (const e of events) {
+    const start = new Date(e.startTime);
+    const key = start.toDateString();
+    const g = groups.get(key);
+    if (g) g.events.push(e);
+    else groups.set(key, { day: new Date(start.getFullYear(), start.getMonth(), start.getDate()), events: [e] });
+  }
+  return [...groups.values()];
+}
+
 /** "soccer-eng.fa" from an ESPN event's own league slug, for team-schedule events. */
 export function soccerLeagueKey(slug: string | undefined, fallback: string): string {
   return slug ? `soccer-${slug.toLowerCase()}` : fallback;

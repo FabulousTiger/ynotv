@@ -17,7 +17,7 @@ vi.mock('../client', async (orig) => {
 import type { SportsEvent } from '@ynotv/core';
 import { eventInvolvesTeam } from '../../../components/sports/favoritesMatch';
 import { matchesFavorite, type FavoriteTeam } from '../../../stores/sportsFavoritesStore';
-import { splitFavoriteEvents, sameTeamIdSpace } from '../favoriteEvents';
+import { splitFavoriteEvents, sameTeamIdSpace, groupEventsByDay } from '../favoriteEvents';
 import { getTeamSchedule } from '../teams';
 
 const ev = (id: string, leagueId: string, homeId: string, awayId: string): SportsEvent => ({
@@ -73,5 +73,13 @@ describe('getTeamSchedule for soccer', () => {
     expect(new Set(upcoming.map((e) => e.id)).size).toBe(upcoming.length);
     const times = upcoming.map((e) => e.startTime.getTime());
     expect([...times].sort((a, b) => a - b)).toEqual(times);
+  });
+});
+
+describe('Your teams section dates', () => {
+  it('splits favourite fixtures by day so each card has its date above it', () => {
+    const ev = (id: string, iso: string) => ({ id, startTime: new Date(iso) }) as unknown as SportsEvent;
+    const groups = groupEventsByDay([ev('a', '2026-12-26T12:30:00'), ev('b', '2026-12-26T20:00:00'), ev('c', '2026-12-30T19:30:00')]);
+    expect(groups.map((g) => [g.day.getDate(), g.events.map((e) => e.id)])).toEqual([[26, ['a', 'b']], [30, ['c']]]);
   });
 });

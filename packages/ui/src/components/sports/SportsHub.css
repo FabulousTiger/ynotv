@@ -6565,6 +6565,15 @@
   display: inline-block;
 }
 
+.sports-section-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  opacity: 0.75;
+  margin: 12px 0 8px;
+}
+
 .sports-section-dot.live {
   box-shadow: 0 0 10px var(--status-live, #e74c3c);
 }
