@@ -249,6 +249,8 @@ export function rankCandidates(
       continue;
     }
     if (epgBoth && score < 950 && score !== 600) score += 40;
+    // Rights, listing or guide evidence; a bare name hit or a one-team guide title is weak.
+    const strong = score >= 400;
 
     const region = effectiveRegions[0];
     const regionIndex = Math.min(...effectiveRegions.map(rankOf), orderLength);
@@ -260,8 +262,9 @@ export function rankCandidates(
     ranked.push({
       ...ch, matchScore: score, matchReason: clip(reason), language, region,
       quality: label.quality,
-      // A known country outside the user's order (US, AU, DE...) comes after every row of the order.
-      rest: region !== undefined && regionIndex === orderLength ? 1 : 0,
+      // A known country outside the user's order (US, AU, DE...) comes after the strong rows of the order,
+      // not after its weak name hits (an NHL guide match on ESPN beats "NO: TV 2" name hits).
+      rest: (region !== undefined && regionIndex === orderLength) || !strong ? 1 : 0,
       groupKey: `${isEvent ? 'event' : ''}${region || '?'}|${short.replace(/^vsport\b/, 'v sport').replace(/^tv2\b/, 'tv 2').replace(/\bsports\b/g, 'sport')}`,
     });
   }

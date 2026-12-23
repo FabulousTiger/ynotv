@@ -342,6 +342,17 @@ describe('English-speaking countries', () => {
     expect(ranked).toHaveLength(0);
   });
 
+  it('an NHL guide match on a US channel stays above weak Norwegian name hits', () => {
+    const start = Date.parse('2026-12-26T15:00:00Z');
+    const ev = { start, home: 'Boston Bruins', away: 'New York Rangers', leagueId: 'hockey-nhl' };
+    const cands = [
+      { ...row('us-epg', 'US: ESPN HD', 'US| SPORT'), programs: [{ title: 'NHL Hockey: New York Rangers at Boston Bruins', start: start - 600_000, end: start + 7_200_000 }] },
+      ...Array.from({ length: 16 }, (_, i) => ({ ...row(`no${i}`, `NO: TV ${i} HD`, 'NO| NORWAY'), legacyHit: true })),
+    ];
+    const kept = filterByLanguage(withLanguageReserve(rankCandidates(cands, ev, [], tables), 15), []);
+    expect(kept[0]?.stream_id).toBe('us-epg');
+  });
+
   it('reads country suffixes of the new listing names', () => {
     expect(normaliseChannelName('Premier Sports 1 ROI')).toEqual({ base: 'premier sports 1', regions: ['ie'] });
     expect(normaliseChannelName('DAZN Canada')).toEqual({ base: 'dazn', regions: ['ca'] });
