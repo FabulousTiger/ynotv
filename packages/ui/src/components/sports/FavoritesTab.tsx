@@ -52,7 +52,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { eventInvolvesTeam } from './favoritesMatch';
-import { StreamLanguageFilter, StreamLanguageTag, streamTitle, useLanguageFilteredStreams } from './StreamLanguage';
+import { StreamLanguageFilter, StreamLanguageTag, StreamShowAll, streamTitle, useCappedStreams, useLanguageFilteredStreams } from './StreamLanguage';
 
 /** Suggested streams of a favourite card, with the language filter and tags. */
 function FavoriteStreamList({ streams, keyPrefix, onStreamClick }: {
@@ -61,6 +61,7 @@ function FavoriteStreamList({ streams, keyPrefix, onStreamClick }: {
   onStreamClick: (ch: StoredChannel) => void;
 }) {
   const visible = useLanguageFilteredStreams(streams) || [];
+  const capped = useCappedStreams(visible);
   if (streams.length === 0) return <div className="favorite-no-streams-text">{i18n.t('sports:noStreamsInPlaylists')}</div>;
   return (
     <>
@@ -69,7 +70,7 @@ function FavoriteStreamList({ streams, keyPrefix, onStreamClick }: {
         <div className="favorite-no-streams-text">{i18n.t('sports:noStreamsInLanguage')}</div>
       ) : (
         <div className="favorite-streams-vlist">
-          {visible.map((ch, idx) => (
+          {(capped.shown ?? []).map((ch, idx) => (
             <button
               key={`${keyPrefix}-ch-${ch.stream_id}-${idx}`}
               className="favorite-stream-pill-vertical"
@@ -85,6 +86,7 @@ function FavoriteStreamList({ streams, keyPrefix, onStreamClick }: {
               {ch.matchReason && <span className="gc-match-reason">{ch.matchReason}</span>}
             </button>
           ))}
+          <StreamShowAll hidden={capped.hidden} onClick={capped.showAll} />
         </div>
       )}
     </>

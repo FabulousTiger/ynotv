@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "Вероятный язык: {{tag}}",
     "noStreamsInLanguage": "Нет трансляций на выбранных языках",
     "streamCopies": "Ещё копий: {{count}}",
+    "streamShowAll": "Show all ({{count}} more)",
     "toggleFavoriteTeam": "Любимая команда",
     "noTeamsPlayingToday": "Ни одна из ваших любимых команд сегодня не играет. Смотрите предстоящие расписания ниже!",
     "addNewTeamToFavorites": "Добавить новую команду в избранное",

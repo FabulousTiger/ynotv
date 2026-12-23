@@ -23,7 +23,7 @@ import { applyTvFocus } from '../../services/spatialNavigation';
 import { useUIStore } from '../../stores/uiStore';
 import { GameDetail } from './GameDetail';
 import { LinkChannelToTeamModal } from './LinkChannelToTeamModal';
-import { StreamLanguageFilter, StreamLanguageTag, streamTitle, useLanguageFilteredStreams } from './StreamLanguage';
+import { StreamLanguageFilter, StreamLanguageTag, StreamShowAll, streamTitle, useCappedStreams, useLanguageFilteredStreams } from './StreamLanguage';
 import './SportsLiveGameSidebar.css';
 
 interface SportsLiveGameSidebarProps {
@@ -319,6 +319,7 @@ export function MiniGameCard({
   const [isSearching, setIsSearching] = useState(false);
   const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(null);
   const visibleSearchChannels = useLanguageFilteredStreams(localSearchChannels);
+  const cappedSearch = useCappedStreams(visibleSearchChannels);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const setCardRef = useCallback(
@@ -496,7 +497,7 @@ export function MiniGameCard({
           {localSearchChannels.length > 0 && <StreamLanguageFilter />}
           {visibleSearchChannels && visibleSearchChannels.length > 0 ? (
             <div className="slg-inline-streams-list">
-              {visibleSearchChannels.map((channel, idx) => {
+              {(cappedSearch.shown ?? []).map((channel, idx) => {
                 const isActive = channel.stream_id === currentStreamId;
                 return (
                   <button
@@ -516,6 +517,7 @@ export function MiniGameCard({
                   </button>
                 );
               })}
+              <StreamShowAll hidden={cappedSearch.hidden} onClick={cappedSearch.showAll} />
             </div>
           ) : (
             <div className="slg-inline-no-streams">

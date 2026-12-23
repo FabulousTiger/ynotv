@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "زبان احتمالی: {{tag}}",
     "noStreamsInLanguage": "پخشی به زبان‌های انتخاب‌شده نیست",
     "streamCopies": "{{count}} نسخهٔ دیگر",
+    "streamShowAll": "Show all ({{count}} more)",
     "toggleFavoriteTeam": "تیم مورد علاقه",
     "noTeamsPlayingToday": "هیچ‌کدام از تیم‌های موردعلاقه شما امروز بازی نمی‌کنند. برنامه‌های آینده را در زیر بررسی کنید!",
     "addNewTeamToFavorites": "افزودن تیم جدید به موردعلاقه‌ها",

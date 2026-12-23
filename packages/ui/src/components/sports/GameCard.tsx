@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import './styles/GameCard.css';
 import { FavoriteTeamStar } from './FavoriteTeamStar';
-import { StreamLanguageFilter, StreamLanguageTag, streamTitle, useLanguageFilteredStreams } from './StreamLanguage';
+import { StreamLanguageFilter, StreamLanguageTag, StreamShowAll, streamTitle, useCappedStreams, useLanguageFilteredStreams } from './StreamLanguage';
 
 function getInitials(name: string): string {
   return name
@@ -269,6 +269,7 @@ export const GameCard = memo(
   const [isSearching, setIsSearching] = useState(false);
   const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(() => getInlineSearch(event));
   const visibleSearchChannels = useLanguageFilteredStreams(localSearchChannels);
+  const cappedSearch = useCappedStreams(visibleSearchChannels);
   // Listed Norwegian (then Swedish/Danish, UK) broadcasters replace ESPN's US chips when there are any.
   const listedBroadcasters = useListedBroadcasters(event);
   const broadcasterChips = listedBroadcasters.length > 0
@@ -712,7 +713,7 @@ export const GameCard = memo(
       {localSearchChannels && localSearchChannels.length > 0 && <StreamLanguageFilter />}
       {visibleSearchChannels && visibleSearchChannels.length > 0 && (
         <div className="gc-inline-results">
-          {visibleSearchChannels.map((channel, idx) => (
+          {(cappedSearch.shown ?? []).map((channel, idx) => (
             <button
               key={`local-ch-${idx}`}
               className={`gc-channel-pill ${selectedChannelKey === `local:${channel.stream_id}` ? 'active' : ''}`}
@@ -734,6 +735,7 @@ export const GameCard = memo(
               {channel.matchReason && <span className="gc-match-reason">{channel.matchReason}</span>}
             </button>
           ))}
+          <StreamShowAll hidden={cappedSearch.hidden} onClick={cappedSearch.showAll} />
         </div>
       )}
       {localSearchChannels && localSearchChannels.length > 0 && visibleSearchChannels?.length === 0 && (

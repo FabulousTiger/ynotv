@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "Vjerojatni jezik: {{tag}}",
     "noStreamsInLanguage": "Nema streamova na odabranim jezicima",
     "streamCopies": "Još {{count}} kopija",
+    "streamShowAll": "Show all ({{count}} more)",
     "toggleFavoriteTeam": "Omiljena momčad",
     "noTeamsPlayingToday": "Nijedan od vaših omiljenih timova ne igra danas. Pogledajte nadolazeće utakmice ispod!",
     "addNewTeamToFavorites": "Dodaj novi tim u omiljene",

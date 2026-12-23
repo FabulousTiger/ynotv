@@ -4152,6 +4152,7 @@
     "streamLanguageTagTitle": "Ngôn ngữ có thể: {{tag}}",
     "noStreamsInLanguage": "Không có luồng ở các ngôn ngữ đã chọn",
     "streamCopies": "Thêm {{count}} bản sao",
+    "streamShowAll": "Show all ({{count}} more)",
     "toggleFavoriteTeam": "Đội yêu thích",
     "noTeamsPlayingToday": "Không có đội yêu thích nào của bạn thi đấu hôm nay. Kiểm tra lịch sắp tới bên dưới!",
     "addNewTeamToFavorites": "Thêm đội mới vào yêu thích",
