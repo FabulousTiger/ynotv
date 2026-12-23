@@ -90,34 +90,38 @@ export function usePagedList<T>(
   page: (offset: number, limit: number) => Promise<T[]>,
   pageSize = 100,
 ): PagedList<T> {
-  const [total, setTotal] = useState<number | null>(null);
+  const [counted, setCounted] = useState<{ key: string | null; n: number | null }>({ key: null, n: null });
   const [, setTick] = useState(0);
   const pages = useRef(new Map<number, T[]>());
   const loading = useRef(new Set<number>());
-  const gen = useRef(0);
+  const cacheKey = useRef<string | null>(null);
   const fns = useRef({ count, page });
   fns.current = { count, page };
 
-  useEffect(() => {
-    gen.current++;
+  // Reset during render, so child effects never ask for pages of the old key.
+  if (cacheKey.current !== key) {
+    cacheKey.current = key;
     pages.current = new Map();
     loading.current = new Set();
-    setTotal(null);
+  }
+
+  useEffect(() => {
     if (key === null) return;
-    const g = gen.current;
-    fns.current.count().then((n) => { if (g === gen.current) setTotal(n); });
+    fns.current.count().then((n) => { if (cacheKey.current === key) setCounted({ key, n }); });
   }, [key]);
+  const total = counted.key === key ? counted.n : null;
 
   const ensure = useCallback((start: number, end: number) => {
-    if (key === null) return;
-    const g = gen.current;
+    if (key === null || cacheKey.current !== key) return;
+    const map = pages.current;
+    const busy = loading.current;
     for (let p = Math.floor(Math.max(0, start) / pageSize); p <= Math.floor(Math.max(0, end) / pageSize); p++) {
-      if (pages.current.has(p) || loading.current.has(p)) continue;
-      loading.current.add(p);
+      if (map.has(p) || busy.has(p)) continue;
+      busy.add(p);
       fns.current.page(p * pageSize, pageSize).then((rows) => {
-        if (g !== gen.current) return;
+        busy.delete(p);
+        if (cacheKey.current !== key) return;
         pages.current.set(p, rows);
-        loading.current.delete(p);
         // Keep memory bounded: hold at most 12 pages around the latest one.
         if (pages.current.size > 12) {
           const far = [...pages.current.keys()].sort((a, b) => Math.abs(b - p) - Math.abs(a - p));
@@ -128,7 +132,8 @@ export function usePagedList<T>(
     }
   }, [key, pageSize]);
 
-  const get = useCallback((index: number) => pages.current.get(Math.floor(index / pageSize))?.[index % pageSize], [pageSize]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const get = useCallback((index: number) => pages.current.get(Math.floor(index / pageSize))?.[index % pageSize], [pageSize, key]);
   return { total, get, ensure };
 }
 

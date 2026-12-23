@@ -1,7 +1,36 @@
 # Android version
 
 Plan and decisions for the Android build. Status: phases 1 and 2 built (arm64-v8a APK, Media3 player);
-not yet tested on a phone. The UI is still the desktop UI.
+phase 4 touch UI built and checked in a phone-sized browser with mocked data; nothing yet tested on a phone.
+
+## Touch UI (phase 4)
+
+`main.tsx` lazy-loads `packages/ui/src/mobile/MobileApp.tsx` on Android instead of the desktop `App`.
+It reuses the shared database, sync (`useAutoSync`, `syncSource`, `syncVodForSource`), stream resolver
+and bridge player.
+
+- Bottom navigation: Live, Guide, Movies, Search, More. Safe-area insets via `env(safe-area-inset-*)`.
+- Back button: every open layer (sheet, player, detail page, non-Live tab) pushes a history entry;
+  the WebView's back closes the newest layer, then leaves the app (`mobile/back.ts`).
+- Lists are paged straight from SQLite (`mobile/logic.ts` builds the SQL, `mobile/data.ts` runs it,
+  100 rows per page, at most 12 pages kept) and virtualized with `@tanstack/react-virtual`.
+- Playlists: Xtream, M3U URL and Stalker, add/edit/enable/delete, sync with progress banner.
+  Not yet: M3U file import, EPG-only sources, backup credentials (use the desktop form fields later).
+- Live TV: all, favourites, recent and provider categories with now/next. Guide: now and later per
+  channel, phone-sized. Search: channels (and hands off to movie/series search).
+- Player: video box on top with the list below in portrait, full screen in landscape; play/pause,
+  10 s seek, channel up/down, audio/subtitle tracks, favourite toggle, close. The native video
+  surface follows the box through `setAndroidVideoRect` in `android-player.ts`.
+- Movies and series: paged poster grid, categories, continue watching, series seasons/episodes,
+  resume position saved every 10 s.
+- Settings: refresh intervals and the existing About panel.
+
+Open questions for the first phone test: whether the Media3 surface follows `setAndroidVideoRect`
+(portrait box), whether the WebView's back button goes through history as expected, and the real
+insets on edge-to-edge devices.
+
+Phone screenshots: `scripts`-free Playwright run in `Workspace/sandbox/ynotv-android/` (`shots.mjs`)
+against the production build with `public/tauri-mock.js` and a 20,000-channel SQL mock.
 
 ## Building the APK
 

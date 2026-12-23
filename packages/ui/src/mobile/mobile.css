@@ -39,6 +39,10 @@ html.m-android.m-playing #root { background: transparent; }
   color: var(--m-text);
 }
 .m-app-playing { background: transparent; }
+/* The native video surface sits under the WebView: hide the tab content while the player is open. */
+.m-app-playing > .m-main,
+.m-app-playing > .m-nav,
+.m-app-playing > .m-sync-banner { visibility: hidden; }
 .m-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .m-app button { font: inherit; color: inherit; }
 .m-icon { display: block; flex: none; }
