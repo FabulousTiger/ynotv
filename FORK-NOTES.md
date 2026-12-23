@@ -10,6 +10,7 @@ Fork of `tbeezy/ynotv` (upstream, latest `v2.5.7`). Windows only. Keep the fork 
 
 ## Local checks (run before pushing)
 `pnpm --dir packages/ui typecheck` (tsc + locale key parity), `pnpm --dir packages/ui test`, `pnpm --dir packages/ui build` (css/token/globals checks + vite). The CI release workflows do NOT run `check-locales`; add new i18n keys to every locale file (English placeholders are the convention).
+Pushes to `fix/**`, `feature/**` and `ci/**` run `.github/workflows/fork-check.yml` (typecheck, vitest, `cargo test --locked` on Windows; publishes nothing).
 
 ## What differs from upstream (as of 2.6.0-beta.1)
 - Probe & rank for Sports search results, probe cache/log, dead-last sorting, download destinations and naming, Downloads tab redesign, series download fixes (2.5.7-probe1..4, 2.5.8-beta.1..6).
