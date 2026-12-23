@@ -54,6 +54,7 @@ export interface RankedChannel extends StoredChannel {
 
 const DROPPED_KINDS = new Set(['separator', 'placeholder', 'ended', 'vod']);
 // A broadcaster's channels for another sport ("V Sport Golf") never carry its football.
+const SUPERSPORT_OWN_LEAGUE = /^super ?sports? (psl|la ?liga|liga|play|blitz)\b/;
 const OTHER_SPORT = /\b(golf|motor|motorsports?|vinter|hockey|nhl|nfl|nba|tennis|darts|racing|f1|ufc|boxing|cricket|rugby|cycling|hest|trav)\b/;
 
 /** Country preference: the user's order, with Sweden and Denmark sharing a place right after Norway. */
@@ -211,7 +212,9 @@ export function rankCandidates(
         exact = exact || (effectiveRegions.length > 0 ? entries.find((e) => effectiveRegions.includes(e.country)) : entries[0]);
       }
     }
-    const family = broadcaster ? listedFamilies.get(broadcaster.id) : undefined;
+    // SuperSport's league, news and pop-up channels only count when listed by name.
+    const ownLeague = norms.some((n) => SUPERSPORT_OWN_LEAGUE.test(n.base));
+    const family = broadcaster && !ownLeague ? listedFamilies.get(broadcaster.id) : undefined;
     const defaultCountry = broadcaster ? defaultFamilies.get(broadcaster.id) : undefined;
     const contradicted = epgOther && !epgBoth && !epgFootball;
 

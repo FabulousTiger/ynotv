@@ -342,6 +342,14 @@ describe('English-speaking countries', () => {
     expect(ranked).toHaveLength(0);
   });
 
+  it('SuperSport PSL, LaLiga, Play and Blitz channels are not other channels of a listed SuperSport', () => {
+    const ev = fixture('Aston Villa');
+    const cands = ['PSL', 'LIGA', 'LA LIGA', 'PLAY 1', 'BLITZ'].map((n, i) => row(`ss${i}`, `DSTV: SUPERSPORT ${n} HD`, 'AFR| DSTV VIP HD/4K'));
+    cands.push(row('ssfb', 'DSTV: SUPERSPORT FOOTBALL HD', 'AFR| DSTV VIP HD/4K'));
+    const ranked = rankCandidates(cands, ev, [{ country: 'za', broadcasters: ['SuperSport Premier League'] }], tables);
+    expect(ranked.map((r) => [r.stream_id, r.matchReason])).toEqual([['ssfb', 'TV ZA: SuperSport']]);
+  });
+
   it('an NHL guide match on a US channel stays above weak Norwegian name hits', () => {
     const start = Date.parse('2026-12-26T15:00:00Z');
     const ev = { start, home: 'Boston Bruins', away: 'New York Rangers', leagueId: 'hockey-nhl' };
