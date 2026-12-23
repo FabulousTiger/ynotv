@@ -10,6 +10,35 @@ import { MAX_DOWNLOAD_RETRIES, isRetryableError, queueKey, retryDelayMs } from '
 
 let queueTimer: ReturnType<typeof setTimeout> | null = null;
 
+/**
+ * Paths a given-up download may delete: only what it wrote itself. Save paths come from the
+ * title, so the file at `savePath` can be an earlier, finished download.
+ */
+function partialFilesOf(item: DownloadItem, all: DownloadItem[]): string[] {
+  if (!(item.bytesWritten > 0 || item.progress > 0)) return [];
+  const { savePath } = item;
+  const taken = all.some((other) => other.id !== item.id && other.savePath === savePath
+    && (other.status === 'completed' || other.status === 'downloading'));
+  if (taken) return [];
+  // HLS writes beside the target and renames when done (the native side uses the same test).
+  if (item.url.includes('.m3u8')) {
+    return savePath.endsWith('.mkv')
+      ? [`${savePath}.temp.ts`, `${savePath}.temp.ts.part`]
+      : [`${savePath}.part`, `${savePath}.ytdl`];
+  }
+  return [savePath];
+}
+
+async function deletePartialFiles(item: DownloadItem, all: DownloadItem[]): Promise<void> {
+  for (const path of partialFilesOf(item, all)) {
+    try {
+      await invoke('delete_download_file', { path });
+    } catch (err) {
+      console.warn('[DownloadStore] Failed to delete partial file for', item.title, err);
+    }
+  }
+}
+
 export interface DownloadItem {
   id: string;
   title: string;
@@ -259,12 +288,7 @@ export const useDownloadStore = create<DownloadState>()(
             }));
             get().processQueue();
           } else if (item.status === 'paused') {
-            // Call delete_download_file to clean up the partial files
-            try {
-              await invoke('delete_download_file', { path: item.savePath });
-            } catch (err) {
-              console.warn('[DownloadStore] Failed to delete file for paused download:', err);
-            }
+            await deletePartialFiles(item, list);
             set((state) => ({
               downloads: (state.downloads || []).map((d) =>
                 d.id === id ? { ...d, status: 'canceled' as const } : d
@@ -365,11 +389,7 @@ export const useDownloadStore = create<DownloadState>()(
           downloads: (state.downloads || []).filter((d) => d.status !== 'queued' && d.status !== 'paused'),
         }));
         for (const d of list.filter((x) => x.status === 'paused')) {
-          try {
-            await invoke('delete_download_file', { path: d.savePath });
-          } catch (err) {
-            console.warn('[DownloadStore] Failed to delete partial file for', d.title, err);
-          }
+          await deletePartialFiles(d, list);
         }
         for (const d of list.filter((x) => x.status === 'downloading')) {
           try {
