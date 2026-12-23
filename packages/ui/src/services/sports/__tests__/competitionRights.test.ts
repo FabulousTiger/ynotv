@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_COMPETITION_BROADCASTERS, mergeBroadcasterTables, broadcasterForChannel } from '../broadcasters';
+import { DEFAULT_COMPETITION_BROADCASTERS, mergeBroadcasterTables, broadcasterForChannel, broadcastersForListingName } from '../broadcasters';
 import { parseChannelLabel, channelLanguage, filterByLanguage } from '../channelLabels';
 import { rankCandidates, withLanguageReserve } from '../streamRanking';
 
@@ -76,6 +76,20 @@ describe('default rights for every competition', () => {
     expect(claim('MT: TSN 1', 'MA| MALTA')).toBeUndefined();
     expect(claim('AT&T: SPORTSNET PITTSBURGH', 'US| AT&T')).toBeUndefined();
     expect(claim('CA FR: TSN/RDS EXTRA 1', 'CA| SPORTS FR')).toBeUndefined();
+  });
+
+  it('keeps NBCSN listings off the local NBC stations ("NBCSN Extra", "NBC Sports Network")', () => {
+    const ids = (name: string) => broadcastersForListingName(name, 'us', tables).map((b) => b.id);
+    expect(ids('NBCSN Extra')).toEqual(['nbcsn-us']);
+    expect(ids('NBC Sports Network 4K')).toEqual(['nbcsn-us']);
+    expect(ids('NBC')).toEqual(['nbc-us']);
+    expect(claim('US: NBCSN', 'US| SPORT')).toBe('nbcsn-us');
+    expect(claim('US: NBC 4 NEW YORK (WNBC) HD', 'US| NBC')).toBe('nbc-us');
+    const ranked = rankCandidates([
+      row('wnbc', 'US: NBC 4 NEW YORK (WNBC) HD', 'US| NBC'),
+      row('nbcsn', 'US: NBCSN', 'US| SPORT'),
+    ], match('soccer-eng.1'), [{ country: 'us', broadcasters: ['NBCSN Extra'] }], tables);
+    expect(ranked.map((r) => [r.stream_id, r.matchReason])).toEqual([['nbcsn', 'TV US: NBCSN']]);
   });
 
   it('reads "CA EN:" as Canada, not as part of the channel name', () => {

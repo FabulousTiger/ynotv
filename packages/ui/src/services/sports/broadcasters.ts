@@ -15,6 +15,8 @@ export interface BroadcasterDef {
   listingNames: string[];
   /** Folded words that mean another channel of the same name ("nbc news", "nbc sports bay area"). */
   exclude?: string[];
+  /** Listing names must match whole ("NBC", never "NBCSN Extra" or "NBC Sports Network"). */
+  listingExact?: boolean;
 }
 
 export const BROADCASTERS: BroadcasterDef[] = [
@@ -41,9 +43,11 @@ export const BROADCASTERS: BroadcasterDef[] = [
   { id: 'amazon-dk', name: 'Prime Video', country: 'dk', channelPatterns: ['prime video', 'amazon prime'], listingNames: ['prime video', 'amazon'] },
   // English-speaking countries outside the user's order; their rows rank after it (see regionOrder).
   {
-    id: 'nbc-us', name: 'NBC', country: 'us', channelPatterns: ['nbc'], listingNames: ['nbc', 'nbcsn'],
+    id: 'nbc-us', name: 'NBC', country: 'us', channelPatterns: ['nbc'], listingNames: ['nbc'], listingExact: true,
     exclude: ['news', 'bravo', 'lx', 'comedy', 'vault', 'universo', 'telemundo', 'sports now', 'sports bay area', 'sports boston', 'sports california', 'sports philadelphia', 'sports chicago', 'sports washington'],
   },
+  // NBC's cable sports channel; its listings ("NBCSN Extra") never mean the local NBC stations.
+  { id: 'nbcsn-us', name: 'NBCSN', country: 'us', channelPatterns: ['nbcsn', 'nbc sports network'], listingNames: ['nbcsn', 'nbc sports'] },
   { id: 'usa-us', name: 'USA Network', country: 'us', channelPatterns: ['usa network', 'usa net'], listingNames: ['usa network', 'usa net'] },
   { id: 'peacock-us', name: 'Peacock', country: 'us', channelPatterns: ['peacock'], listingNames: ['peacock'], exclude: ['original', 'espanol'] },
   { id: 'cbs-us', name: 'CBS Sports', country: 'us', channelPatterns: ['cbs sports network', 'cbs sports golazo', 'cbssn'], listingNames: ['cbs sports', 'paramount'] },
@@ -85,7 +89,7 @@ export const BROADCASTERS: BroadcasterDef[] = [
 export const DEFAULT_COMPETITION_BROADCASTERS: Record<string, Record<string, string[]>> = {
   'soccer-eng.1': {
     no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb', 'tnt-gb'],
-    us: ['nbc-us', 'usa-us', 'peacock-us'], ca: ['fubo-ca'], au: ['stan-au'], nz: ['sky-nz'],
+    us: ['nbc-us', 'nbcsn-us', 'usa-us', 'peacock-us'], ca: ['fubo-ca'], au: ['stan-au'], nz: ['sky-nz'],
     ie: ['sky-ie', 'tnt-ie', 'premier-ie'], za: ['supersport-za'],
   },
   'soccer-eng.2': {
@@ -270,7 +274,7 @@ export function broadcastersForListingName(name: string, country: string, tables
   // An app or web stream ("NBC Sports app", "Sky Sports+ app") says nothing about the TV channels.
   if (/\b(app|online)$/.test(folded)) return [];
   return tables.broadcasters.filter(
-    (b) => b.country === country && b.listingNames.some((n) => folded === n || folded.startsWith(n + ' '))
+    (b) => b.country === country && b.listingNames.some((n) => folded === n || (!b.listingExact && folded.startsWith(n + ' ')))
   );
 }
 

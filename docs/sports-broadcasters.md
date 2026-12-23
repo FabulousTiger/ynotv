@@ -28,7 +28,7 @@ English-speaking countries (patterns checked against the same provider list):
 
 | Country | Broadcaster | Channel names | FotMob listing names |
 |---|---|---|---|
-| US | NBC, USA Network, Peacock | NBC stations and NBC Sports (not NBC news, LX, Bravo or regional NBC Sports channels), USA Network, Peacock event slots | NBC, NBCSN, NBC Sports Network, USA Network, Peacock |
+| US | NBC, NBCSN, USA Network, Peacock | NBC stations (not NBC news, LX, Bravo or regional NBC Sports channels), NBCSN / NBC Sports Network, USA Network, Peacock event slots | `NBC` exactly for the stations; NBCSN ..., NBC Sports ... for NBCSN; USA Network, Peacock |
 | US | CBS, Fox, beIN SPORTS | CBS Sports ..., Fox Sports ..., beIN SPORTS (not `en Español`) | as named |
 | Canada | Fubo, DAZN | Fubo Sports ..., DAZN ... | Fubo Sports CA, DAZN Canada |
 | Australia | Stan Sport, beIN SPORTS | Stan event slots, beIN SPORTS ... | Stan Sport |
