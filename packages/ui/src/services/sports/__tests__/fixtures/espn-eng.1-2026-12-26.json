@@ -1,0 +1,353 @@
+{
+ "events": [
+  {
+   "id": "401878737",
+   "name": "Leeds United at Aston Villa",
+   "date": "2026-12-26T12:30Z",
+   "status": {
+    "type": {
+     "state": "pre"
+    }
+   },
+   "competitions": [
+    {
+     "id": "401878737",
+     "competitors": [
+      {
+       "id": "362",
+       "homeAway": "home",
+       "team": {
+        "id": "362",
+        "displayName": "Aston Villa",
+        "shortDisplayName": "Aston Villa",
+        "abbreviation": "AVL",
+        "name": "Aston Villa",
+        "location": "Aston Villa"
+       }
+      },
+      {
+       "id": "357",
+       "homeAway": "away",
+       "team": {
+        "id": "357",
+        "displayName": "Leeds United",
+        "shortDisplayName": "Leeds",
+        "abbreviation": "LEE",
+        "name": "Leeds United",
+        "location": "Leeds United"
+       }
+      }
+     ],
+     "broadcasts": [
+      {
+       "market": "national",
+       "names": [
+        "Universo",
+        "USA Net"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401879197",
+   "name": "Sunderland at Everton",
+   "date": "2026-12-26T15:00Z",
+   "status": {
+    "type": {
+     "state": "pre"
+    }
+   },
+   "competitions": [
+    {
+     "id": "401879197",
+     "competitors": [
+      {
+       "id": "368",
+       "homeAway": "home",
+       "team": {
+        "id": "368",
+        "displayName": "Everton",
+        "shortDisplayName": "Everton",
+        "abbreviation": "EVE",
+        "name": "Everton",
+        "location": "Everton"
+       }
+      },
+      {
+       "id": "366",
+       "homeAway": "away",
+       "team": {
+        "id": "366",
+        "displayName": "Sunderland",
+        "shortDisplayName": "Sunderland",
+        "abbreviation": "SUN",
+        "name": "Sunderland",
+        "location": "Sunderland"
+       }
+      }
+     ],
+     "broadcasts": [
+      {
+       "market": "national",
+       "names": [
+        "USA Net",
+        "Universo"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401878734",
+   "name": "Brighton & Hove Albion at Fulham",
+   "date": "2026-12-26T15:00Z",
+   "status": {
+    "type": {
+     "state": "pre"
+    }
+   },
+   "competitions": [
+    {
+     "id": "401878734",
+     "competitors": [
+      {
+       "id": "370",
+       "homeAway": "home",
+       "team": {
+        "id": "370",
+        "displayName": "Fulham",
+        "shortDisplayName": "Fulham",
+        "abbreviation": "FUL",
+        "name": "Fulham",
+        "location": "Fulham"
+       }
+      },
+      {
+       "id": "331",
+       "homeAway": "away",
+       "team": {
+        "id": "331",
+        "displayName": "Brighton & Hove Albion",
+        "shortDisplayName": "Brighton",
+        "abbreviation": "BHA",
+        "name": "Brighton & Hove Albion",
+        "location": "Brighton & Hove Albion"
+       }
+      }
+     ],
+     "broadcasts": [
+      {
+       "market": "national",
+       "names": [
+        "Peacock"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401879196",
+   "name": "Brentford at Ipswich Town",
+   "date": "2026-12-26T15:00Z",
+   "status": {
+    "type": {
+     "state": "pre"
+    }
+   },
+   "competitions": [
+    {
+     "id": "401879196",
+     "competitors": [
+      {
+       "id": "373",
+       "homeAway": "home",
+       "team": {
+        "id": "373",
+        "displayName": "Ipswich Town",
+        "shortDisplayName": "Ipswich",
+        "abbreviation": "IPS",
+        "name": "Ipswich Town",
+        "location": "Ipswich Town"
+       }
+      },
+      {
+       "id": "337",
+       "homeAway": "away",
+       "team": {
+        "id": "337",
+        "displayName": "Brentford",
+        "shortDisplayName": "Brentford",
+        "abbreviation": "BRE",
+        "name": "Brentford",
+        "location": "Brentford"
+       }
+      }
+     ],
+     "broadcasts": [
+      {
+       "market": "national",
+       "names": [
+        "Peacock"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401878731",
+   "name": "AFC Bournemouth at Tottenham Hotspur",
+   "date": "2026-12-26T15:00Z",
+   "status": {
+    "type": {
+     "state": "pre"
+    }
+   },
+   "competitions": [
+    {
+     "id": "401878731",
+     "competitors": [
+      {
+       "id": "367",
+       "homeAway": "home",
+       "team": {
+        "id": "367",
+        "displayName": "Tottenham Hotspur",
+        "shortDisplayName": "Spurs",
+        "abbreviation": "TOT",
+        "name": "Tottenham Hotspur",
+        "location": "Tottenham Hotspur"
+       }
+      },
+      {
+       "id": "349",
+       "homeAway": "away",
+       "team": {
+        "id": "349",
+        "displayName": "AFC Bournemouth",
+        "shortDisplayName": "Bournemouth",
+        "abbreviation": "BOU",
+        "name": "AFC Bournemouth",
+        "location": "AFC Bournemouth"
+       }
+      }
+     ],
+     "broadcasts": [
+      {
+       "market": "national",
+       "names": [
+        "Peacock"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401878733",
+   "name": "Liverpool at Hull City",
+   "date": "2026-12-26T17:30Z",
+   "status": {
+    "type": {
+     "state": "pre"
+    }
+   },
+   "competitions": [
+    {
+     "id": "401878733",
+     "competitors": [
+      {
+       "id": "306",
+       "homeAway": "home",
+       "team": {
+        "id": "306",
+        "displayName": "Hull City",
+        "shortDisplayName": "Hull",
+        "abbreviation": "HUL",
+        "name": "Hull City",
+        "location": "Hull City"
+       }
+      },
+      {
+       "id": "364",
+       "homeAway": "away",
+       "team": {
+        "id": "364",
+        "displayName": "Liverpool",
+        "shortDisplayName": "Liverpool",
+        "abbreviation": "LIV",
+        "name": "Liverpool",
+        "location": "Liverpool"
+       }
+      }
+     ],
+     "broadcasts": [
+      {
+       "market": "national",
+       "names": [
+        "NBC",
+        "Universo",
+        "Tele"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401878732",
+   "name": "Manchester City at Newcastle United",
+   "date": "2026-12-26T20:00Z",
+   "status": {
+    "type": {
+     "state": "pre"
+    }
+   },
+   "competitions": [
+    {
+     "id": "401878732",
+     "competitors": [
+      {
+       "id": "361",
+       "homeAway": "home",
+       "team": {
+        "id": "361",
+        "displayName": "Newcastle United",
+        "shortDisplayName": "Newcastle",
+        "abbreviation": "NEW",
+        "name": "Newcastle United",
+        "location": "Newcastle United"
+       }
+      },
+      {
+       "id": "382",
+       "homeAway": "away",
+       "team": {
+        "id": "382",
+        "displayName": "Manchester City",
+        "shortDisplayName": "Man City",
+        "abbreviation": "MNC",
+        "name": "Manchester City",
+        "location": "Manchester City"
+       }
+      }
+     ],
+     "broadcasts": [
+      {
+       "market": "national",
+       "names": [
+        "NBC",
+        "Tele",
+        "Universo"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
