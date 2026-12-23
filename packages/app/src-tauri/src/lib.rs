@@ -304,6 +304,7 @@ mod sync_provider;
 // Stream probe / IPTV Checker module
 mod stream_probe;
 mod probe_cancel;
+mod redact;
 
 // Streaming EPG parser module
 mod epg_streaming;
@@ -4125,11 +4126,11 @@ async fn post_process_mkv(
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
 
-    debug!("[PostProcessor] Running FFmpeg remux command: {:?}", cmd);
+    debug!("[PostProcessor] Running FFmpeg remux command: {}", redact::text(&format!("{:?}", cmd)));
     let output = cmd.output().await
         .map_err(|e| format!("Failed to run FFmpeg post-processor: {}", e))?;
     if !output.status.success() {
-        let err_msg = String::from_utf8_lossy(&output.stderr);
+        let err_msg = redact::text(&String::from_utf8_lossy(&output.stderr));
         error!("[PostProcessor] FFmpeg conversion failed: {}", err_msg);
         return Err(format!("FFmpeg remux failed: {}", err_msg));
     }
@@ -4144,25 +4145,6 @@ async fn post_process_mkv(
     }
 
     Ok(())
-}
-
-/// Mask Xtream credentials (`/series|movie|live/<user>/<pass>/...`) and query strings for logging.
-fn redact_url(url: &str) -> String {
-    let base = url.split('?').next().unwrap_or(url);
-    let parts: Vec<&str> = base.split('/').collect();
-    let mut out: Vec<String> = Vec::with_capacity(parts.len());
-    let mut i = 0;
-    while i < parts.len() {
-        out.push(parts[i].to_string());
-        if matches!(parts[i], "series" | "movie" | "live" | "timeshift") && i + 2 < parts.len() {
-            out.push("<user>".to_string());
-            out.push("<pass>".to_string());
-            i += 3;
-            continue;
-        }
-        i += 1;
-    }
-    out.join("/")
 }
 
 #[tauri::command]
@@ -4181,7 +4163,7 @@ async fn download_media(
 
     let extract_subtitles = request.extract_subtitles;
 
-    info!("[Downloader] Starting id={} title='{}' url={} ua={:?} duration={:?}", id, title, redact_url(&url), user_agent, duration_secs);
+    info!("[Downloader] Starting id={} title='{}' url={} ua={:?} duration={:?}", id, title, redact::url(&url), user_agent, duration_secs);
     if url.trim().is_empty() {
         return Err("Download URL is empty".to_string());
     }
@@ -4493,7 +4475,7 @@ async fn ffmpeg_download(
                 match line_res {
                     Ok(Some(line)) => {
                         if line.contains("rror") || line.contains("Invalid") || line.contains("HTTP") {
-                            warn!("[ffmpeg] {}", line.split(' ').map(|w| if w.contains("://") { redact_url(w) } else { w.to_string() }).collect::<Vec<_>>().join(" "));
+                            warn!("[ffmpeg] {}", line.split(' ').map(|w| if w.contains("://") { redact::url(w) } else { w.to_string() }).collect::<Vec<_>>().join(" "));
                         }
                         // Try to parse "Duration: hh:mm:ss" if we don't have a duration yet
                         if resolved_duration_secs.is_none() || resolved_duration_secs == Some(0) {
@@ -4790,13 +4772,7 @@ async fn do_download(
         }
 
         let res = req.send().await.map_err(|e| {
-            // reqwest's Display hides the cause (DNS, connect, TLS); walk the chain
-            let mut msg = format!("HTTP request failed: {}", e);
-            let mut src = std::error::Error::source(&e);
-            while let Some(s) = src {
-                msg.push_str(&format!(": {}", s));
-                src = s.source();
-            }
+            let msg = format!("HTTP request failed: {}", redact::request_error(e));
             warn!("[Downloader] {}", msg);
             DownloadError::Failed(msg)
         })?;
@@ -4808,7 +4784,7 @@ async fn do_download(
             .to_string();
         info!(
             "[Downloader] '{}' HTTP {} content-type='{}' content-length={:?} final-url={}",
-            title, res.status(), content_type, res.content_length(), redact_url(res.url().as_str())
+            title, res.status(), content_type, res.content_length(), redact::url(res.url().as_str())
         );
         if !res.status().is_success() {
             return Err(DownloadError::Failed(format!("Server returned HTTP status {}", res.status())));
@@ -4819,7 +4795,7 @@ async fn do_download(
         let ct_lower = content_type.to_lowercase();
         if ct_lower.starts_with("text/") || ct_lower.contains("json") {
             // Surface what the server actually said (connection limit, block page, login redirect...).
-            let final_url = redact_url(res.url().as_str());
+            let final_url = redact::url(res.url().as_str());
             let mut res = res;
             let body = match res.chunk().await {
                 Ok(Some(b)) => String::from_utf8_lossy(&b[..b.len().min(4096)]).to_string(),
@@ -4837,7 +4813,7 @@ async fn do_download(
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ");
-            let snippet: String = text.chars().take(200).collect();
+            let snippet: String = redact::text(&text).chars().take(200).collect();
             warn!("[Downloader] '{}' got non-video response from {} ({}): {}", title, final_url, content_type, snippet);
             let page_msg = format!(
                 "Server returned '{}' instead of a video: {}",
@@ -4888,7 +4864,7 @@ async fn do_download(
                 item_opt = stream.next() => {
                     match item_opt {
                         Some(item) => {
-                            let chunk = item.map_err(|e| DownloadError::Failed(format!("Network error: {}", e)))?;
+                            let chunk = item.map_err(|e| DownloadError::Failed(format!("Network error: {}", redact::request_error(e))))?;
                             file.write_all(&chunk).await.map_err(|e| DownloadError::Failed(format!("Write failed: {}", e)))?;
                             bytes_written += chunk.len() as u64;
 
