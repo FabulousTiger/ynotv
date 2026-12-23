@@ -83,6 +83,20 @@ describe('rankEventStreams on SQLite', () => {
     sqlite.exec(`DELETE FROM channels WHERE stream_id LIKE 'T%' OR stream_id = 'PL1'`);
   });
 
+  it('keeps the Norwegian rights channel behind more US lookalikes than the pre-select cap', async () => {
+    const ins = sqlite.prepare(`INSERT INTO channels VALUES (?, ?, NULL, 'uk1', '["20"]', 1)`);
+    sqlite.exec('BEGIN');
+    for (let i = 0; i < 8100; i++) ins.run(`N${i}`, `US: NBC ${i} LOCAL`);
+    sqlite.exec('COMMIT');
+    sqlite.prepare(`INSERT INTO channels VALUES ('VPL', 'NO: V SPORT PREMIER LEAGUE 1', NULL, 'no1', '["10"]', 1)`).run();
+    try {
+      const ranked = await rankEventStreams(event, [], { sourceIds: ['no1', 'uk1'], categoryIds: ['10', '20'] }, 15, []);
+      expect(ranked.find((c) => c.stream_id === 'VPL')?.matchReason).toBe('Rights NO: Viaplay');
+    } finally {
+      sqlite.exec(`DELETE FROM channels WHERE stream_id LIKE 'N%' OR stream_id = 'VPL'`);
+    }
+  });
+
   it('keeps the matching channel when one unrelated channel has a large timeshift', async () => {
     // A 6 h shift on one channel used to widen every channel's window, and the 6000-row cap cut the match off.
     const kickoff = event.startTime.getTime();

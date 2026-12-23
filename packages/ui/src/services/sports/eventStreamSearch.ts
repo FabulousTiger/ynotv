@@ -87,20 +87,33 @@ async function broadcasterChannels(
   listedBases: Set<string> = new Set()
 ): Promise<StoredChannel[]> {
   const families = tables.broadcasters.filter((b) => familyIds.has(b.id));
-  const patterns = [...new Set(families.flatMap((b) => b.channelPatterns))];
-  if (patterns.length === 0) return [];
-  const likes: string[] = [];
-  const params: string[] = [];
-  for (const p of patterns) {
-    const like = `%${p.replace(/ plus\b/g, '%').replace(/\s+/g, '_')}%`;
-    likes.push('c.name LIKE ?', 'c.alias LIKE ?');
-    params.push(like, like);
-  }
+  // One pre-select per user country and one for the rest, so US lookalikes can't use up the row cap.
+  const groups = [...tables.countries.map((c) => families.filter((b) => b.country === c)), families.filter((b) => !tables.countries.includes(b.country))];
   const s = scopeSql(scope);
-  const rows = await db.query<StoredChannel>(
-    `SELECT c.* FROM channels c WHERE (${likes.join(' OR ')}) AND ${s.sql} LIMIT ${MAX_PRESELECT}`,
-    [...params, ...s.params]
-  );
+  const rows: StoredChannel[] = [];
+  const seenIds = new Set<string>();
+  for (const group of groups) {
+    const patterns = [...new Set(group.flatMap((b) => b.channelPatterns))];
+    if (patterns.length === 0) continue;
+    const likes: string[] = [];
+    const params: string[] = [];
+    for (const p of patterns) {
+      const like = `%${p.replace(/ plus\b/g, '%').replace(/\s+/g, '_')}%`;
+      likes.push('c.name LIKE ?', 'c.alias LIKE ?');
+      params.push(like, like);
+    }
+    const found = await db.query<StoredChannel>(
+      `SELECT c.* FROM channels c WHERE (${likes.join(' OR ')}) AND ${s.sql} LIMIT ${MAX_PRESELECT}`,
+      [...params, ...s.params]
+    );
+    for (const ch of found) {
+      if (!seenIds.has(ch.stream_id)) {
+        seenIds.add(ch.stream_id);
+        rows.push(ch);
+      }
+    }
+  }
+  if (rows.length === 0) return [];
   const rankOf = regionOrder(tables.countries);
   const kept: { ch: StoredChannel; rank: number; country: string; listed: boolean }[] = [];
   for (const ch of rows) {
