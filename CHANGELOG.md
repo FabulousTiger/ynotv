@@ -8,6 +8,9 @@
 - **Provider in multiview** - Each multiview player shows its provider as a coloured corner tag (setting `Show provider tag`), hover or focus shows channel, provider, category and stream state, and two players on the same provider with too few connections get an amber warning.
 - **Provider-only mode** - A setting that hides the Stremio and Nuvio buttons, settings tabs and startup choices. Nothing is deleted; turn it off to bring them back.
 - **Provider tag and category chip** - Every channel shows which provider it comes from as a coloured tag next to its name (guide rows, search results, the channel info overlay and info panes, the channel selector and Favorites), and the info panes also show the category. Pick each provider's colour under `Settings → Sources` (`Tag colour`, with a `Default` option).
+- **Sports: cup competitions** - FA Cup, Carabao Cup, Community Shield, Champions/Europa/Conference League, Super Cup, Club World Cup and the main domestic cups of the listed leagues. Existing settings get the cups of the leagues you already follow, once.
+- **Sports: favourite teams first** - A star next to each team on a match card makes it a favourite; its matches in every competition are listed first in Live and Upcoming.
+- **Sports: TV listings pick the channel** - Suggested channels come from FotMob's Norwegian and UK TV guides (cached for 6 hours), the competition's rights holders, and team names in the guide around kick-off. Each suggestion says why, for example `TV NO: V sport Premier League`, also on the phone remote.
 - **Episode autoplay toggle in the player** - A toggle next to `Stop` turns autoplay of the next episode on or off for the current session (upstream change).
 - **Make Default in the subtitle menu** - Saves the current subtitle choice (or Off) as the global default straight from the playback menu (upstream change).
 
@@ -23,6 +26,7 @@
 - **A one-off failure no longer marks a stream dead for 30 minutes** - Timeouts, refused connections and `provider in use` results are remembered for 2 minutes; other results keep the 30 minute cache.
 - **Streams with no video information no longer rank as alive.**
 - **Categories show up for probed channels** - Category ids stored as text are read correctly.
+- **Sports: team names match better** - Accents (Bodø/Glimt, Vålerenga), "/" separators, short forms (Man City, Spurs, Wolves) and abbreviations match; "Newcastle Jets" no longer matches "Newcastle United".
 
 ## v2.5.8-beta.1 (fork build)
 
