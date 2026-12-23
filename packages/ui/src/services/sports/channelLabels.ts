@@ -81,9 +81,12 @@ function parseDates(raw: string): ChannelLabel['dates'] {
   const out: ChannelLabel['dates'] = [];
   for (const m of raw.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) out.push({ year: +m[1], month: +m[2], day: +m[3] });
   for (const m of raw.matchAll(/(?<![\d:])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d:])/g)) {
-    const day = +m[1];
-    const month = +m[2];
-    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) out.push({ day, month, year: m[3] ? +m[3] % 100 + 2000 : undefined });
+    // Both readings: European d/m and US m/d ("NFL | 1/3 1pm Packers at Lions").
+    const year = m[3] ? +m[3] % 100 + 2000 : undefined;
+    const a = +m[1];
+    const b = +m[2];
+    if (a >= 1 && a <= 31 && b >= 1 && b <= 12) out.push({ day: a, month: b, year });
+    if (a !== b && b >= 1 && b <= 31 && a >= 1 && a <= 12) out.push({ day: b, month: a, year });
   }
   const mon = MONTHS.join('|');
   for (const m of raw.matchAll(new RegExp(`\\b(${mon})[a-z]*\\.?\\s+(\\d{1,2})\\b`, 'gi'))) out.push({ month: MONTHS.indexOf(m[1].toLowerCase().slice(0, 3)) + 1, day: +m[2] });

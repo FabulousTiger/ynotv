@@ -59,6 +59,16 @@ describe('datesFitKickoff', () => {
     expect(datesFitKickoff([{ day: 27, month: 12, year: 2026 }], ko)).toBe(true);
     expect(datesFitKickoff([{ day: 26, month: 12 }], Date.parse('2027-01-09T15:00:00Z'))).toBe(false);
   });
+
+  it('accepts a US month/day name when that reading fits the kick-off', () => {
+    const fits = (name: string, cat: string, ko: string) => datesFitKickoff(p(name, cat).dates, Date.parse(ko));
+    expect(fits('NFL  | 01 - 1/3 1pm Packers at Lions', 'US| NFL PPV', '2027-01-03T18:00:00Z')).toBe(true);
+    expect(fits('NBA | 05 - 1/10 7:30pm Celtics at Knicks', 'US| NBA PPV', '2027-01-11T00:30:00Z')).toBe(true);
+    expect(fits('NFL  | 02 - 12/25 1pm Packers at Bears', 'US| NFL PPV', '2026-12-25T18:00:00Z')).toBe(true);
+    expect(fits('NFL  | 02 - 12/25 1pm Packers at Bears', 'US| NFL PPV', '2027-01-09T18:00:00Z')).toBe(false);
+    expect(fits('EPL 03: 15:00 Fulham vs Brighton 26/12', 'UK| PPV EVENT', '2026-12-26T15:00:00Z')).toBe(true);
+    expect(fits('EPL 03: 15:00 Fulham vs Brighton 26/12', 'UK| PPV EVENT', '2027-01-03T15:00:00Z')).toBe(false);
+  });
 });
 
 describe('language', () => {
