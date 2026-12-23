@@ -16,6 +16,7 @@ import {
   getCachedGameStreams,
   setCachedGameStreams,
   queuePrefetchGameStreams,
+  type RankedChannel,
 } from '../../services/sports/gameStreamSearcher';
 import { applyTvFocus } from '../../services/spatialNavigation';
 import { useUIStore } from '../../stores/uiStore';
@@ -314,7 +315,7 @@ export function MiniGameCard({
   const awayLinks = useTeamLinks(event.league.id, event.awayTeam.id);
 
   const [isSearching, setIsSearching] = useState(false);
-  const [localSearchChannels, setLocalSearchChannels] = useState<StoredChannel[] | null>(null);
+  const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(null);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const setCardRef = useCallback(
@@ -367,7 +368,7 @@ export function MiniGameCard({
         return;
       }
 
-      const results = await searchGameStreams(queries, event.league.id, 15);
+      const results = await searchGameStreams(queries, event.league.id, 15, event);
       setCachedGameStreams(cacheKey, results);
       setLocalSearchChannels(results);
     } catch (err) {
@@ -376,7 +377,7 @@ export function MiniGameCard({
     } finally {
       setIsSearching(false);
     }
-  }, [event.id, event.homeTeam.name, event.awayTeam.name, event.league.id, event.title, localSearchChannels]);
+  }, [event, localSearchChannels]);
 
   const handlePlayLinked = useCallback(async (link: TeamChannelLink) => {
     try {
@@ -501,10 +502,11 @@ export function MiniGameCard({
                       e.stopPropagation();
                       onPlayChannel(channel);
                     }}
-                    title={channel.name}
+                    title={channel.matchReason ? `${channel.name} · ${channel.matchReason}` : channel.name}
                   >
                     <span className="slg-stream-icon">📺</span>
                     <span className="slg-stream-name">{channel.alias || channel.name}</span>
+                    {channel.matchReason && <span className="gc-match-reason">{channel.matchReason}</span>}
                     {isActive && <span className="slg-stream-playing">●</span>}
                   </button>
                 );
@@ -675,7 +677,7 @@ export function SportsLiveGameSidebar({
     if (!startupReady || liveEvents.length === 0) return;
     for (const e of liveEvents) {
       const queries = buildTeamSearchQueries(e.homeTeam.name, e.awayTeam.name, e.league.id, e.title);
-      queuePrefetchGameStreams(e.id, queries, e.league.id, 15);
+      queuePrefetchGameStreams(e.id, queries, e.league.id, 15, e);
     }
   }, [startupReady, liveEvents]);
 

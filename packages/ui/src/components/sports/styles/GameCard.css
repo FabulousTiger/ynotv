@@ -507,6 +507,36 @@
   box-shadow: 0 0 8px rgba(59, 130, 246, 0.35);
 }
 
+.gc-fav-star {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--text-secondary, #8899aa);
+  opacity: 0.6;
+}
+
+.gc-fav-star:hover,
+.gc-fav-star:focus-visible {
+  opacity: 1;
+}
+
+.gc-fav-star.active {
+  color: var(--accent-color, #3b82f6);
+  opacity: 1;
+}
+
+/* Why a found stream is suggested (TV listing, EPG title, rights holder) */
+.gc-match-reason {
+  display: block;
+  font-size: 9px;
+  font-weight: 500;
+  opacity: 0.7;
+  letter-spacing: 0;
+}
+
 .gc-channel-more {
   font-size: 10px;
   font-weight: 600;

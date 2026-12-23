@@ -25,7 +25,7 @@ import {
 } from '../../services/sports';
 import { db, type StoredChannel, type TeamChannelLink } from '../../db';
 import { useTeamLinks } from '../../stores/teamChannelLinksStore';
-import { searchGameStreams } from '../../services/sports/gameStreamSearcher';
+import { searchGameStreams, type RankedChannel } from '../../services/sports/gameStreamSearcher';
 import { buildTeamSearchQuery, buildTeamSearchQueries } from '../../services/sports/teamChannelMatcher';
 import { TeamDetail } from './TeamDetail';
 import { GameDetail } from './GameDetail';
@@ -192,13 +192,13 @@ interface SortableFavoriteCardProps {
   searchQuery: string;
   searchQueries?: string[];
   isSearching: boolean;
-  streamsList: StoredChannel[] | null | undefined;
+  streamsList: RankedChannel[] | null | undefined;
   epgClockFormat: string;
   onSelectTeam: (team: SportsTeam) => void;
   onTogglePin: (teamId: string, leagueId?: string) => void;
   onRemove: (teamId: string, leagueId?: string) => void;
   onSearchClick: (query: string) => void;
-  onToggleInlineStreams: (cardKey: string, query: string | string[], leagueId?: string) => void;
+  onToggleInlineStreams: (cardKey: string, query: string | string[], leagueId?: string, event?: SportsEvent) => void;
   onStreamClick: (channel: StoredChannel) => void;
   dropIndicator?: 'above' | 'below' | null;
 }
@@ -420,7 +420,7 @@ const SortableFavoriteCard = memo(
           className={`favorite-action-text-btn list-btn ${streamsList && streamsList.length > 0 ? 'active' : ''}`}            title={streamsList ? i18n.t('sports:hideStreams') : i18n.t('sports:findMatchingLiveStreams')}
           onClick={(e) => {
             e.stopPropagation();
-            onToggleInlineStreams(cardKey, searchQueries || searchQuery, team.leagueId || liveEvent?.league?.id || nextEvent?.league?.id);
+            onToggleInlineStreams(cardKey, searchQueries || searchQuery, team.leagueId || liveEvent?.league?.id || nextEvent?.league?.id, liveEvent || nextEvent || undefined);
           }}
         >
           {isSearching ? (
@@ -456,6 +456,7 @@ const SortableFavoriteCard = memo(
                 >
                   <span className="favorite-stream-play">▶</span>
                   <span className="favorite-stream-name">{ch.name}</span>
+                  {ch.matchReason && <span className="gc-match-reason">{ch.matchReason}</span>}
                 </button>
               ))}
             </div>
@@ -501,11 +502,11 @@ const YourTeamsTodayCard = memo(
   isLive: boolean;
   epgClockFormat?: string;
   searchingKeys: Record<string, boolean>;
-  inlineStreams: Record<string, StoredChannel[] | null>;
+  inlineStreams: Record<string, RankedChannel[] | null>;
   onSelectEvent: (event: SportsEvent) => void;
   onChannelClick: (channelName: string) => void;
   onPlayChannel?: (channel: any) => void;
-  onToggleInlineStreams: (cardKey: string, query: string | string[], leagueId?: string) => void;
+  onToggleInlineStreams: (cardKey: string, query: string | string[], leagueId?: string, event?: SportsEvent) => void;
   onStreamClick: (ch: StoredChannel) => void;
 }) {
   const cardKey = `today-${event.id}`;
@@ -596,7 +597,7 @@ const YourTeamsTodayCard = memo(
           title={streamsList ? i18n.t('sports:hideStreams') : i18n.t('sports:listStreamsForGame')}
           onClick={(e) => {
             e.stopPropagation();
-            onToggleInlineStreams(cardKey, searchQueries, leagueId);
+            onToggleInlineStreams(cardKey, searchQueries, leagueId, event);
           }}
         >
           {isSearching ? (
@@ -632,6 +633,7 @@ const YourTeamsTodayCard = memo(
                 >
                   <span className="favorite-stream-play">▶</span>
                   <span className="favorite-stream-name">{ch.name}</span>
+                  {ch.matchReason && <span className="gc-match-reason">{ch.matchReason}</span>}
                 </button>
               ))}
             </div>
@@ -696,7 +698,7 @@ export function FavoritesTab({ onSearchChannels, onPlayChannel, onSetTab }: Favo
   });
 
   // Inline stream search results & loading states per card key
-  const [inlineStreams, setInlineStreams] = useState<Record<string, StoredChannel[] | null>>({});
+  const [inlineStreams, setInlineStreams] = useState<Record<string, RankedChannel[] | null>>({});
   const [searchingKeys, setSearchingKeys] = useState<Record<string, boolean>>({});
 
   const { liveLeagues, loaded, loadSettings } = useSportsSettingsStore();
@@ -841,7 +843,7 @@ export function FavoritesTab({ onSearchChannels, onPlayChannel, onSetTab }: Favo
     }
   };
 
-  const toggleInlineStreams = useCallback(async (cardKey: string, searchQuery: string | string[], leagueId?: string) => {
+  const toggleInlineStreams = useCallback(async (cardKey: string, searchQuery: string | string[], leagueId?: string, event?: SportsEvent) => {
     if (inlineStreams[cardKey] !== undefined && inlineStreams[cardKey] !== null) {
       // Toggle hide
       setInlineStreams((prev) => ({ ...prev, [cardKey]: null }));
@@ -850,7 +852,8 @@ export function FavoritesTab({ onSearchChannels, onPlayChannel, onSetTab }: Favo
 
     setSearchingKeys((prev) => ({ ...prev, [cardKey]: true }));
     try {
-      const results = await searchGameStreams(searchQuery, leagueId, 15);
+      // Use the fixture's own league (a cup tie) so its listings and rights holders apply.
+      const results = await searchGameStreams(searchQuery, event?.league?.id || leagueId, 15, event);
       setInlineStreams((prev) => ({ ...prev, [cardKey]: results }));
     } finally {
       setSearchingKeys((prev) => ({ ...prev, [cardKey]: false }));

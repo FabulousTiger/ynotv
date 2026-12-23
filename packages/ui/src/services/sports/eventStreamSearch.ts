@@ -1,0 +1,223 @@
+// Database side of the fixture search: gathers candidate channels (legacy hits, listed and
+// default broadcaster channels, EPG titles naming the teams around kick-off), loads their
+// programmes with timeshift and title overrides applied, and hands them to rankCandidates.
+
+import type { SportsEvent } from '@ynotv/core';
+import { db, type StoredChannel } from '../../db';
+import { parseCategoryIds } from './teamChannelMatcher';
+import { teamAliases, likePatternsFor } from './teamNames';
+import { getEventListings, type EventListing } from './tvListings';
+import {
+  BROADCASTER_OVERRIDES_PREF,
+  type BroadcasterTables,
+  broadcastersForListingName,
+  mergeBroadcasterTables,
+  parseBroadcasterOverrides,
+} from './broadcasters';
+import { rankCandidates, type Candidate, type RankedChannel, type WindowProgram } from './streamRanking';
+
+export interface SearchScope {
+  sourceIds: string[];
+  categoryIds: string[];
+}
+
+const HOUR = 60 * 60 * 1000;
+const MAX_CANDIDATES = 600;
+
+let tablesPromise: Promise<BroadcasterTables> | null = null;
+
+/** Broadcaster tables with the user's overrides (pref 'sports_broadcaster_overrides', JSON). */
+export function loadBroadcasterTables(): Promise<BroadcasterTables> {
+  if (!tablesPromise) {
+    tablesPromise = db.prefs
+      .get(BROADCASTER_OVERRIDES_PREF)
+      .then((p: any) => mergeBroadcasterTables(parseBroadcasterOverrides(p?.value)))
+      .catch(() => mergeBroadcasterTables(null));
+  }
+  return tablesPromise;
+}
+
+export function resetBroadcasterTables(): void {
+  tablesPromise = null;
+}
+
+function inList(n: number): string {
+  return Array.from({ length: n }, () => '?').join(',');
+}
+
+// Effective start/end after source + channel timeshift, as in the EPG editor query.
+const SHIFT = `(IFNULL(sm.epg_timeshift_hours, 0) + IFNULL(co.timeshift_hours, 0))`;
+const EFFECTIVE = (col: 'start' | 'end') =>
+  `COALESCE(o.${col}, CASE WHEN ${SHIFT} = 0 THEN p.${col} ELSE strftime('%Y-%m-%dT%H:%M:%SZ', p.${col}, CAST(${SHIFT} * 60 AS INTEGER) || ' minutes') END)`;
+
+async function maxShiftHours(): Promise<number> {
+  try {
+    const rows = await db.query<{ s: number | null; c: number | null }>(
+      `SELECT (SELECT MAX(ABS(IFNULL(epg_timeshift_hours, 0))) FROM sourcesMeta) AS s,
+              (SELECT MAX(ABS(IFNULL(timeshift_hours, 0))) FROM epg_channel_overrides) AS c`
+    );
+    return Math.min(48, Number(rows[0]?.s || 0) + Number(rows[0]?.c || 0));
+  } catch {
+    return 0;
+  }
+}
+
+function scopeSql(scope: SearchScope): { sql: string; params: string[] } {
+  return {
+    sql: `c.source_id IN (${inList(scope.sourceIds.length)}) AND (c.enabled IS NULL OR c.enabled != 0)
+      AND EXISTS (SELECT 1 FROM json_each(c.category_ids) cat WHERE cat.value IN (${inList(scope.categoryIds.length)}))`,
+    params: [...scope.sourceIds, ...scope.categoryIds],
+  };
+}
+
+/** Channels whose name matches a broadcaster pattern (listed or default rights holder). */
+async function broadcasterChannels(patterns: string[], scope: SearchScope): Promise<StoredChannel[]> {
+  if (patterns.length === 0) return [];
+  const likes: string[] = [];
+  const params: string[] = [];
+  for (const p of patterns) {
+    const like = `%${p.replace(/\s+/g, '_')}%`;
+    likes.push('c.name LIKE ?', 'c.alias LIKE ?');
+    params.push(like, like);
+  }
+  const s = scopeSql(scope);
+  return db.query<StoredChannel>(
+    `SELECT c.* FROM channels c WHERE (${likes.join(' OR ')}) AND ${s.sql} LIMIT ${MAX_CANDIDATES}`,
+    [...params, ...s.params]
+  );
+}
+
+interface ProgramRow { stream_id: string; title: string; start: string; end: string }
+
+/** Programmes in [from, to] (effective times) for the given channels, or naming the teams when ids is null. */
+async function windowPrograms(
+  from: number,
+  to: number,
+  shiftH: number,
+  opts: { streamIds?: string[]; titlePatterns?: string[]; scope: SearchScope }
+): Promise<ProgramRow[]> {
+  const rawFrom = new Date(from - shiftH * HOUR).toISOString();
+  const rawTo = new Date(to + shiftH * HOUR).toISOString();
+  const where: string[] = ['p.start < ?', 'p.end > ?', 'IFNULL(o.is_deleted, 0) = 0'];
+  const params: string[] = [rawTo, rawFrom];
+  let join = '';
+  if (opts.streamIds) {
+    if (opts.streamIds.length === 0) return [];
+    where.push(`p.stream_id IN (${inList(opts.streamIds.length)})`);
+    params.push(...opts.streamIds);
+  } else if (opts.titlePatterns && opts.titlePatterns.length > 0) {
+    const likes = opts.titlePatterns.map(() => '(p.title LIKE ? OR o.title LIKE ?)');
+    where.push(`(${likes.join(' OR ')})`);
+    for (const t of opts.titlePatterns) params.push(t, t);
+    const s = scopeSql(opts.scope);
+    join = 'INNER JOIN channels c ON c.stream_id = p.stream_id';
+    where.push(s.sql);
+    params.push(...s.params);
+  } else {
+    return [];
+  }
+  const synced = await db.query<ProgramRow>(
+    `SELECT p.stream_id AS stream_id, COALESCE(o.title, p.title) AS title, ${EFFECTIVE('start')} AS start, ${EFFECTIVE('end')} AS end
+     FROM programs p ${join}
+     LEFT JOIN sourcesMeta sm ON sm.source_id = p.source_id
+     LEFT JOIN epg_channel_overrides co ON co.stream_id = p.stream_id
+     LEFT JOIN epg_program_overrides o ON o.id = p.id AND o.is_custom = 0
+     WHERE ${where.join(' AND ')} LIMIT 6000`,
+    params
+  );
+  let custom: ProgramRow[] = [];
+  if (opts.streamIds) {
+    custom = await db.query<ProgramRow>(
+      `SELECT stream_id, title, start, end FROM epg_program_overrides
+       WHERE is_custom = 1 AND IFNULL(is_deleted, 0) = 0 AND start < ? AND end > ? AND stream_id IN (${inList(opts.streamIds.length)})`,
+      [new Date(to).toISOString(), new Date(from).toISOString(), ...opts.streamIds]
+    ).catch(() => []);
+  }
+  return [...synced, ...custom];
+}
+
+function toWindowProgram(r: ProgramRow): WindowProgram | null {
+  const start = Date.parse(r.start);
+  const end = Date.parse(r.end);
+  return Number.isFinite(start) && Number.isFinite(end) ? { title: r.title || '', start, end } : null;
+}
+
+export function listingCountries(event: SportsEvent, tables: BroadcasterTables): string[] {
+  return event.league?.sport === 'soccer' ? tables.countries : [];
+}
+
+export async function rankEventStreams(
+  event: SportsEvent,
+  legacy: StoredChannel[],
+  scope: SearchScope,
+  limit: number,
+  listingsOverride?: EventListing[]
+): Promise<RankedChannel[]> {
+  try {
+    const tables = await loadBroadcasterTables();
+    const kickoff = new Date(event.startTime).getTime();
+    const ev = { start: kickoff, home: event.homeTeam.name, away: event.awayTeam.name, leagueId: event.league?.id };
+    const listings = listingsOverride ?? await getEventListings(ev, listingCountries(event, tables));
+
+    // Channel-name patterns of every broadcaster that may carry the match.
+    const familyIds = new Set<string>();
+    for (const l of listings) for (const n of l.broadcasters) for (const b of broadcastersForListingName(n, l.country, tables)) familyIds.add(b.id);
+    for (const row of Object.values(tables.competitions[event.league?.id || ''] || {})) for (const id of row) familyIds.add(id);
+    const patterns = tables.broadcasters.filter((b) => familyIds.has(b.id)).flatMap((b) => b.channelPatterns);
+
+    const shiftH = await maxShiftHours();
+    const from = kickoff - 30 * 60 * 1000;
+    const to = kickoff + 2 * HOUR;
+    const titlePatterns = [...teamAliases(event.homeTeam.name), ...teamAliases(event.awayTeam.name)]
+      .filter((a) => a.length >= 4)
+      .flatMap(likePatternsFor)
+      .slice(0, 40);
+
+    const [familyChannels, titleRows] = await Promise.all([
+      broadcasterChannels(patterns, scope).catch(() => [] as StoredChannel[]),
+      windowPrograms(from, to, shiftH, { titlePatterns, scope }).catch(() => [] as ProgramRow[]),
+    ]);
+
+    const byId = new Map<string, Candidate>();
+    for (const ch of legacy) byId.set(ch.stream_id, { channel: ch, programs: [], legacyHit: true });
+    for (const ch of familyChannels) if (!byId.has(ch.stream_id)) byId.set(ch.stream_id, { channel: ch, programs: [] });
+    const titleIds = [...new Set(titleRows.map((r) => r.stream_id))].filter((id) => !byId.has(id)).slice(0, MAX_CANDIDATES);
+    if (titleIds.length > 0) {
+      const rows = await db.query<StoredChannel>(
+        `SELECT * FROM channels WHERE stream_id IN (${inList(titleIds.length)})`,
+        titleIds
+      ).catch(() => [] as StoredChannel[]);
+      for (const ch of rows) byId.set(ch.stream_id, { channel: ch, programs: [] });
+    }
+
+    const ids = [...byId.keys()].slice(0, MAX_CANDIDATES * 2);
+    const progRows = await windowPrograms(from, to, shiftH, { streamIds: ids, scope }).catch(() => [] as ProgramRow[]);
+    for (const r of progRows) {
+      const wp = toWindowProgram(r);
+      if (wp) byId.get(r.stream_id)?.programs.push(wp);
+    }
+
+    const categoryNames = await loadCategoryNames(scope);
+    for (const cand of byId.values()) {
+      const first = parseCategoryIds(cand.channel.category_ids as any)[0];
+      cand.categoryName = first ? categoryNames.get(first) : undefined;
+    }
+
+    return rankCandidates([...byId.values()], ev, listings, tables).slice(0, limit);
+  } catch (err) {
+    console.error('[eventStreamSearch] ranking failed, using plain results:', err);
+    return legacy.slice(0, limit);
+  }
+}
+
+async function loadCategoryNames(scope: SearchScope): Promise<Map<string, string>> {
+  try {
+    const rows = await db.query<{ category_id: string | number; category_name: string }>(
+      `SELECT category_id, category_name FROM categories WHERE source_id IN (${inList(scope.sourceIds.length)})`,
+      scope.sourceIds
+    );
+    return new Map(rows.map((r) => [String(r.category_id), r.category_name || '']));
+  } catch {
+    return new Map();
+  }
+}

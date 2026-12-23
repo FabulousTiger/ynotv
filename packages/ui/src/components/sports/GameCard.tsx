@@ -5,12 +5,13 @@ import { formatEventTime } from '../../services/sports';
 import { db } from '../../db';
 import type { StoredChannel, TeamChannelLink } from '../../db';
 import { splitTeamName, buildTeamSearchQuery, buildTeamSearchQueries } from '../../services/sports/teamChannelMatcher';
-import { searchGameStreams } from '../../services/sports/gameStreamSearcher';
+import { searchGameStreams, type RankedChannel } from '../../services/sports/gameStreamSearcher';
 import { useTeamChannelLinks, useTeamLinks } from '../../stores/teamChannelLinksStore';
 import { useSportsSelectedChannels, useSetSportsSelectedChannel, useEpgClockFormat } from '../../stores/uiStore';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import './styles/GameCard.css';
+import { FavoriteTeamStar } from './FavoriteTeamStar';
 
 function getInitials(name: string): string {
   return name
@@ -215,7 +216,7 @@ interface GameCardProps {
   compact?: boolean;
 }
 
-const inlineSearchCache = new Map<string, StoredChannel[]>();
+const inlineSearchCache = new Map<string, RankedChannel[]>();
 
 // Signature of everything GameCard renders — used by the memo comparator so a
 // poll that didn't change a card's displayed data skips re-rendering it.
@@ -253,7 +254,7 @@ export const GameCard = memo(
   const sport = event.league.sport.toLowerCase();
 
   const [isSearching, setIsSearching] = useState(false);
-  const [localSearchChannels, setLocalSearchChannels] = useState<StoredChannel[] | null>(() => inlineSearchCache.get(event.id) || null);
+  const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(() => inlineSearchCache.get(event.id) || null);
 
   const sportsSelectedChannels = useSportsSelectedChannels();
   const setSportsSelectedChannel = useSetSportsSelectedChannel();
@@ -300,7 +301,7 @@ export const GameCard = memo(
     setIsSearching(true);
     try {
       const queries = buildTeamSearchQueries(event.homeTeam.name, event.awayTeam.name, event.league.id, event.title);
-      const results = await searchGameStreams(queries, event.league.id, 15);
+      const results = await searchGameStreams(queries, event.league.id, 15, event);
       inlineSearchCache.set(event.id, results);
       setLocalSearchChannels(results);
     } catch (err) {
@@ -310,7 +311,7 @@ export const GameCard = memo(
     } finally {
       setIsSearching(false);
     }
-  }, [event.id, event.homeTeam.name, event.awayTeam.name, event.league.id, event.title, localSearchChannels]);
+  }, [event, localSearchChannels]);
 
   const getStatusBelow = (): string => {
     if (isScheduled) return '';
@@ -579,6 +580,7 @@ export const GameCard = memo(
             <div className="gc-team-col away">
               <TeamLogo name={event.awayTeam.name} logo={event.awayTeam.logo} size="lg" />
               <TeamNameLabel name={event.awayTeam.name} />
+              <FavoriteTeamStar team={event.awayTeam} leagueId={event.league.id} />
               {onPlayChannel && (
                 <TeamPlayButton links={awayLinks} onPlay={handlePlayLinked} />
               )}
@@ -607,6 +609,7 @@ export const GameCard = memo(
             <div className="gc-team-col home">
               <TeamLogo name={event.homeTeam.name} logo={event.homeTeam.logo} size="lg" />
               <TeamNameLabel name={event.homeTeam.name} />
+              <FavoriteTeamStar team={event.homeTeam} leagueId={event.league.id} />
               {onPlayChannel && (
                 <TeamPlayButton links={homeLinks} onPlay={handlePlayLinked} />
               )}
@@ -702,8 +705,10 @@ export const GameCard = memo(
                   onChannelClick?.(channel.name);
                 }
               }}
+              title={channel.matchReason || channel.name}
             >
               {channel.name}
+              {channel.matchReason && <span className="gc-match-reason">{channel.matchReason}</span>}
             </button>
           ))}
         </div>

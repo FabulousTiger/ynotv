@@ -2,22 +2,27 @@ import { db, type StoredChannel } from '../../db';
 import { buildSearchQueryClauses } from '../../utils/searchNormalization';
 import { useLeagueSearchConfigStore } from '../../stores/leagueSearchConfigStore';
 import { useUIStore } from '../../stores/uiStore';
+import type { SportsEvent } from '@ynotv/core';
+import { rankEventStreams } from './eventStreamSearch';
+import type { RankedChannel } from './streamRanking';
+
+export type { RankedChannel };
 
 interface CacheEntry {
-  channels: StoredChannel[];
+  channels: RankedChannel[];
   timestamp: number;
 }
 
 // In-memory cache for game streams (persists throughout session until sources re-sync)
 const streamSearchCache = new Map<string, CacheEntry>();
 
-export function getCachedGameStreams(cacheKey: string): StoredChannel[] | null {
+export function getCachedGameStreams(cacheKey: string): RankedChannel[] | null {
   const entry = streamSearchCache.get(cacheKey);
   if (!entry) return null;
   return entry.channels;
 }
 
-export function setCachedGameStreams(cacheKey: string, channels: StoredChannel[]): void {
+export function setCachedGameStreams(cacheKey: string, channels: RankedChannel[]): void {
   streamSearchCache.set(cacheKey, {
     channels,
     timestamp: Date.now(),
@@ -46,12 +51,13 @@ interface PrefetchItem {
   leagueId: string;
   limit: number;
   priority: boolean;
-  resolve: (channels: StoredChannel[]) => void;
+  event?: SportsEvent;
+  resolve: (channels: RankedChannel[]) => void;
 }
 
 let isPrefetching = false;
 const prefetchQueue: PrefetchItem[] = [];
-const queuedSearches = new Map<string, Promise<StoredChannel[]>>();
+const queuedSearches = new Map<string, Promise<RankedChannel[]>>();
 
 const prefetchKey = (eventId: string, query: string | string[], leagueId: string) =>
   `${eventId}_${Array.isArray(query) ? query.join('||') : query}_${leagueId}`;
@@ -61,11 +67,12 @@ export function queuePrefetchGameStreams(
   eventId: string,
   query: string | string[],
   leagueId: string,
-  limit = 15
+  limit = 15,
+  event?: SportsEvent
 ): void {
   const key = prefetchKey(eventId, query, leagueId);
   if (getCachedGameStreams(key) || queuedSearches.has(key)) return;
-  enqueueGameStreamSearch(eventId, query, leagueId, limit, false);
+  enqueueGameStreamSearch(eventId, query, leagueId, limit, false, event);
 }
 
 /**
@@ -78,8 +85,8 @@ export function getGameStreamsForEvent(
   eventId: string,
   query: string | string[],
   leagueId: string,
-  opts?: { limit?: number; priority?: boolean }
-): Promise<StoredChannel[]> {
+  opts?: { limit?: number; priority?: boolean; event?: SportsEvent }
+): Promise<RankedChannel[]> {
   const limit = opts?.limit ?? 15;
   const priority = opts?.priority ?? false;
   const key = prefetchKey(eventId, query, leagueId);
@@ -90,7 +97,7 @@ export function getGameStreamsForEvent(
   const existing = queuedSearches.get(key);
   if (existing) return existing.then((channels) => channels.slice(0, limit));
 
-  return enqueueGameStreamSearch(eventId, query, leagueId, 15, priority).then((channels) =>
+  return enqueueGameStreamSearch(eventId, query, leagueId, 15, priority, opts?.event).then((channels) =>
     channels.slice(0, limit)
   );
 }
@@ -100,11 +107,12 @@ function enqueueGameStreamSearch(
   query: string | string[],
   leagueId: string,
   limit: number,
-  priority: boolean
-): Promise<StoredChannel[]> {
+  priority: boolean,
+  event?: SportsEvent
+): Promise<RankedChannel[]> {
   const key = prefetchKey(eventId, query, leagueId);
-  const promise = new Promise<StoredChannel[]>((resolve) => {
-    prefetchQueue.push({ eventId, query, leagueId, limit, priority, resolve });
+  const promise = new Promise<RankedChannel[]>((resolve) => {
+    prefetchQueue.push({ eventId, query, leagueId, limit, priority, event, resolve });
   });
   queuedSearches.set(key, promise);
   processPrefetchQueue();
@@ -131,7 +139,7 @@ async function processPrefetchQueue(): Promise<void> {
     let results = getCachedGameStreams(cacheKey);
     if (!results) {
       try {
-        results = await searchGameStreams(item.query, item.leagueId, item.limit);
+        results = await searchGameStreams(item.query, item.leagueId, item.limit, item.event);
         setCachedGameStreams(cacheKey, results);
       } catch (err) {
         console.error('[gameStreamSearcher] Background prefetch failed for', item.eventId, err);
@@ -155,8 +163,9 @@ async function processPrefetchQueue(): Promise<void> {
 export async function searchGameStreams(
   query: string | string[],
   leagueId?: string,
-  limit = 20
-): Promise<StoredChannel[]> {
+  limit = 20,
+  event?: SportsEvent
+): Promise<RankedChannel[]> {
   const rawQueries = Array.isArray(query) ? query : [query];
   const cleanQueries = rawQueries
     .map((q) => q.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim())
@@ -164,7 +173,7 @@ export async function searchGameStreams(
 
   if (cleanQueries.length === 0) return [];
 
-  const cacheKey = `${cleanQueries.join('||')}_${leagueId || 'all'}_${limit}`;
+  const cacheKey = `${cleanQueries.join('||')}_${leagueId || 'all'}_${limit}${event ? `_ev${event.id}` : ''}`;
   const cached = getCachedGameStreams(cacheKey);
   if (cached) {
     return cached;
@@ -251,7 +260,10 @@ export async function searchGameStreams(
       for (const ch of programMatches) mergedMap.set(ch.stream_id, ch);
     }
 
-    const results = Array.from(mergedMap.values()).slice(0, limit);
+    // With a fixture, rank by TV listings, EPG around kick-off and default rights holders.
+    const results: RankedChannel[] = event
+      ? await rankEventStreams(event, Array.from(mergedMap.values()), { sourceIds: targetSourceIds, categoryIds: targetCategoryIds }, limit)
+      : Array.from(mergedMap.values()).slice(0, limit);
     setCachedGameStreams(cacheKey, results);
     return results;
   } catch (err) {

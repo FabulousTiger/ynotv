@@ -1,0 +1,78 @@
+// Runs the fixture search SQL against a real SQLite (node:sqlite) with the app's table
+// shapes, to check timeshift, title overrides and tombstones end to end.
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+
+const sqlite = new DatabaseSync(':memory:');
+vi.mock('../../../db', () => ({
+  db: {
+    query: async (sql: string, params: unknown[] = []) => sqlite.prepare(sql).all(...(params as any[])),
+    prefs: { get: async () => undefined },
+  },
+}));
+
+import type { SportsEvent } from '@ynotv/core';
+import { rankEventStreams, resetBroadcasterTables } from '../eventStreamSearch';
+
+beforeAll(() => {
+  sqlite.exec(`
+    CREATE TABLE channels (stream_id TEXT PRIMARY KEY, name TEXT, alias TEXT, source_id TEXT, category_ids TEXT, enabled INTEGER);
+    CREATE TABLE programs (id TEXT PRIMARY KEY, stream_id TEXT, title TEXT, subtitle TEXT, description TEXT, start TEXT, end TEXT, source_id TEXT);
+    CREATE TABLE sourcesMeta (source_id TEXT PRIMARY KEY, epg_timeshift_hours REAL);
+    CREATE TABLE epg_channel_overrides (stream_id TEXT PRIMARY KEY, timeshift_hours REAL);
+    CREATE TABLE epg_program_overrides (id TEXT PRIMARY KEY, stream_id TEXT, title TEXT, subtitle TEXT, description TEXT, start TEXT, end TEXT, is_deleted INTEGER DEFAULT 0, is_custom INTEGER DEFAULT 0);
+    CREATE TABLE categories (category_id TEXT PRIMARY KEY, source_id TEXT, category_name TEXT);
+    INSERT INTO categories VALUES ('10', 'no1', 'NORWAY | SPORT'), ('20', 'uk1', 'UK | SPORTS');
+    INSERT INTO sourcesMeta VALUES ('no1', 1), ('uk1', 0);
+    INSERT INTO channels VALUES
+      ('A', 'NO| V SPORT PREMIER LEAGUE FHD', NULL, 'no1', '["10"]', 1),
+      ('B', 'UK: Sky Sports Premier League HD', NULL, 'uk1', '["20"]', 1),
+      ('C', 'UK: Channel 9', NULL, 'uk1', '["20"]', 1),
+      ('D', 'UK: Old Feed', NULL, 'uk1', '["20"]', 1),
+      ('E', 'NO| V Sport Golf', NULL, 'no1', '["10"]', 1),
+      ('F', 'NO| V SPORT PREMIER LEAGUE 2', NULL, 'no1', '["10"]', 0);
+    INSERT INTO epg_channel_overrides VALUES ('B', 2);
+    INSERT INTO programs VALUES
+      ('pA', 'A', 'Lørdagsfotball', '', '', '2026-12-26T16:00:00Z', '2026-12-26T18:45:00Z', 'no1'),
+      ('pB', 'B', 'Live PL: Hull v Liverpool', '', '', '2026-12-26T15:00:00Z', '2026-12-26T17:45:00Z', 'uk1'),
+      ('pC', 'C', 'Gardening', '', '', '2026-12-26T17:00:00Z', '2026-12-26T19:45:00Z', 'uk1'),
+      ('pD', 'D', 'Hull v Liverpool', '', '', '2026-12-26T17:00:00Z', '2026-12-26T19:45:00Z', 'uk1'),
+      ('pE', 'E', 'Golf', '', '', '2026-12-26T16:00:00Z', '2026-12-26T20:45:00Z', 'no1');
+    INSERT INTO epg_program_overrides (id, stream_id, title, is_deleted, is_custom) VALUES
+      ('pC', 'C', 'Hull City v Liverpool LIVE', 0, 0),
+      ('pD', 'D', NULL, 1, 0);
+  `);
+  resetBroadcasterTables();
+});
+
+const event = {
+  id: '401878733',
+  title: 'Liverpool at Hull City',
+  homeTeam: { id: '306', name: 'Hull City' },
+  awayTeam: { id: '364', name: 'Liverpool' },
+  league: { id: 'soccer-eng.1', name: 'Premier League', sport: 'soccer' },
+  startTime: new Date('2026-12-26T17:30:00Z'),
+  status: 'scheduled',
+  channels: [],
+} as unknown as SportsEvent;
+
+describe('rankEventStreams on SQLite', () => {
+  it('applies timeshift, title overrides and tombstones and puts the listed channel first', async () => {
+    const scope = { sourceIds: ['no1', 'uk1'], categoryIds: ['10', '20'] };
+    const ranked = await rankEventStreams(event, [], scope, 10, [{ country: 'no', broadcasters: ['Viaplay NO', 'V sport Premier League NO'] }]);
+    const rows = ranked.map((c) => `${c.stream_id} ${c.matchReason}`);
+    expect(rows[0]).toBe('A TV NO: V sport Premier League');
+    // B's programme only covers kick-off after its +2 h channel timeshift.
+    expect(rows).toContain('B EPG: Live PL: Hull v Liverpool');
+    // C only matches through the user's title override.
+    expect(rows).toContain('C EPG: Hull City v Liverpool LIVE');
+    // D's programme is deleted in the editor; E shows golf; F is a disabled channel.
+    expect(rows.some((r) => r.startsWith('D ') || r.startsWith('E ') || r.startsWith('F '))).toBe(false);
+  });
+
+  it('falls back to the plain results when the database fails', async () => {
+    const legacy = [{ stream_id: 'X', name: 'X' } as any];
+    const ranked = await rankEventStreams(event, legacy, { sourceIds: [], categoryIds: [] }, 5, []);
+    expect(ranked.map((c) => c.stream_id)).toEqual(['X']);
+  });
+});

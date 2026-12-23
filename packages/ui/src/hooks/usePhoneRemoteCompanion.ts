@@ -1249,7 +1249,7 @@ export function usePhoneRemoteCompanion({
 
           const statusText = getStatusDisplay(event) || (event.status === 'live' ? 'LIVE' : event.status);
 
-          let availableStreams: Array<{ stream_id: string; channel_name: string; logo?: string }> = [];
+          let availableStreams: Array<{ stream_id: string; channel_name: string; logo?: string; reason?: string }> = [];
           try {
             const queries = buildTeamSearchQueries(event.homeTeam.name, event.awayTeam.name, event.league?.id, event.title);
             // Route through the serialized prefetch queue (priority) so concurrent game
@@ -1257,12 +1257,14 @@ export function usePhoneRemoteCompanion({
             const streams = await getGameStreamsForEvent(event.id, queries, event.league.id, {
               limit: 8,
               priority: true,
+              event,
             });
             if (streams.length > 0) {
               availableStreams = streams.map((c) => ({
                 stream_id: c.stream_id,
                 channel_name: c.alias || c.name,
                 logo: c.stream_icon,
+                reason: c.matchReason,
               }));
             }
           } catch (e) {}

@@ -1,0 +1,134 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`team-link behaviour is unchanged > builds the same legacy search queries 1`] = `
+[
+  [
+    [
+      "Hull Liverpool",
+      "Liverpool Hull",
+      "Liverpool City",
+      "Hull City Liverpool",
+      "Liverpool Hull City",
+    ],
+    "Hull Liverpool",
+  ],
+  [
+    [
+      "Newcastle Manchester",
+      "Manchester Newcastle",
+      "United City",
+      "City United",
+      "Newcastle City",
+      "Manchester United",
+    ],
+    "Newcastle Manchester",
+  ],
+  [
+    [
+      "Vålerenga Rosenborg",
+      "Rosenborg Vålerenga",
+    ],
+    "Vålerenga Rosenborg",
+  ],
+  [
+    [
+      "Atlético Real Madrid",
+      "Real Madrid Atlético",
+      "Real Madrid Madrid",
+      "Atlético Madrid Real Madrid",
+      "Real Madrid Atlético Madrid",
+    ],
+    "Atlético Real Madrid",
+  ],
+]
+`;
+
+exports[`team-link behaviour is unchanged > scores every team/channel pair as before 1`] = `
+{
+  "Atlético Madrid": {
+    "autoAssign": false,
+    "candidates": [],
+  },
+  "FK Bodø/Glimt": {
+    "autoAssign": true,
+    "candidates": [
+      [
+        "Bodø/Glimt TV",
+        0.89,
+        "nickname",
+        "bodø/glimt",
+      ],
+    ],
+  },
+  "Liverpool": {
+    "autoAssign": false,
+    "candidates": [],
+  },
+  "Manchester City": {
+    "autoAssign": true,
+    "candidates": [
+      [
+        "Manchester City TV",
+        0.98,
+        "name",
+        "Manchester City",
+      ],
+      [
+        "Man City TV",
+        0.89,
+        "nickname",
+        "city",
+      ],
+    ],
+  },
+  "New York Knicks": {
+    "autoAssign": true,
+    "candidates": [
+      [
+        "MSG Knicks",
+        0.89,
+        "nickname",
+        "knicks",
+      ],
+    ],
+  },
+  "Tottenham Hotspur": {
+    "autoAssign": true,
+    "candidates": [
+      [
+        "Tottenham Hotspur TV",
+        0.98,
+        "name",
+        "Tottenham Hotspur",
+      ],
+    ],
+  },
+  "Vålerenga": {
+    "autoAssign": true,
+    "candidates": [
+      [
+        "Valerenga TV",
+        0.98,
+        "name",
+        "Vålerenga",
+      ],
+      [
+        "Vålerenga TV HD",
+        0.98,
+        "name",
+        "Vålerenga",
+      ],
+      [
+        "NO| Vålerenga",
+        0.98,
+        "name",
+        "Vålerenga",
+      ],
+    ],
+  },
+  "Wolverhampton Wanderers": {
+    "autoAssign": false,
+    "candidates": [],
+  },
+}
+`;
