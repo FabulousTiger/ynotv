@@ -10,6 +10,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { SportsTeam } from '@ynotv/core';
 import { inferTeamLeagueResult } from '../services/sports/leagueInference';
+import { sameTeamIdSpace } from '../services/sports/favoriteEvents';
 
 export interface FavoriteTeam extends SportsTeam {
   addedAt: number;
@@ -29,7 +30,7 @@ export function matchesFavorite(f: FavoriteTeam, teamId: string, leagueId?: stri
 
   // Never let an unresolved legacy ID match a game from an arbitrary sport.
   if (f.needsLeagueResolution || !fLeague || !targetLeague) return false;
-  return fLeague === targetLeague;
+  return sameTeamIdSpace(fLeague, targetLeague);
 }
 
 interface SportsFavoritesState {

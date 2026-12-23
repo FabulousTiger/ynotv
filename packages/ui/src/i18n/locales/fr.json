@@ -2973,6 +2973,8 @@
     "noFavoriteTeamsAdded": "Aucune équipe favorite ajoutée",
     "noFavoriteTeamsHint": "Suivez vos équipes favorites pour voir les scores en direct, les comptes à rebours des prochains matchs et accéder instantanément aux flux, tout au même endroit.",
     "yourTeamsToday": "Vos équipes aujourd'hui",
+    "yourTeams": "Your teams",
+    "toggleFavoriteTeam": "Favourite team",
     "noTeamsPlayingToday": "Aucune de vos équipes favorites ne joue aujourd'hui. Consultez les calendriers à venir ci-dessous !",
     "addNewTeamToFavorites": "Ajouter une nouvelle équipe aux favoris",
     "addFavoriteTeam": "Ajouter une équipe favorite",

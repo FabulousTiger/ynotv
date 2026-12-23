@@ -30,6 +30,7 @@ import {
   buildStandingsUrl,
 } from './client';
 import { mapESPNEvent, mapESPNTeam } from './mappers';
+import { soccerLeagueKey } from './favoriteEvents';
 
 const MAJOR_SPORTS = ['nfl', 'nba', 'mlb', 'nhl'];
 
@@ -140,10 +141,22 @@ export async function getTeamSchedule(teamId: string, leagueId: string): Promise
     buildTeamScheduleUrl(config.sport, config.league, teamId)
   );
 
-  if (!data?.events) return { upcoming: [], past: [] };
+  // Soccer: the "all" fixture list also has the team's cup and European ties.
+  const cupFixtures = config.sport === 'soccer'
+    ? await fetchJson<{ events?: Array<ESPNEvent & { league?: { slug?: string } }> }>(
+        `${buildTeamScheduleUrl('soccer', 'all', teamId)}?fixture=true`, { suppressWarns: true }
+      ).catch(() => null)
+    : null;
+
+  if (!data?.events && !cupFixtures?.events) return { upcoming: [], past: [] };
 
   const now = new Date();
-  const allEvents = data.events.map(e => mapESPNEvent(e, leagueId));
+  const allEvents = (data?.events || []).map(e => mapESPNEvent(e, leagueId));
+  const known = new Set(allEvents.map((e) => e.id));
+  for (const e of cupFixtures?.events || []) {
+    if (!known.has(e.id)) allEvents.push(mapESPNEvent(e, soccerLeagueKey(e.league?.slug, leagueId)));
+  }
+  allEvents.sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
 
   return {
     upcoming: allEvents.filter(e => e.status === 'scheduled' && e.startTime.getTime() > now.getTime()),

@@ -12,6 +12,9 @@ import { useEpgClockFormat } from '../../stores/uiStore';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { GameCard } from './GameCard';
+import { useFavoriteTeams } from '../../stores/sportsFavoritesStore';
+import { eventInvolvesTeam } from './favoritesMatch';
+import { splitFavoriteEvents } from '../../services/sports/favoriteEvents';
 import { GameDetail } from './GameDetail';
 import { GameCardSkeleton } from './LoadingSkeleton';
 import { TeamChannelSettingsModal } from './TeamChannelSettings';
@@ -44,6 +47,7 @@ export function LiveScoresTab({
   useTranslation();
   
   const { liveLeagues, loaded, loadSettings } = useSportsSettingsStore();
+  const favoriteTeams = useFavoriteTeams();
 
   const { events, loading, error, lastUpdated, refresh, isPolling, progress } = useSportsPolling({
     pollingInterval: 30000,
@@ -74,7 +78,10 @@ export function LiveScoresTab({
 
   const liveCount = filteredEvents.filter(isEventLiveOrPastStart).length;
 
-  const groupedByLeague = filteredEvents.reduce((acc, event) => {
+  // Favourite teams' fixtures (any competition) go in their own section at the top.
+  const { favoriteEvents, otherEvents } = splitFavoriteEvents(filteredEvents, favoriteTeams, eventInvolvesTeam);
+
+  const groupedByLeague = otherEvents.reduce((acc, event) => {
     const leagueName = event.league.name;
     if (!acc[leagueName]) acc[leagueName] = [];
     acc[leagueName].push(event);
@@ -276,7 +283,7 @@ export function LiveScoresTab({
           <p>{error}</p>
           <button className="sports-btn" onClick={refresh}>{i18n.t('common:retry')}</button>
         </div>
-      ) : sortedLeagues.length === 0 ? (
+      ) : sortedLeagues.length === 0 && favoriteEvents.length === 0 ? (
         <div className="sports-empty">
           <div className="sports-empty-icon">
             <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -288,7 +295,29 @@ export function LiveScoresTab({
           <p>{i18n.t('sports:noGamesCheckBack')}</p>
         </div>
       ) : (
-        sortedLeagues.map(leagueName => {
+        <>
+        {favoriteEvents.length > 0 && (
+          <section className="sports-section sports-section-favorites">
+            <h2 className="sports-section-title">
+              {favoriteEvents.some(isEventLiveOrPastStart) && <span className="sports-section-dot live" />}
+              ★ {i18n.t('sports:yourTeams')}
+              <span className="sports-section-count">({favoriteEvents.length})</span>
+            </h2>
+            <div className="sports-events-grid">
+              {favoriteEvents.map(event => (
+                <GameCard
+                  key={event.id}
+                  event={event}
+                  onClick={() => setSelectedEvent(event)}
+                  onChannelClick={handleChannelClick}
+                  onSearchTeams={onSearchChannels}
+                  onPlayChannel={onPlayChannel}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+        {sortedLeagues.map(leagueName => {
           const leagueEvents = groupedByLeague[leagueName];
           const hasLive = leagueEvents.some(isEventLiveOrPastStart);
           
@@ -313,7 +342,8 @@ export function LiveScoresTab({
               </div>
             </section>
           );
-        })
+        })}
+        </>
       )}
 
       {selectedEvent && (

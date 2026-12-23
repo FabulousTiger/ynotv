@@ -2973,6 +2973,8 @@
     "noFavoriteTeamsAdded": "Asnjë ekip i preferuar i shtuar",
     "noFavoriteTeamsHint": "Ndiq ekipet e tua të preferuara për të parë rezultatet live, numërimin mbrapsht për ndeshjen tjetër dhe akses të menjëhershëm te transmetimet në një vend.",
     "yourTeamsToday": "Ekipet e tua sot",
+    "yourTeams": "Your teams",
+    "toggleFavoriteTeam": "Favourite team",
     "noTeamsPlayingToday": "Asnjë nga ekipet e tua të preferuara nuk luan sot. Kontrollo ndeshjet e ardhshme më poshtë!",
     "addNewTeamToFavorites": "Shto një ekip të ri te të preferuarat",
     "addFavoriteTeam": "Shto ekip të preferuar",

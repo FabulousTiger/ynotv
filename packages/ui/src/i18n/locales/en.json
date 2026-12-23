@@ -2973,6 +2973,8 @@
     "noFavoriteTeamsAdded": "No Favorite Teams Added",
     "noFavoriteTeamsHint": "Follow your favorite teams to see live scores, next game countdowns, and instant stream access all in one place.",
     "yourTeamsToday": "Your Teams Today",
+    "yourTeams": "Your teams",
+    "toggleFavoriteTeam": "Favourite team",
     "noTeamsPlayingToday": "None of your favorite teams are playing today. Check upcoming schedules below!",
     "addNewTeamToFavorites": "Add a new team to favorites",
     "addFavoriteTeam": "Add Favorite Team",

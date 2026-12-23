@@ -6,6 +6,9 @@ import {
 import { useSportsSettingsStore } from '../../stores/sportsSettingsStore';
 import { useUpcomingSports } from '../../hooks/useUpcomingSports';
 import { GameCard } from './GameCard';
+import { useFavoriteTeams } from '../../stores/sportsFavoritesStore';
+import { eventInvolvesTeam } from './favoritesMatch';
+import { splitFavoriteEvents } from '../../services/sports/favoriteEvents';
 import { GameDetail } from './GameDetail';
 import { GameCardSkeleton } from './LoadingSkeleton';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +26,7 @@ export function UpcomingTab({ onSearchChannels, onPlayChannel }: UpcomingTabProp
   const [daysAhead, setDaysAhead] = useState(3);
 
   const { upcomingLeagues, loaded, loadSettings } = useSportsSettingsStore();
+  const favoriteTeams = useFavoriteTeams();
 
   useEffect(() => {
     if (!loaded) {
@@ -58,7 +62,9 @@ export function UpcomingTab({ onSearchChannels, onPlayChannel }: UpcomingTabProp
     return groups;
   };
 
-  const groupedEvents = groupByDate(events);
+  // Favourite teams' fixtures (any competition) go in their own section at the top.
+  const { favoriteEvents, otherEvents } = splitFavoriteEvents(events, favoriteTeams, eventInvolvesTeam);
+  const groupedEvents = groupByDate(otherEvents);
 
   if (loading && events.length === 0) {
     return (
@@ -122,7 +128,28 @@ export function UpcomingTab({ onSearchChannels, onPlayChannel }: UpcomingTabProp
           <p>{i18n.t('sports:noGamesScheduled', { count: daysAhead })}</p>
         </div>
       ) : (
-        Array.from(groupedEvents.entries()).map(([dateKey, dayEvents]) => (
+        <>
+        {favoriteEvents.length > 0 && (
+          <section className="sports-section sports-section-favorites">
+            <h2 className="sports-section-title">
+              ★ {i18n.t('sports:yourTeams')}
+              <span className="sports-section-count">{i18n.t('sports:gameCount', { count: favoriteEvents.length })}</span>
+            </h2>
+            <div className="sports-events-grid">
+              {favoriteEvents.map(event => (
+                <GameCard
+                  key={event.id}
+                  event={event}
+                  onClick={() => setSelectedEvent(event)}
+                  onChannelClick={handleChannelClick}
+                  onSearchTeams={onSearchChannels}
+                  onPlayChannel={onPlayChannel}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+        {Array.from(groupedEvents.entries()).map(([dateKey, dayEvents]) => (
           <section key={dateKey} className="sports-section">
             <h2 className="sports-section-title">
               {formatEventDate(new Date(dateKey))}
@@ -141,7 +168,8 @@ export function UpcomingTab({ onSearchChannels, onPlayChannel }: UpcomingTabProp
               ))}
             </div>
           </section>
-        ))
+        ))}
+        </>
       )}
 
       {selectedEvent && (

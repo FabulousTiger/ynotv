@@ -2973,6 +2973,8 @@
     "noFavoriteTeamsAdded": "تیم موردعلاقه‌ای اضافه نشده است",
     "noFavoriteTeamsHint": "تیم‌های موردعلاقه خود را دنبال کنید تا نتایج زنده، شمارش معکوس بازی بعدی و دسترسی فوری به استریم را همه در یک مکان ببینید.",
     "yourTeamsToday": "تیم‌های شما امروز",
+    "yourTeams": "Your teams",
+    "toggleFavoriteTeam": "Favourite team",
     "noTeamsPlayingToday": "هیچ‌کدام از تیم‌های موردعلاقه شما امروز بازی نمی‌کنند. برنامه‌های آینده را در زیر بررسی کنید!",
     "addNewTeamToFavorites": "افزودن تیم جدید به موردعلاقه‌ها",
     "addFavoriteTeam": "افزودن تیم موردعلاقه",

@@ -2973,6 +2973,8 @@
     "noFavoriteTeamsAdded": "Нема доданих омиљених тимова",
     "noFavoriteTeamsHint": "Пратите своје омиљене тимове да видите резултате уживо, одбројавање до следеће утакмице и тренутни приступ стримовима на једном месту.",
     "yourTeamsToday": "Ваши тимови данас",
+    "yourTeams": "Your teams",
+    "toggleFavoriteTeam": "Favourite team",
     "noTeamsPlayingToday": "Ниједан од ваших омиљених тимова не игра данас. Погледајте надолазеће утакмице испод!",
     "addNewTeamToFavorites": "Додај нови тим у омиљене",
     "addFavoriteTeam": "Додај омиљени тим",

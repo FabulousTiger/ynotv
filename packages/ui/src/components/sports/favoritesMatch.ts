@@ -1,5 +1,6 @@
 import type { SportsEvent, SportsTeam } from '@ynotv/core';
 import { inferTeamLeagueResult } from '../../services/sports/leagueInference';
+import { sameTeamIdSpace } from '../../services/sports/favoriteEvents';
 
 /**
  * True when an event involves the favorite team. ESPN team IDs are only
@@ -23,5 +24,5 @@ export function eventInvolvesTeam(
 
   // An unresolved legacy ID must not match an event from an arbitrary league.
   if (!teamLeague || !eventLeague) return false;
-  return teamLeague === eventLeague;
+  return sameTeamIdSpace(teamLeague, eventLeague);
 }

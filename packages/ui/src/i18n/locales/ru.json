@@ -2973,6 +2973,8 @@
     "noFavoriteTeamsAdded": "Любимые команды не добавлены",
     "noFavoriteTeamsHint": "Следите за любимыми командами, чтобы видеть живые результаты, обратный отсчёт до следующей игры и мгновенный доступ к потокам — всё в одном месте.",
     "yourTeamsToday": "Ваши команды сегодня",
+    "yourTeams": "Your teams",
+    "toggleFavoriteTeam": "Favourite team",
     "noTeamsPlayingToday": "Ни одна из ваших любимых команд сегодня не играет. Смотрите предстоящие расписания ниже!",
     "addNewTeamToFavorites": "Добавить новую команду в избранное",
     "addFavoriteTeam": "Добавить любимую команду",

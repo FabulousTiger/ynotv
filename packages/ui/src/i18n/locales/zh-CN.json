@@ -2973,6 +2973,8 @@
     "noFavoriteTeamsAdded": "尚未添加收藏球队",
     "noFavoriteTeamsHint": "关注您喜爱的球队，在一处查看实时比分、下一场比赛倒计时和即时流访问。",
     "yourTeamsToday": "您今天关注的球队",
+    "yourTeams": "Your teams",
+    "toggleFavoriteTeam": "Favourite team",
     "noTeamsPlayingToday": "您今天没有收藏球队比赛。请查看下方的即将进行赛程！",
     "addNewTeamToFavorites": "向收藏中添加新球队",
     "addFavoriteTeam": "添加收藏球队",
