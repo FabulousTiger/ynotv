@@ -3263,7 +3263,28 @@ async fn serve_remote_html() -> impl IntoResponse {
     let sidebarOpen = true;
     let lastSportsEvents = null;
     let expandedStreams = new Set();
-    let pickSlot = null;        // app slot id (2|3|4) awaiting a channel from the guide
+    // Language chips over the suggested streams (same groups as the app); kept on this phone.
+    let sportsLangGroups = [];
+    try { sportsLangGroups = JSON.parse(localStorage.getItem('ynotv_sports_lang') || '[]'); } catch (_) {}
+    const SPORTS_STREAM_CAP = 8;
+    const sportsShowAll = new Set();
+    const SPORTS_LANG_CHIPS = [['no', 'Norwegian'], ['scandinavian', 'Scandinavian'], ['en', 'English']];
+    function filterRemoteStreams(streams, groups) {
+      if (!groups.length) return streams.filter(s => !s.reserve);
+      return streams.filter(s => groups.includes(s.lang_group))
+        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.order ?? 0) - (b.order ?? 0));
+    }
+    function toggleSportsLang(g) {
+      sportsLangGroups = g === null ? [] : sportsLangGroups.includes(g) ? sportsLangGroups.filter(x => x !== g) : [...sportsLangGroups, g];
+      try { localStorage.setItem('ynotv_sports_lang', JSON.stringify(sportsLangGroups)); } catch (_) {}
+      sportsShowAll.clear();
+      renderSports(lastSportsEvents);
+    }
+    function showAllStreams(eventId) {
+      sportsShowAll.add(eventId);
+      renderSports(lastSportsEvents);
+    }
+    let pickSlot = null;       // app slot id (2|3|4) awaiting a channel from the guide
     let lastNowPlaying = null;
     let lastMultiview = null;
 
@@ -4301,22 +4322,32 @@ async fn serve_remote_html() -> impl IntoResponse {
         let streamsHtml = '';
         if (e.available_streams && e.available_streams.length > 0) {
           const isStreamsOpen = expandedStreams.has(e.id);
+          const filtered = filterRemoteStreams(e.available_streams, sportsLangGroups);
+          const shown = sportsShowAll.has(e.id) ? filtered : filtered.slice(0, SPORTS_STREAM_CAP);
+          const hidden = filtered.length - shown.length;
+          const chips = `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <button class="sports-stream-btn" style="opacity:${sportsLangGroups.length ? '.5' : '1'}" onclick="toggleSportsLang(null)">All</button>
+              ${SPORTS_LANG_CHIPS.map(([g, label]) => `<button class="sports-stream-btn" style="opacity:${sportsLangGroups.includes(g) ? '1' : '.5'}" onclick="toggleSportsLang('${g}')">${label}</button>`).join('')}
+            </div>`;
           streamsHtml = `
             <div class="sports-streams-accordion">
               <div class="sports-streams-toggle ${isStreamsOpen ? 'open' : ''}" onclick="toggleStreams('${escAttr(e.id)}')">
-                <span class="sports-streams-title">Matched Broadcast Streams (${e.available_streams.length})</span>
+                <span class="sports-streams-title">Matched Broadcast Streams (${filtered.length})</span>
                 <span class="chev">▶</span>
               </div>
               ${isStreamsOpen ? `
                 <div style="display:flex; flex-direction:column; gap:6px;">
-                  ${e.available_streams.map(s => `
+                  ${chips}
+                  ${filtered.length === 0 ? `<div style="font-size:12px; opacity:.7">No streams in the chosen languages</div>` : ''}
+                  ${shown.map(s => `
                     <div class="sports-stream-item">
-                      <span class="sports-stream-name">${esc(s.channel_name)}${s.reason ? `<span style="display:block;font-size:11px;opacity:.7">${esc(s.reason)}</span>` : ''}</span>
+                      <span class="sports-stream-name">${esc(s.channel_name)}${s.lang_tag ? ` <span style="font-size:10px; padding:1px 5px; border:1px solid currentColor; border-radius:6px; opacity:.8">${esc(s.lang_tag)}</span>` : ''}${s.reason ? `<span style="display:block;font-size:11px;opacity:.7">${esc(s.reason)}</span>` : ''}</span>
                       <div class="sports-stream-actions">
                         <button class="sports-stream-btn" onclick="channelTap('${escAttr(s.stream_id)}', '${escAttr(s.channel_name)}')">${pickTarget ? `→ Slot ${pickTarget}` : 'Tune'}</button>
                       </div>
                     </div>
                   `).join('')}
+                  ${hidden > 0 ? `<button class="sports-stream-btn" onclick="showAllStreams('${escAttr(e.id)}')">Show all (${hidden} more)</button>` : ''}
                 </div>
               ` : ''}
             </div>

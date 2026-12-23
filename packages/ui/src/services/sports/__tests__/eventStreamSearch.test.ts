@@ -12,7 +12,7 @@ vi.mock('../../../db', () => ({
 }));
 
 import type { SportsEvent } from '@ynotv/core';
-import { rankEventStreams, resetBroadcasterTables, listingCountries, searchListingCountries, withEspnUsListing } from '../eventStreamSearch';
+import { channelLanguages, rankEventStreams, resetBroadcasterTables, listingCountries, searchListingCountries, withEspnUsListing } from '../eventStreamSearch';
 import { mergeBroadcasterTables } from '../broadcasters';
 
 beforeAll(() => {
@@ -123,6 +123,18 @@ describe('rankEventStreams on SQLite', () => {
     const fromFotmob = [{ country: 'us', broadcasters: ['USA Network', 'Universo'] }];
     expect(withEspnUsListing(fromFotmob, villa, tables)).toBe(fromFotmob);
     expect(withEspnUsListing([], event, tables)).toEqual([]);
+  });
+
+  it('reads the language of plain search results from name and category (probe ranking)', async () => {
+    const rows = [
+      { stream_id: 'A', name: 'NO| V SPORT PREMIER LEAGUE FHD', source_id: 'no1', category_ids: '["10"]' },
+      { stream_id: 'B', name: 'UK: Sky Sports Premier League HD', source_id: 'uk1', category_ids: '["20"]' },
+      { stream_id: 'Z', name: 'Nothing known', source_id: 'zz', category_ids: '[]' },
+    ] as any[];
+    const langs = await channelLanguages(rows);
+    expect(langs.get('A')).toEqual({ language: 'no', region: 'no' });
+    expect(langs.get('B')).toEqual({ language: 'en', region: 'gb' });
+    expect(langs.get('Z')?.language).toBeUndefined();
   });
 
   it('falls back to the plain results when the database fails', async () => {

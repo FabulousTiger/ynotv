@@ -19,6 +19,10 @@ import {
 } from '../services/probeRank';
 import { ageMinutes, cacheKey } from '../services/probeCache';
 import { useProbeCacheStore } from '../stores/probeCacheStore';
+import { channelLanguages } from '../services/sports/eventStreamSearch';
+import { languageGroup } from '../services/sports/channelLabels';
+import { useSportsStreamFilterStore } from '../stores/sportsStreamFilterStore';
+import { StreamLanguageFilter, StreamLanguageTag } from './sports/StreamLanguage';
 import './SportsProbeRankModal.css';
 
 export interface SportsProbeRankModalProps {
@@ -109,18 +113,34 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
     return map;
   }, [channels]);
 
+  // Language tag and filter, the same as the sports tab's (the filter choice is shared).
+  const [langs, setLangs] = useState<Map<string, { language?: string; region?: string }>>(new Map());
+  useEffect(() => {
+    if (!isOpen || channels.length === 0) return;
+    let live = true;
+    channelLanguages(channels).then((m) => { if (live) setLangs(m); }).catch(() => {});
+    return () => { live = false; };
+  }, [isOpen, channels]);
+  const langGroups = useSportsStreamFilterStore((s) => s.languageGroups);
+  const shownChannels = useMemo(
+    () => (langGroups.length === 0 ? channels : channels.filter((c) => {
+      const g = languageGroup(langs.get(c.stream_id)?.language);
+      return g !== undefined && langGroups.includes(g);
+    })),
+    [channels, langs, langGroups]
+  );
 
   // Recomputed on every completed probe, so ranked results re-sort live
   const groups = useMemo(
     () =>
       rankResults(
-        channels.map((channel): ProbeChannelResult => {
+        shownChannels.map((channel): ProbeChannelResult => {
           const stub = pendingStub(channel);
           if (probingIds[channel.stream_id]) return { ...stub, status: 'probing' };
           return effective[channel.stream_id] ?? stub;
         })
       ),
-    [channels, effective, probingIds]
+    [shownChannels, effective, probingIds]
   );
 
   // Channels being probed right now go first in the not-probed list
@@ -150,7 +170,10 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
       <div className={`spr-row${probing ? ' spr-row-probing' : ''}`} key={r.stream_id}>
         {probing && <span className="spr-spinner" aria-hidden="true" />}
         <div className="spr-row-main">
-          <div className="spr-row-name">{r.name}</div>
+          <div className="spr-row-name">
+            {r.name}
+            <StreamLanguageTag language={langs.get(r.stream_id)?.language} region={langs.get(r.stream_id)?.region} />
+          </div>
           <div className="spr-row-info">
             {alive ? (
               <>
@@ -278,6 +301,7 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
             {t('rankCopyLog')}
           </button>
         </div>
+        <StreamLanguageFilter />
         {running && <div className="spr-bg-hint">{t('rankBackgroundHint')}</div>}
         {exportMsg && <div className={`spr-export-msg${exportMsg.error ? ' spr-export-error' : ''}`}>{exportMsg.text}</div>}
 

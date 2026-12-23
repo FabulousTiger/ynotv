@@ -32,6 +32,7 @@ import {
 } from '../utils/categorySortRules';
 import { useTeamChannelLinksStore, getTeamLinks } from '../stores/teamChannelLinksStore';
 import { getGameStreamsForEvent } from '../services/sports/gameStreamSearcher';
+import { toRemoteStreams, type RemoteStream } from '../services/sports/remoteStreams';
 import { buildTeamSearchQuery, buildTeamSearchQueries } from '../services/sports/teamChannelMatcher';
 import { getStatusDisplay } from '../services/sports/utils';
 import { isEventLiveOrPastStart } from '../services/sports';
@@ -1249,24 +1250,17 @@ export function usePhoneRemoteCompanion({
 
           const statusText = getStatusDisplay(event) || (event.status === 'live' ? 'LIVE' : event.status);
 
-          let availableStreams: Array<{ stream_id: string; channel_name: string; logo?: string; reason?: string }> = [];
+          let availableStreams: RemoteStream[] = [];
           try {
             const queries = buildTeamSearchQueries(event.homeTeam.name, event.awayTeam.name, event.league?.id, event.title);
-            // Route through the serialized prefetch queue (priority) so concurrent game
-            // searches never flood the database; slices the shared 15-result cache to 8.
+            // Serialized prefetch queue (priority) so concurrent searches never flood the database.
+            // The whole shared result goes out, language reserve included, so the phone can filter.
             const streams = await getGameStreamsForEvent(event.id, queries, event.league.id, {
-              limit: 8,
+              limit: 100,
               priority: true,
               event,
             });
-            if (streams.length > 0) {
-              availableStreams = streams.map((c) => ({
-                stream_id: c.stream_id,
-                channel_name: c.alias || c.name,
-                logo: c.stream_icon,
-                reason: c.matchReason,
-              }));
-            }
+            availableStreams = toRemoteStreams(streams);
           } catch (e) {}
 
           return {

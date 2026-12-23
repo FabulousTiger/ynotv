@@ -17,7 +17,7 @@ import {
   parseBroadcasterOverrides,
 } from './broadcasters';
 import { rankCandidates, regionOrder, withLanguageReserve, type Candidate, type RankedChannel, type WindowProgram } from './streamRanking';
-import { parseChannelLabel } from './channelLabels';
+import { channelLanguage, parseChannelLabel } from './channelLabels';
 import { broadcasterForChannel } from './broadcasters';
 
 export interface SearchScope {
@@ -280,6 +280,20 @@ export async function rankEventStreams(
     console.error('[eventStreamSearch] ranking failed, using plain results:', err);
     return legacy.slice(0, limit);
   }
+}
+
+/** Likely language and country of plain channels (no ranking), read from name, category and EPG id. */
+export async function channelLanguages(channels: StoredChannel[]): Promise<Map<string, { language?: string; region?: string }>> {
+  const sourceIds = [...new Set(channels.map((c) => c.source_id).filter(Boolean))] as string[];
+  const names = sourceIds.length > 0 ? await loadCategoryNames({ sourceIds, categoryIds: [] }) : new Map<string, string>();
+  const out = new Map<string, { language?: string; region?: string }>();
+  for (const ch of channels) {
+    const first = parseCategoryIds(ch.category_ids as any)[0];
+    const categoryName = first ? names.get(first) : undefined;
+    const label = parseChannelLabel(ch.name, categoryName, ch.epg_channel_id);
+    out.set(ch.stream_id, { language: channelLanguage(label, categoryName), region: label.regions[0] });
+  }
+  return out;
 }
 
 async function loadCategoryNames(scope: SearchScope): Promise<Map<string, string>> {
