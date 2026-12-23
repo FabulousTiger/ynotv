@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { db } from '../db';
+import { CUP_LEAGUES, CUPS_MIGRATION_PREF, addCupsForEnabledLeagues } from '../services/sports/cups';
 
 export interface LeagueConfig {
   id: string;
@@ -39,7 +40,8 @@ export const ALL_LEAGUES: LeagueConfig[] = [
   { id: 'soccer-mex.1', name: 'Liga MX', sport: 'soccer', category: 'soccer' },
   { id: 'soccer-ned.1', name: 'Eredivisie', sport: 'soccer', category: 'soccer' },
   { id: 'soccer-por.1', name: 'Primeira Liga', sport: 'soccer', category: 'soccer' },
-  
+  ...CUP_LEAGUES,
+
   { id: 'ufc', name: 'UFC', sport: 'mma', category: 'mma' },
   
   { id: 'pga', name: 'PGA Tour', sport: 'golf', category: 'golf' },
@@ -127,6 +129,14 @@ export const useSportsSettingsStore = create<SportsSettingsState>()((set, get) =
         }
 
         await db.prefs.put({ key: 'sports_enabled_leagues', value: JSON.stringify(enabledList) });
+      }
+
+      // One-time: saved lists from before the cups existed get the cups of their leagues.
+      const cupsMigrated = await db.prefs.get(CUPS_MIGRATION_PREF);
+      if (!cupsMigrated?.value) {
+        enabledList = addCupsForEnabledLeagues(enabledList, readFavoriteLeagueIds());
+        await db.prefs.put({ key: 'sports_enabled_leagues', value: JSON.stringify(enabledList) });
+        await db.prefs.put({ key: CUPS_MIGRATION_PREF, value: '1' });
       }
 
       let showWorldCup = false;
@@ -240,6 +250,17 @@ export const useSportsSettingsStore = create<SportsSettingsState>()((set, get) =
     await db.prefs.put({ key: 'sports_show_worldcup', value: JSON.stringify(false) });
   },
 }));
+
+// Favourites live in localStorage ('sports-favorites', zustand persist); read it raw to avoid a store cycle.
+function readFavoriteLeagueIds(): string[] {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('sports-favorites') : null;
+    const favorites = raw ? JSON.parse(raw)?.state?.favorites : null;
+    return Array.isArray(favorites) ? favorites.map((f: any) => String(f?.leagueId || '')).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function getAllLeagues(): LeagueConfig[] {
   return ALL_LEAGUES;
