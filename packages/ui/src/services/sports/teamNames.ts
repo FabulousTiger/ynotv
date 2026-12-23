@@ -1,0 +1,130 @@
+// Team-name folding and phrase matching for sports stream search and TV listings.
+// Separate from teamChannelMatcher on purpose: team links keep their old behaviour.
+
+const SPECIAL_FOLDS: Record<string, string> = {
+  ø: 'o', Ø: 'o', æ: 'ae', Æ: 'ae', œ: 'oe', Œ: 'oe', ß: 'ss', đ: 'd', Đ: 'd', ł: 'l', Ł: 'l', ı: 'i', þ: 'th',
+};
+
+/** Lowercase, strip diacritics (Vålerenga -> valerenga, Bodø -> bodo), "&" -> "and", separators -> spaces. */
+export function foldName(text: string | null | undefined): string {
+  if (!text) return '';
+  return text
+    .replace(/[øØæÆœŒßđĐłŁıþ]/g, (c) => SPECIAL_FOLDS[c] ?? c)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/\+/g, ' plus ')
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+// Club suffixes and prefixes that are dropped to get the name people actually say.
+const DROP_WORDS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'as', 'ssc', 'cfc', 'fk', 'sk', 'bk', 'il', 'if', 'the']);
+const GENERIC_SINGLE = new Set([
+  'united', 'city', 'town', 'county', 'athletic', 'rovers', 'wanderers', 'albion', 'real', 'sporting', 'club',
+  'inter', 'olympique', 'racing', 'dynamo', 'borussia', 'young', 'boys', 'stade', 'saint', 'st', 'west', 'north',
+  'south', 'east', 'new', 'fc', 'afc', 'and', 'de', 'la', 'le', 'of', 'forest', 'park', 'green', 'sports', 'sport',
+]);
+
+// Common short forms used by EPGs and channel names (folded keys).
+const CLUB_ALIASES: Record<string, string[]> = {
+  'manchester city': ['man city'],
+  'manchester united': ['man utd', 'man united'],
+  'tottenham hotspur': ['spurs', 'tottenham'],
+  'wolverhampton wanderers': ['wolves', 'wolverhampton'],
+  'brighton and hove albion': ['brighton'],
+  'west ham united': ['west ham'],
+  'newcastle united': ['newcastle'],
+  'nottingham forest': ['nottm forest', 'nott m forest', 'notts forest', 'nottingham'],
+  'leeds united': ['leeds'],
+  'leicester city': ['leicester'],
+  'sheffield united': ['sheff utd', 'sheffield utd'],
+  'sheffield wednesday': ['sheff wed', 'sheffield wed'],
+  'west bromwich albion': ['west brom', 'wba'],
+  'queens park rangers': ['qpr'],
+  'afc bournemouth': ['bournemouth'],
+  'ipswich town': ['ipswich'],
+  'hull city': ['hull'],
+  'crystal palace': ['palace'],
+  'paris saint germain': ['psg', 'paris sg', 'paris st germain'],
+  'bayern munich': ['bayern', 'bayern munchen', 'fc bayern'],
+  'internazionale': ['inter', 'inter milan', 'inter milano'],
+  'atletico madrid': ['atletico', 'atleti', 'atletico de madrid'],
+  'athletic club': ['athletic bilbao', 'bilbao'],
+  'borussia dortmund': ['dortmund', 'bvb'],
+  'borussia monchengladbach': ['gladbach', 'monchengladbach'],
+  'bayer leverkusen': ['leverkusen'],
+  'rb leipzig': ['leipzig'],
+  'bodo glimt': ['bodo glimt', 'glimt'],
+  'fk bodo glimt': ['bodo glimt', 'glimt'],
+  'valerenga': ['valerenga', 'vif'],
+  'rosenborg': ['rbk'],
+  'olympique lyonnais': ['lyon'],
+  'olympique marseille': ['marseille', 'om'],
+  'as roma': ['roma'],
+  'ac milan': ['milan'],
+  'ssc napoli': ['napoli'],
+};
+
+/** Folded names a team can appear as: full name, ESPN short name, club short forms. */
+export function teamAliases(name: string, shortName?: string): string[] {
+  const out = new Set<string>();
+  const full = foldName(name);
+  if (!full) return [];
+  out.add(full);
+  const words = full.split(' ');
+  const core = words.filter((w) => !DROP_WORDS.has(w)).join(' ');
+  if (core && core !== full) out.add(core);
+  for (const key of [full, core]) for (const a of CLUB_ALIASES[key] || []) out.add(a);
+  const short = foldName(shortName);
+  if (short && short.length >= 4 && !GENERIC_SINGLE.has(short)) out.add(short);
+  // First word as a fallback ("Ipswich Town" -> "ipswich"), unless it is generic or a shared city.
+  const first = core.split(' ')[0];
+  if (core.includes(' ') && first.length >= 4 && !GENERIC_SINGLE.has(first) && !SHARED_CITIES.has(first)) out.add(first);
+  return [...out].filter((a) => a.length >= 3);
+}
+
+// First words that belong to more than one club, so they never stand alone.
+const SHARED_CITIES = new Set([
+  'manchester', 'sheffield', 'bristol', 'birmingham', 'nottingham', 'notts', 'milton', 'oxford', 'cambridge',
+  'paris', 'madrid', 'milan', 'rome', 'roma', 'lisbon', 'london', 'glasgow', 'liverpool', 'red', 'bayer',
+  'eintracht', 'hertha', 'union', 'atletico', 'deportivo', 'dinamo', 'newcastle', 'preston', 'queens', 'aston',
+  'crystal', 'leyton', 'forest', 'port', 'swansea', 'stoke', 'hull', 'derby', 'coventry', 'west', 'tottenham',
+]);
+
+/** Whole-phrase match on folded text: "man city" never matches "man city women" mid-word, "inter" never "international". */
+export function containsPhrase(foldedText: string, foldedPhrase: string): boolean {
+  if (!foldedText || !foldedPhrase) return false;
+  return ` ${foldedText} `.includes(` ${foldedPhrase} `);
+}
+
+export function textMentionsTeam(foldedText: string, aliases: string[]): string | null {
+  let best: string | null = null;
+  for (const a of aliases) {
+    if (containsPhrase(foldedText, a) && (!best || a.length > best.length)) best = a;
+  }
+  return best;
+}
+
+/** True when two team names refer to the same club ("Ipswich Town" / "Ipswich", "Atlético Madrid" / "Atletico"). */
+export function sameTeam(a: string, b: string, aShort?: string, bShort?: string): boolean {
+  const fa = foldName(a);
+  const fb = foldName(b);
+  if (!fa || !fb) return false;
+  if (fa === fb) return true;
+  const aa = teamAliases(a, aShort);
+  const ba = teamAliases(b, bShort);
+  if (aa.some((x) => ba.includes(x))) return true;
+  // Containment only for multi-word names ("brighton and hove albion" in "... albion fc").
+  return textMentionsTeam(fa, ba.filter((x) => x.includes(' '))) !== null
+    || textMentionsTeam(fb, aa.filter((x) => x.includes(' '))) !== null;
+}
+
+/** SQL LIKE patterns for an alias that also hit accented spellings (vowels become "_"). */
+export function likePatternsFor(alias: string): string[] {
+  const loose = alias.replace(/[aeiouy]/g, '_').replace(/\s+/g, '%');
+  const plain = alias.replace(/\s+/g, '%');
+  return [...new Set([`%${plain}%`, `%${loose}%`])];
+}
