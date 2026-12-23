@@ -54,6 +54,7 @@ export const CUP_LEAGUES: CupLeague[] = NEW_CUP_LEAGUE_IDS.map((id) => {
 });
 
 const ALL_CUP_IDS = new Set([...NEW_CUP_LEAGUE_IDS, ...EUROPEAN_CLUB_CUPS]);
+const NEW_CUP_SET = new Set(NEW_CUP_LEAGUE_IDS);
 
 export function isCupLeague(leagueId: string): boolean {
   return ALL_CUP_IDS.has(leagueId);
@@ -78,7 +79,8 @@ export function addCupsForEnabledLeagues(enabled: string[], favoriteLeagueIds: s
     if (EUROPEAN_COUNTRIES.has(country)) additions.push(...EUROPEAN_CLUB_CUPS);
   }
   const existing = new Set(enabled);
-  const fresh = [...new Set(additions)].filter((id) => !existing.has(id));
+  // Only cups new in this release: the UEFA leagues existed before, so one missing from the list was turned off.
+  const fresh = [...new Set(additions)].filter((id) => NEW_CUP_SET.has(id) && !existing.has(id));
   return fresh.length > 0 ? [...enabled, ...fresh] : enabled;
 }
 

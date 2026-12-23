@@ -72,10 +72,15 @@ describe('addCupsForEnabledLeagues', () => {
     const out = addCupsForEnabledLeagues(['nfl', 'soccer-eng.1', 'soccer-esp.1']);
     expect(out.slice(0, 3)).toEqual(['nfl', 'soccer-eng.1', 'soccer-esp.1']);
     for (const id of ['soccer-eng.fa', 'soccer-eng.league_cup', 'soccer-eng.charity', 'soccer-esp.copa_del_rey',
-      'soccer-uefa.champions', 'soccer-uefa.super_cup', 'soccer-fifa.cwc']) {
+      'soccer-uefa.super_cup', 'soccer-fifa.cwc']) {
       expect(out).toContain(id);
     }
     expect(out).not.toContain('soccer-ita.coppa_italia');
+  });
+
+  it('does not turn back on the UEFA leagues that existed before (the user turned them off)', () => {
+    const out = addCupsForEnabledLeagues(['soccer-eng.1']);
+    for (const id of ['soccer-uefa.champions', 'soccer-uefa.europa', 'soccer-uefa.europa.conf']) expect(out).not.toContain(id);
   });
 
   it('uses favourite teams leagues too, and leaves non-soccer lists alone', () => {
@@ -102,7 +107,8 @@ describe('sports settings migration', () => {
     await useSportsSettingsStore.getState().loadSettings();
     const enabled = useSportsSettingsStore.getState().enabledLeagues;
     expect(enabled).toContain('soccer-eng.fa');
-    expect(enabled).toContain('soccer-uefa.europa');
+    expect(enabled).toContain('soccer-uefa.super_cup');
+    expect(enabled).not.toContain('soccer-uefa.europa');
     expect(prefs.get(CUPS_MIGRATION_PREF)).toBe('1');
 
     // A cup the user turns off afterwards stays off.
