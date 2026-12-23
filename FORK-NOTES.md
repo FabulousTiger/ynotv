@@ -3,7 +3,7 @@
 Fork of `tbeezy/ynotv` (upstream, latest `v2.5.7`). Windows only. Keep the fork rebasable: one commit per change, new code in new files where possible, small hooks into the big files (`App.tsx`, `ChannelPanel.tsx`).
 
 ## Branches (only two)
-- **`fork-beta`: development.** Every push builds a prerelease on GitHub Actions: `v<base>-beta.<run number>` where `<base>` is the version in `packages/app/src-tauri/tauri.conf.json` minus any suffix (`.github/scripts/set-version.mjs`). Work lands here.
+- **`fork-beta`: development.** Every push builds a prerelease on GitHub Actions: `v<base>-beta.<N>` where `<base>` is the version in `packages/app/src-tauri/tauri.conf.json` minus any suffix (`.github/scripts/set-version.mjs`) and `N` counts per base: 1 for a new base, else the highest existing `v<base>-beta.N` tag + 1 (`.github/scripts/next-beta.mjs`; until 2.6.0-beta.10 it was the workflow run number). Work lands here.
 - **`main`: stable / release.** Default branch (so the manual workflows appear under Actions). Updated only by merging `fork-beta` when a version is accepted; a normal release is built by running "Build Fork Release" from `main`.
 - Upstream is not a fork branch: add `https://github.com/tbeezy/ynotv.git` as a remote (`origin`) to compare or cherry-pick (`git fetch origin pull/<n>/head`).
 - Feature work happens in local worktrees/branches and is merged into `fork-beta`; do not leave other long-lived branches on the fork. Old branches `probe-rank`, `ccr-703b7bcb-v1dbga` and `claude/vibrant-babbage-fa60wi` were merged into `fork-beta` (or archived as a tag) and removed on 2026-12-11.

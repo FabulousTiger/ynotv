@@ -1,13 +1,18 @@
 name: Build Fork Prerelease
 
-# Beta build: version is <base from tauri.conf.json>-beta.<run number>, published
-# as a GitHub prerelease (e.g. v2.5.8-beta.7). Runs on pushes to the branch below
-# and by hand via "Run workflow" (once this file is on the default branch).
+# Beta build: version is <base from tauri.conf.json>-beta.<N>, N counted per base
+# (next-beta.mjs), published as a GitHub prerelease (e.g. v2.6.1-beta.1). Runs on
+# pushes to the branch below and by hand via "Run workflow".
 on:
   workflow_dispatch:
   push:
     branches:
       - fork-beta
+
+# Serialised so two pushes never pick the same beta number.
+concurrency:
+  group: fork-prerelease
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -21,7 +26,9 @@ jobs:
 
       - name: Set version
         id: version
-        run: node .github/scripts/set-version.mjs "base-beta.${{ github.run_number }}"
+        run: |
+          n=$(node .github/scripts/next-beta.mjs)
+          node .github/scripts/set-version.mjs "base-beta.$n"
         shell: bash
 
       - name: Install 7z (Windows)
