@@ -162,21 +162,27 @@ export function CanvasMultiviewCell({
         };
 
         const lease = sourceId ? connections.acquirePlayback(sourceId, `slot${slotId}`, streamId).lease : undefined;
-        invoke('multiview_canvas_start', {
-            slotId,
-            url: channelUrl,
-            width: reqW,
-            height: reqH,
-            channel,
-        }).catch((err) => {
-            lease?.release();
-            if (!disposed) setStreamState('unavailable');
-            console.error(`[CanvasMultiviewCell] Failed to start slot ${slotId}:`, err);
-        });
+        const start = () => {
+            invoke('multiview_canvas_start', {
+                slotId,
+                url: channelUrl,
+                width: reqW,
+                height: reqH,
+                channel,
+            }).catch((err) => {
+                lease?.release();
+                if (!disposed) setStreamState('unavailable');
+                console.error(`[CanvasMultiviewCell] Failed to start slot ${slotId}:`, err);
+            });
 
-        // Set initial mute & volume
-        invoke('multiview_canvas_set_property', { slotId, property: 'mute', value: muted }).catch(() => {});
-        invoke('multiview_canvas_set_property', { slotId, property: 'volume', value: volume }).catch(() => {});
+            // Set initial mute & volume
+            invoke('multiview_canvas_set_property', { slotId, property: 'mute', value: muted }).catch(() => {});
+            invoke('multiview_canvas_set_property', { slotId, property: 'volume', value: volume }).catch(() => {});
+        };
+        // A preempted probe must close its connection before this slot opens one.
+        const drain = sourceId ? connections.whenDrained(sourceId) : undefined;
+        if (drain) void drain.then(() => { if (!disposed) start(); });
+        else start();
 
         return () => {
             disposed = true;

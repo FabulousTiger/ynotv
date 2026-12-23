@@ -550,7 +550,7 @@ export function ChannelProbeModal({
           }
 
           if (run.cancelled) throw new Error('Probe run cancelled');
-          const probed = await probeSingleStream(streamUrl, userAgent, timeoutSecs, measureBitrate);
+          const probed = await probeSingleStream(streamUrl, userAgent, timeoutSecs, measureBitrate, run.signal);
           const updated: ProbeChannelResult = {
             ...result,
             ...probed,
@@ -620,7 +620,7 @@ export function ChannelProbeModal({
           }
 
           if (run.cancelled || reqId !== uaRequestIdRef.current) return [];
-          return probeStreamUserAgents(streamUrl, userAgent, timeoutSecs);
+          return probeStreamUserAgents(streamUrl, userAgent, timeoutSecs, run.signal);
         });
         if (reqId !== uaRequestIdRef.current) return;
         setUaCompare({ streamId: result.stream_id, loading: false, results: compared });

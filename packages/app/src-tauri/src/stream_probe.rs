@@ -17,6 +17,8 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
+use crate::probe_cancel;
+
 // Static compiled regexes for parsing FFmpeg stderr
 static VIDEO_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"Stream #\d+:\d+.*?: Video: (\w+)").unwrap());
@@ -255,6 +257,7 @@ async fn probe_audio_bitrate(
 
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::null());
+    cmd.kill_on_drop(true);
 
     #[cfg(windows)]
     cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
@@ -527,6 +530,15 @@ pub async fn probe_stream_user_agents(
     url: String,
     user_agent: Option<String>,
     timeout_secs: Option<f64>,
+    probe_id: Option<String>,
+) -> Result<Vec<UserAgentProbeResult>, String> {
+    probe_cancel::run(probe_id, compare_user_agents(url, user_agent, timeout_secs)).await
+}
+
+async fn compare_user_agents(
+    url: String,
+    user_agent: Option<String>,
+    timeout_secs: Option<f64>,
 ) -> Result<Vec<UserAgentProbeResult>, String> {
     let timeout = Duration::from_secs_f64(timeout_secs.unwrap_or(8.0).clamp(2.0, 30.0));
     let client = reqwest::Client::builder()
@@ -754,6 +766,7 @@ async fn run_ffmpeg_probe(
         std::process::Stdio::null()
     });
     cmd.stderr(std::process::Stdio::piped());
+    cmd.kill_on_drop(true);
 
     #[cfg(windows)]
     cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
@@ -834,6 +847,16 @@ async fn run_ffmpeg_probe(
 
 #[tauri::command]
 pub async fn probe_single_stream(
+    url: String,
+    user_agent: Option<String>,
+    timeout_secs: Option<f64>,
+    measure_bitrate: Option<bool>,
+    probe_id: Option<String>,
+) -> Result<ProbeChannelResult, String> {
+    probe_cancel::run(probe_id, single_stream(url, user_agent, timeout_secs, measure_bitrate)).await
+}
+
+async fn single_stream(
     url: String,
     user_agent: Option<String>,
     timeout_secs: Option<f64>,
@@ -1058,7 +1081,8 @@ pub async fn start_channel_probe(
             let lat_sum = total_latency_ms.clone();
             let lat_count = latency_sample_count.clone();
 
-            let handle = tokio::spawn(async move {
+            let stop = token.clone();
+            let worker = async move {
                 loop {
                     if tok.is_cancelled() {
                         break;
@@ -1243,6 +1267,9 @@ pub async fn start_channel_probe(
                     };
                     let _ = app_prog.emit("probe:progress", progress);
                 }
+            };
+            let handle = tokio::spawn(async move {
+                probe_cancel::until(&stop, worker).await;
             });
 
             worker_handles.push(handle);
@@ -1351,5 +1378,35 @@ pub async fn cancel_channel_probe() -> Result<(), String> {
         Ok(())
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cancel_tests {
+    use super::*;
+    use tokio::io::AsyncReadExt;
+
+    /// A provider that accepts the request and never answers.
+    #[tokio::test]
+    async fn cancelling_a_probe_closes_its_provider_connection() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/live/u/p/1.ts", listener.local_addr().unwrap());
+        let probe = tokio::spawn(probe_single_stream(
+            url,
+            None,
+            Some(20.0),
+            None,
+            Some("closes-connection".to_string()),
+        ));
+        let (mut socket, _) = listener.accept().await.unwrap();
+        probe_cancel::cancel_single_probe("closes-connection".to_string()).await.unwrap();
+
+        let closed = tokio::time::timeout(Duration::from_secs(2), async {
+            let mut buf = [0u8; 4096];
+            while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {}
+        })
+        .await;
+        assert!(closed.is_ok(), "the provider connection stayed open");
+        assert!(probe.await.unwrap().is_err());
     }
 }

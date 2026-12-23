@@ -368,6 +368,8 @@ export function useLayoutPersistence(options: UseLayoutPersistenceOptions) {
           const lease = isValidIdentity(identity)
             ? connections.acquirePlayback(identity.sourceId, 'main', identity.streamId).lease
             : undefined;
+          const drain = lease && connections.whenDrained(lease.providerId);
+          if (drain) await drain;
           await invoke('mpv_load', { url: state.mainChannel.channelUrl }).catch((e) => {
             lease?.release();
             console.warn('[useLayoutPersistence] Failed to restore main:', e);

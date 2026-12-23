@@ -149,12 +149,31 @@ export async function probeStreamUserAgents(
   url: string,
   userAgent?: string | null,
   timeoutSecs?: number,
+  signal?: AbortSignal,
 ): Promise<UserAgentProbeResult[]> {
-  return invoke<UserAgentProbeResult[]>('probe_stream_user_agents', {
+  return invokeProbe<UserAgentProbeResult[]>('probe_stream_user_agents', {
     url,
     userAgent: userAgent || null,
     timeoutSecs: timeoutSecs ?? null,
-  });
+  }, signal);
+}
+
+/** Invoke a one-off probe command; aborting `signal` closes its provider connection natively. */
+async function invokeProbe<T>(command: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return invoke<T>(command, args);
+  if (signal.aborted) throw new Error('Probe run cancelled');
+  const probeId = crypto.randomUUID();
+  const cancel = () => {
+    invoke('cancel_single_probe', { probeId }).catch((err) => {
+      console.error('[StreamProbe] Probe cancellation failed:', err);
+    });
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    return await invoke<T>(command, { ...args, probeId });
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
 }
 
 export async function checkProbeFfmpegStatus(): Promise<FfmpegStatus> {
@@ -173,14 +192,15 @@ export async function probeSingleStream(
   url: string,
   userAgent?: string,
   timeoutSecs?: number,
-  measureBitrate?: boolean
+  measureBitrate?: boolean,
+  signal?: AbortSignal,
 ): Promise<ProbeChannelResult> {
-  return await invoke<ProbeChannelResult>('probe_single_stream', {
+  return invokeProbe<ProbeChannelResult>('probe_single_stream', {
     url,
     userAgent,
     timeoutSecs,
     measureBitrate,
-  });
+  }, signal);
 }
 
 /**
@@ -501,7 +521,7 @@ export async function quickProbeChannel(
   const run = options?.run;
   if (run?.cancelled) throw new Error('Probe run cancelled');
   const timeoutSecs = options?.timeoutSecs ?? 12;
-  const probed = await probeSingleStream(streamUrl, userAgent, timeoutSecs, true);
+  const probed = await probeSingleStream(streamUrl, userAgent, timeoutSecs, true, run?.signal);
 
   const fullResult: ProbeChannelResult = {
     ...probed,

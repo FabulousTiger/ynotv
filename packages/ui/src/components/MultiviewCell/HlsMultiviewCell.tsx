@@ -144,6 +144,13 @@ export function HlsMultiviewCell({
             lease?.release();
         };
         const onNativeError = () => stop();
+        let disposed = false;
+        // A preempted probe must close its connection before this slot opens one.
+        const whenFree = (start: () => void) => {
+            const drain = sourceId ? connections.whenDrained(sourceId) : undefined;
+            if (drain) void drain.then(() => { if (!disposed) start(); });
+            else start();
+        };
 
         if (Hls.isSupported()) {
             // IPTV live streams are plain (non low-latency) HLS. lowLatencyMode +
@@ -210,8 +217,10 @@ export function HlsMultiviewCell({
                 }
             });
 
-            hls.loadSource(streamUrl);
-            hls.attachMedia(video);
+            whenFree(() => {
+                hls.loadSource(streamUrl);
+                hls.attachMedia(video);
+            });
             
             hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
                 video.muted = true;
@@ -221,15 +230,18 @@ export function HlsMultiviewCell({
             // Safari native HLS support
             video.addEventListener('error', onNativeError, { once: true });
             video.addEventListener('ended', onNativeError, { once: true });
-            video.src = streamUrl;
-            video.muted = true;
-            video.play().catch(() => { });
+            whenFree(() => {
+                video.src = streamUrl;
+                video.muted = true;
+                video.play().catch(() => { });
+            });
         } else {
             setHlsError('HLS is not supported in this environment.');
             lease?.release();
         }
 
         return () => {
+            disposed = true;
             video.removeEventListener('error', onNativeError);
             video.removeEventListener('ended', onNativeError);
             stop();

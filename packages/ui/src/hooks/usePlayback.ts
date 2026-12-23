@@ -1063,6 +1063,9 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     let loaded = false;
     const isCurrent = () => pendingMainLoadRef.current === attempt && connections.getPlayback('main') === attempt.lease;
     try {
+      // A preempted probe must close its connection before playback opens one.
+      const drain = lease && connections.whenDrained(lease.providerId);
+      if (drain) await drain;
       const result = await tryLoadWithFallbacks(url, isLive, userAgent, (candidate) => {
         attempt.ended = false;
         beginNativeLoad(attempt.lease, isLive && !withoutLease);

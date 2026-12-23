@@ -30,15 +30,20 @@ export interface ConnectionManager {
   swapLeases(purposeA: PlaybackPurpose, purposeB: PlaybackPurpose): void;
   tryAcquireProbe(providerId: string, onPreempt?: OnPreempt): Lease | null;
   waitForProbeSlot(providerId: string, signal?: AbortSignal, onPreempt?: OnPreempt): Promise<Lease | null>;
+  /** Set while a preempted probe still holds the provider connection; resolves when it lets go. */
+  whenDrained(providerId: string): Promise<void> | undefined;
   snapshot(): Snapshot;
   subscribe(listener: () => void): () => void;
   refreshLimits(): void;
 }
 
+/** Longest playback waits for a preempted probe: playback wins even if a probe hangs. */
+const DRAIN_WAIT_MS = 2000;
+
 export function createConnectionManager({ limitFor }: { limitFor(providerId: string): number | null }): ConnectionManager {
   const playback = new Map<PlaybackPurpose, Lease>();
   const probes = new Map<string, { lease: Lease; onPreempt?: OnPreempt }>();
-  const draining = new Set<string>();
+  const draining = new Map<string, Promise<void>>();
   const waiters = new Map<string, Set<ProbeWaiter>>();
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = {};
@@ -55,7 +60,7 @@ export function createConnectionManager({ limitFor }: { limitFor(providerId: str
   function publish() {
     const ids = new Set([...playback.values()].map((lease) => lease.providerId));
     for (const id of probes.keys()) ids.add(id);
-    for (const id of draining) ids.add(id);
+    for (const id of draining.keys()) ids.add(id);
     snapshot = Object.fromEntries([...ids].map((id) => {
       const limit = limitFor(id);
       const playing = playingFor(id).map(([purpose, { streamId }]) => ({ purpose, streamId }));
@@ -95,12 +100,14 @@ export function createConnectionManager({ limitFor }: { limitFor(providerId: str
     const probe = probes.get(providerId);
     if (!probe || hasCapacity(providerId)) return [];
     probes.delete(providerId);
-    draining.add(providerId);
+    let settle!: () => void;
+    draining.set(providerId, new Promise<void>((resolve) => { settle = resolve; }));
     try {
       const pending = probe.onPreempt?.();
       if (pending) {
         const finish = () => {
           draining.delete(providerId);
+          settle();
           advance(providerId);
           publish();
         };
@@ -111,6 +118,7 @@ export function createConnectionManager({ limitFor }: { limitFor(providerId: str
       console.error('[ConnectionManager] Probe preemption failed:', err);
     }
     draining.delete(providerId);
+    settle();
     return [probe.lease];
   }
 
@@ -152,6 +160,17 @@ export function createConnectionManager({ limitFor }: { limitFor(providerId: str
       publish();
     },
     tryAcquireProbe,
+    whenDrained(providerId) {
+      const drain = draining.get(providerId);
+      if (!drain) return undefined;
+      return new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, DRAIN_WAIT_MS);
+        void drain.then(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    },
     waitForProbeSlot(providerId, signal, onPreempt) {
       if (signal?.aborted) return Promise.resolve(null);
       const lease = tryAcquireProbe(providerId, onPreempt);

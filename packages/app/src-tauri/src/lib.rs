@@ -303,6 +303,7 @@ mod sync_provider;
 
 // Stream probe / IPTV Checker module
 mod stream_probe;
+mod probe_cancel;
 
 // Streaming EPG parser module
 mod epg_streaming;
@@ -5986,6 +5987,7 @@ pub fn run() {
             stream_probe::resume_channel_probe,
             stream_probe::cancel_channel_probe,
             stream_probe::probe_single_stream,
+            probe_cancel::cancel_single_probe,
             stream_probe::probe_stream_user_agents,
             stream_probe::check_probe_ffmpeg_status,
             health_check,
