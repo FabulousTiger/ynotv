@@ -75,8 +75,11 @@ export function teamAliases(name: string, shortName?: string): string[] {
   if (!full) return [];
   out.add(full);
   const words = full.split(' ');
-  const core = words.filter((w) => !DROP_WORDS.has(w)).join(' ');
-  if (core && core !== full) out.add(core);
+  // Numbers go too: "1 fc koln" -> "koln", "1 fc heidenheim 1846" -> "heidenheim".
+  const core = words.filter((w) => !DROP_WORDS.has(w) && !/^\d+$/.test(w)).join(' ');
+  // A single shared word is not a name of its own ("Paris FC" is not "paris").
+  const ambiguous = !core.includes(' ') && (SHARED_CITIES.has(core) || GENERIC_SINGLE.has(core));
+  if (core && core !== full && !ambiguous) out.add(core);
   for (const key of [full, core]) for (const a of CLUB_ALIASES[key] || []) out.add(a);
   const short = foldName(shortName);
   if (short && short.length >= 4 && !GENERIC_SINGLE.has(short)) out.add(short);
@@ -92,7 +95,19 @@ const SHARED_CITIES = new Set([
   'paris', 'madrid', 'milan', 'rome', 'roma', 'lisbon', 'london', 'glasgow', 'liverpool', 'red', 'bayer',
   'eintracht', 'hertha', 'union', 'atletico', 'deportivo', 'dinamo', 'newcastle', 'preston', 'queens', 'aston',
   'crystal', 'leyton', 'forest', 'port', 'swansea', 'stoke', 'hull', 'derby', 'coventry', 'west', 'tottenham',
+  'dundee', 'melbourne', 'sydney', 'western', 'buenos', 'sao', 'rio', 'san', 'santa',
 ]);
+
+// Words that make a different side of the same club ("Manchester United Women", "Brann U19").
+const SIDE_WORDS: Record<string, string> = {
+  women: 'women', womens: 'women', w: 'women', wfc: 'women', ladies: 'women', frauen: 'women', femenino: 'women',
+  kvinner: 'women', dam: 'women', u17: 'u17', u18: 'u18', u19: 'u19', u20: 'u20', u21: 'u21', u23: 'u23',
+  ii: 'ii', reserves: 'reserves', youth: 'youth', academy: 'youth',
+};
+
+function sideOf(folded: string): string {
+  return folded.split(' ').map((w) => SIDE_WORDS[w]).filter(Boolean).sort().join(' ');
+}
 
 /** Whole-phrase match on folded text: "man city" never matches "man city women" mid-word, "inter" never "international". */
 export function containsPhrase(foldedText: string, foldedPhrase: string): boolean {
@@ -100,10 +115,21 @@ export function containsPhrase(foldedText: string, foldedPhrase: string): boolea
   return ` ${foldedText} `.includes(` ${foldedPhrase} `);
 }
 
+/** Longest alias named in the text, skipping mentions of another side ("... Women") the alias does not name. */
 export function textMentionsTeam(foldedText: string, aliases: string[]): string | null {
   let best: string | null = null;
+  const text = ` ${foldedText} `;
   for (const a of aliases) {
-    if (containsPhrase(foldedText, a) && (!best || a.length > best.length)) best = a;
+    if (best && a.length <= best.length) continue;
+    const needle = ` ${a} `;
+    const ownSide = sideOf(a) !== '';
+    for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) {
+      const next = text.slice(i + needle.length).split(' ', 1)[0];
+      if (ownSide || !SIDE_WORDS[next]) {
+        best = a;
+        break;
+      }
+    }
   }
   return best;
 }
@@ -114,6 +140,7 @@ export function sameTeam(a: string, b: string, aShort?: string, bShort?: string)
   const fb = foldName(b);
   if (!fa || !fb) return false;
   if (fa === fb) return true;
+  if (sideOf(fa) !== sideOf(fb)) return false;
   const aa = teamAliases(a, aShort);
   const ba = teamAliases(b, bShort);
   if (aa.some((x) => ba.includes(x))) return true;

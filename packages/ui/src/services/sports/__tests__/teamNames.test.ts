@@ -58,6 +58,23 @@ describe('team aliases and matching', () => {
     expect(sameTeam('Newcastle United', 'Newcastle Jets')).toBe(false);
   });
 
+  it('keeps clubs that share a city or a name apart', () => {
+    expect(textMentionsTeam(foldName('Ligue 1: Paris Saint-Germain - Lens'), teamAliases('Paris FC'))).toBeNull();
+    expect(textMentionsTeam(foldName('Ligue 1: Paris FC - Lens'), teamAliases('Paris FC'))).toBe('paris fc');
+    expect(sameTeam('Dundee', 'Dundee United')).toBe(false);
+    expect(sameTeam('Melbourne City FC', 'Melbourne Victory')).toBe(false);
+    expect(sameTeam('Manchester United', 'Manchester United Women')).toBe(false);
+    expect(sameTeam('Arsenal Women', 'Arsenal WFC')).toBe(true);
+    expect(textMentionsTeam(foldName('WSL: Manchester United Women v Arsenal Women'), teamAliases('Manchester United'))).toBeNull();
+    expect(textMentionsTeam(foldName('PL: Manchester United v Arsenal'), teamAliases('Manchester United'))).toBe('manchester united');
+  });
+
+  it('reads German club names with a number in front ("1. FC Köln" is "Köln")', () => {
+    expect(textMentionsTeam(foldName('Bundesliga: Köln - Bayern München'), teamAliases('1. FC Köln'))).toBe('koln');
+    expect(teamAliases('1. FC Heidenheim 1846')).toContain('heidenheim');
+    expect(teamAliases('1. FC Union Berlin')).toContain('union berlin');
+  });
+
   it('builds LIKE patterns that also catch accented spellings', () => {
     const toRe = (p: string) => new RegExp(`^${p.replace(/%/g, '.*').replace(/_/g, '.')}$`, 'i');
     const pats = likePatternsFor('valerenga');
