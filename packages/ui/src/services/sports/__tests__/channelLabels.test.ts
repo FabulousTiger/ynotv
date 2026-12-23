@@ -91,6 +91,44 @@ describe('language', () => {
     expect(languageTag(undefined, undefined)).toBeUndefined();
   });
 
+  it('tags every English-speaking source as English', () => {
+    const english: [string, string, string?][] = [
+      ['NZ: SKY SPORTS NZ PL ᴴᴰ', 'NZ| SKY SPORTS ᴴᴰ'],
+      ['AU (STAN 02) | Aston Villa v Leeds United  Premier League Matchweek 17 2026/2027 (2026-12-26 22:30:50)', 'AU| STAN PPV'],
+      ['IRL: PREMIER SPORTS 1 4K ◉', 'IE| IRELAND HD/4K'],
+      ['CA EN: SPORTSNET ONE HD', 'CA| SPORTS EN', 'SportsnetOne.ca'],
+      ['CA: FUBO PPV SPORTS 1 ᴿᴬᵂ', 'CA| FUBO PPV ᴿᴬᵂ'],
+      ['US: USA NETWORK HD', 'US| SPORT ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ', 'USANetwork.us'],
+      ['RK: FUBO SPORTS NETWORK ᴿᴬᵂ', 'US| ROKU ᴿᴬᵂ ⁶⁰ᶠᵖˢ'],
+      ['DSTV: SUPERSPORT PL HD', 'AFR| DSTV VIP HD/4K'],
+      ['8K: beIN SP⚽RTS 1 ENGLISH ᴴᴰ ◉', 'AR| BEIN SPORTS ⁸ᴷ & ᴴᴰ ⚽'],
+      ['SG: HUB PREMIER 1 ᴿᴬᵂ', '8K| SPORT ON AIR ⁸ᴷ'],
+      ['CRB: SPORTSMAX', 'WT| WORLD CRICKET'],
+      ['AMP: ESPN', 'CR| CARIBBEAN AMP'],
+      ['ENGLISH: UNITE8  SPORT 1', 'ASIA| ENGLISH', 'unite8sport1.in'],
+    ];
+    for (const [n, c, e] of english) expect([n, channelLanguage(p(n, c, e), c)]).toEqual([n, 'en']);
+  });
+
+  it('keeps Spanish and French feeds of English-speaking countries out of English', () => {
+    const lang3 = (n: string, c: string) => channelLanguage(p(n, c), c);
+    expect(lang3('US: TUDN EXTRA 1 ᴿᴬᵂ', 'US| SPORT ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('AT&T: UNIVERSO ᴿᴬᵂ', 'US| AT&T ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('US: TELEMUNDO ᴴᴰ', 'US| TELEMUNDO NETWORK ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('CA: LOS ANGELES: UNIMÁS 46 KFTR-DT ᴿᴬᵂ', 'US| LATIN UNIMAS ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('TUBI: BEIN SPORTS XTRA EN ESPAÑOL ᴿᴬᵂ', 'US| TUBI ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('CA EN: UNIVISION HD', 'CA| CANADA ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('es');
+    expect(lang3('CA FR: TSN/RDS EXTRA 1', 'CA| SPORTS FR')).toBe('fr');
+    expect(lang3('CA: TVA SPORTS 2 HD', 'CA| CANADA ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ')).toBe('fr');
+    expect(lang3('◉: beIN Sp⚽rts 1 HD', 'AR| BEIN SPORTS ◉ ⚽')).toBe('ar');
+    expect(lang3('HT: TELE METROPOLE ᴴᴰ', 'CR| HAITI')).toBe('ht');
+    expect(languageTag('es', 'us')).toBe('ES');
+  });
+
+  it('reads a ball standing in for the letter o', () => {
+    expect(p('UK: BEIN SP⚽RTS 1 ENGLISH ᴴᴰ ◉', 'UK| SPORT ᴴᴰ').base).toBe('bein sports 1 english');
+  });
+
   it('filters by group; no group keeps everything, unknown included', () => {
     const rows = [{ language: 'no' }, { language: 'sv' }, { language: 'en' }, { language: 'de' }, {}];
     expect(filterByLanguage(rows, [])).toHaveLength(5);

@@ -97,7 +97,8 @@ function parseDates(raw: string): ChannelLabel['dates'] {
 /** "NO: V SPORT PREMIER LEAGUE 1 ᴿᴬᵂ" in "NO| NORWAY ᴴᴰ/ᴿᴬᵂ" -> base "v sport premier league 1", regions ["no"]. */
 export function parseChannelLabel(name: string, categoryName?: string, epgId?: string | null): ChannelLabel {
   const tags: string[] = [];
-  let raw = (name || '').replace(SUPERSCRIPT, (s) => {
+  // "beIN SP⚽RTS 1 ENGLISH": a ball standing in for the letter o.
+  let raw = (name || '').replace(/(?<=[A-Za-z])⚽(?=[A-Za-z])/g, 'o').replace(SUPERSCRIPT, (s) => {
     tags.push(...s.normalize('NFKD').toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(Boolean));
     return ' ';
   });
@@ -179,17 +180,50 @@ export function datesFitKickoff(dates: ChannelLabel['dates'], kickoff: number): 
   });
 }
 
-const ENGLISH = new Set(['gb', 'us', 'ie', 'au', 'nz']);
+// English-speaking countries; Canada is English unless the category or name says French.
+const ENGLISH = new Set(['gb', 'us', 'ie', 'au', 'nz', 'za', 'jm', 'tt']);
+// Spanish-language US networks and feeds ("Universo", "TUDN", "beIN Sports en Español", "US| LATIN UNIVISION").
+const SPANISH_NAME = /\b(universo|teleuniverso|telemundo|tudn|univision|unimas|galavision|deportes|espanol|spanish|latino|vix)\b/;
+const SPANISH_CATEGORY = /\b(latin|latino|telemundo|univision|unimas)\b/;
+const FRENCH_CANADA = /\b(fr|french|francais|quebec|rds|tva|ici|noovo)\b/;
+// English feeds whatever the country label says: beIN "ENGLISH", SuperSport, StarHub Hub Premier, Caribbean networks.
+const ENGLISH_NAME = /\b(english|supersports?|hub premier|hub sports|sportsmax|flow sports|espn caribbean|willow)\b/;
+const ENGLISH_CATEGORY = /\b(english|en)$/;
 
-/** Likely audio language from the strongest region: "no", "sv", "da", "en", another country code, or undefined. */
+let regionNames: Intl.DisplayNames | null | undefined;
+// "RK:" (Roku) or "NY:" in a US category is a service or state, not a country.
+function isCountryCode(code: string): boolean {
+  if (regionNames === undefined) {
+    try {
+      regionNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+    } catch {
+      regionNames = null;
+    }
+  }
+  try {
+    return !regionNames || Boolean(regionNames.of(code.toUpperCase()));
+  } catch {
+    return false;
+  }
+}
+
+/** Likely audio language: "no", "sv", "da", "en", "es", "fr", another country code, or undefined. */
 export function channelLanguage(label: ChannelLabel, categoryName?: string): string | undefined {
-  const r = label.regions[0];
+  const category = foldName((categoryName || '').replace(SUPERSCRIPT, ' '));
+  const name = label.base;
+  if (SPANISH_NAME.test(name) || SPANISH_CATEGORY.test(category)) return 'es';
+  const catRegion = categoryRegion(categoryName || '');
+  let r = label.regions[0];
+  if (r && catRegion && r !== catRegion && (ENGLISH.has(catRegion) || catRegion === 'ca') && !isCountryCode(r)) r = catRegion;
+  if (r === 'ca' && (FRENCH_CANADA.test(category) || FRENCH_CANADA.test(name))) return 'fr';
+  if (ENGLISH_NAME.test(name) || ENGLISH_CATEGORY.test(category)) return 'en';
   if (!r) return undefined;
   if (r === 'no') return 'no';
   if (r === 'se') return 'sv';
   if (r === 'dk') return 'da';
-  if (ENGLISH.has(r)) return 'en';
-  if (r === 'ca') return /\b(fr|french|quebec)\b/.test(foldName(categoryName)) ? 'fr' : 'en';
+  if (ENGLISH.has(r) || r === 'ca') return 'en';
+  // "CR| CARIBBEAN AMP" is the English-speaking Caribbean, not Costa Rica.
+  if (r === 'cr' && /\bcaribbean\b/.test(category)) return 'en';
   return r;
 }
 
@@ -200,12 +234,13 @@ export function languageGroup(language: string | undefined): LanguageGroup | und
   return undefined;
 }
 
-/** Short tag shown next to a stream: NO, SE, DK, EN, or the country code. */
+/** Short tag shown next to a stream: NO, SE, DK, EN, ES, FR, or the country code. */
 export function languageTag(language: string | undefined, region: string | undefined): string | undefined {
   if (language === 'no') return 'NO';
   if (language === 'sv') return 'SE';
   if (language === 'da') return 'DK';
   if (language === 'en') return 'EN';
+  if (language === 'es' || language === 'fr') return language.toUpperCase();
   return region ? region.toUpperCase() : undefined;
 }
 

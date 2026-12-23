@@ -82,4 +82,17 @@ There is no settings screen for it yet.
 - Separator rows (`##### NORWAY #####`), empty event slots (`:Viaplay NO 21`, `NO EVENT STREAMING`), finished events (`End |`, `ENDED |`) and film, series, 24/7, replay, radio and kids categories are never suggested.
 - Event channels (PPV/EVENT categories, or a date in the name) count only when their name or EPG names both teams, and only if a date in the name is within a day of kick-off. A broadcaster's channels for another sport (`V Sport Golf`) do not count as that broadcaster's football.
 
-Country order is the user's order with Sweden and Denmark together right after Norway (default NO, SE, DK, GB; SE and DK share one place when ranking). Leaving `se` and `dk` out of the `countries` override stops their listings from being fetched. Each suggestion gets a likely language from its country: NO is Norwegian; SE and DK are Scandinavian; UK, US, IE, AU and English-language Canada are English. The language filter keeps a few rows of each group beyond the usual 15.
+Country order is the user's order with Sweden and Denmark together right after Norway (default NO, SE, DK, GB; SE and DK share one place when ranking). Leaving `se` and `dk` out of the `countries` override stops their listings from being fetched. Each suggestion gets a likely language from its country: NO is Norwegian; SE and DK are Scandinavian; UK, US, IE, AU, NZ, ZA, Jamaica, Trinidad and English-language Canada are English. The language filter keeps a few rows of each group beyond the usual 15.
+
+### English and the feeds around it
+
+Checked against a real provider list (58,000 rows) in December 2026, in this order:
+
+1. Spanish (ES) first: names with Universo, Telemundo, TUDN, Univision, UniMás, Galavisión, Deportes, Español, Spanish, Latino or ViX, and `LATIN`, Telemundo or Univision categories. This keeps `US: TUDN EXTRA 1`, `TUBI: BEIN SPORTS XTRA EN ESPAÑOL` and `CA EN: UNIVISION HD` out of English.
+2. French Canada (FR): a Canadian channel whose category or name says FR, French, Québec, RDS, TVA, ICI or Noovo.
+3. English by name or category, whatever the country label: `ENGLISH` (`8K: beIN SP⚽RTS 1 ENGLISH` in an Arabic category, `ENGLISH:` rows in `ASIA| ENGLISH`), SuperSport (DStv rows labelled ZA, KE or NG), StarHub Hub Premier and Hub Sports (`SG:`, `MY:`), SportsMax and Flow Sports (`CRB:`), ESPN Caribbean, Willow, and categories ending in `EN` (`CA| SPORTS EN`).
+4. The country: the countries listed above are English. `CR| CARIBBEAN AMP` is the English-speaking Caribbean, not Costa Rica (`CR| HAITI` stays HT).
+
+A service prefix that is not a country (`RK:` for Roku, `NY:`, `WA:`) in a US, UK, Irish, Australian, New Zealand or Canadian category takes the category's country. A football standing in for the letter o (`SP⚽RTS`) is read as an o.
+
+Left as they are, because the language is mixed or unknown: Hong Kong Now Premier Sports (Cantonese and English), Indian sports channels in `ASIA| SPORTS`, Philippine Premier Sports, beIN MENA channels without `ENGLISH`, Indian entertainment channels labelled `UK:` in `ASIA| UK` (tagged EN; none carry football), and Vidio EPL rows in the UK category (kept English, as the provider files them).
