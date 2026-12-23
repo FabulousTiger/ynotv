@@ -24,6 +24,7 @@ export interface EventListing {
 }
 
 export const LISTINGS_TTL_MS = 6 * 60 * 60 * 1000;
+export const FETCH_TIMEOUT_MS = 8000;
 const FAILURE_TTL_MS = 20 * 60 * 1000;
 const KICKOFF_TOLERANCE_MS = 20 * 60 * 1000;
 const CACHE_PREFIX = 'sports_tv_listings_v1_';
@@ -96,9 +97,10 @@ const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 async function defaultFetcher(url: string): Promise<string | null> {
   const isTauri = typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
   try {
+    const signal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(FETCH_TIMEOUT_MS) : undefined;
     const res = isTauri
-      ? await tauriFetch(url, { method: 'GET', headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html' } })
-      : await globalThis.fetch(url, { method: 'GET' });
+      ? await tauriFetch(url, { method: 'GET', headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html' }, signal })
+      : await globalThis.fetch(url, { method: 'GET', signal });
     return res.ok ? await res.text() : null;
   } catch {
     return null;
@@ -140,7 +142,11 @@ export async function getCountryListing(country: string, fetcher: Fetcher = defa
   if (pending) return pending;
 
   const p = (async () => {
-    const html = await fetcher(`https://www.fotmob.com/tv-guide/${encodeURIComponent(PAGE_SLUG[code] || code)}`).catch(() => null);
+    // A slow page counts as a failed fetch, so one country cannot stall the stream search.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), FETCH_TIMEOUT_MS); });
+    const page = fetcher(`https://www.fotmob.com/tv-guide/${encodeURIComponent(PAGE_SLUG[code] || code)}`).catch(() => null);
+    const html = await Promise.race([page, timeout]).finally(() => clearTimeout(timer));
     let matches: ListedMatch[] = [];
     try {
       matches = html ? parseFotmobTvGuide(html) : [];

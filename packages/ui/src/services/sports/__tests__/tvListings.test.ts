@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -9,6 +9,7 @@ import {
   getEventListings,
   clearTvListingsMemory,
   LISTINGS_TTL_MS,
+  FETCH_TIMEOUT_MS,
   listedBroadcasterNames,
 } from '../tvListings';
 
@@ -144,6 +145,20 @@ describe('getCountryListing cache and failure handling', () => {
     const ev = { start: Date.parse('2026-12-26T17:30:00Z'), home: 'Hull City', away: 'Liverpool' };
     const out = await getEventListings(ev, ['no', 'se', 'dk', 'gb'], fetcher);
     expect(out.map((l) => l.country)).toEqual(['no', 'gb']);
+  });
+
+  it('gives up on a page that does not answer within the fetch timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = (url: string) => (url.endsWith('/se') ? new Promise<string | null>(() => {}) : Promise.resolve(url.endsWith('/no') ? NO_HTML : null));
+      const ev = { start: Date.parse('2026-12-26T17:30:00Z'), home: 'Hull City', away: 'Liverpool' };
+      const pending = getEventListings(ev, ['no', 'se'], fetcher);
+      await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS);
+      const out = await pending;
+      expect(out.map((l) => l.country)).toEqual(['no']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
