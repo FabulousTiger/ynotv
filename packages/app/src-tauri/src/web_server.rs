@@ -4311,7 +4311,7 @@ async fn serve_remote_html() -> impl IntoResponse {
                 <div style="display:flex; flex-direction:column; gap:6px;">
                   ${e.available_streams.map(s => `
                     <div class="sports-stream-item">
-                      <span class="sports-stream-name">${esc(s.channel_name)}</span>
+                      <span class="sports-stream-name">${esc(s.channel_name)}${s.reason ? `<span style="display:block;font-size:11px;opacity:.7">${esc(s.reason)}</span>` : ''}</span>
                       <div class="sports-stream-actions">
                         <button class="sports-stream-btn" onclick="channelTap('${escAttr(s.stream_id)}', '${escAttr(s.channel_name)}')">${pickTarget ? `→ Slot ${pickTarget}` : 'Tune'}</button>
                       </div>
