@@ -92,6 +92,17 @@ describe('default rights for every competition', () => {
     expect(ranked.map((r) => [r.stream_id, r.matchReason])).toEqual([['nbcsn', 'TV US: NBCSN']]);
   });
 
+  it('never suggests the TV channels for a streaming-only listing (ESPN+, Paramount+, Fox One)', () => {
+    const cands = [row('espn', 'US: ESPN HD', 'US| SPORT'), row('cbssn', 'US: CBS SPORTS NETWORK HD', 'US| SPORT'), row('fs1', 'US: FOX SPORTS 1 HD', 'US| FOX')];
+    for (const [leagueId, name] of [['soccer-eng.fa', 'ESPN+'], ['soccer-eng.2', 'Paramount+ (US)'], ['soccer-uefa.nations', 'Fox One']]) {
+      expect(broadcastersForListingName(name, 'us', tables), name).toEqual([]);
+      expect(rankCandidates(cands, match(leagueId), [{ country: 'us', broadcasters: [name] }], tables), name).toEqual([]);
+    }
+    // Championship: FotMob lists most US matches on Paramount+ only, so no default CBS row either.
+    expect(rankCandidates(cands, match('soccer-eng.2'), [], tables)).toEqual([]);
+    expect(broadcastersForListingName('CBS Sports Network', 'us', tables).map((b) => b.id)).toEqual(['cbs-us']);
+  });
+
   it('reads "CA EN:" as Canada, not as part of the channel name', () => {
     const l = parseChannelLabel('CA EN: TSN 1', 'CA| SPORTS EN');
     expect([l.base, l.regions, channelLanguage(l, 'CA| SPORTS EN')]).toEqual(['tsn 1', ['ca'], 'en']);

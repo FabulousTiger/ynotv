@@ -50,8 +50,8 @@ export const BROADCASTERS: BroadcasterDef[] = [
   { id: 'nbcsn-us', name: 'NBCSN', country: 'us', channelPatterns: ['nbcsn', 'nbc sports network'], listingNames: ['nbcsn', 'nbc sports'] },
   { id: 'usa-us', name: 'USA Network', country: 'us', channelPatterns: ['usa network', 'usa net'], listingNames: ['usa network', 'usa net'] },
   { id: 'peacock-us', name: 'Peacock', country: 'us', channelPatterns: ['peacock'], listingNames: ['peacock'], exclude: ['original', 'espanol'] },
-  { id: 'cbs-us', name: 'CBS Sports', country: 'us', channelPatterns: ['cbs sports network', 'cbs sports golazo', 'cbssn'], listingNames: ['cbs sports', 'paramount'] },
-  { id: 'fox-us', name: 'FOX Sports', country: 'us', channelPatterns: ['fox sports 1', 'fox sports 2', 'fs1', 'fs2', 'fox soccer plus'], listingNames: ['fox sports', 'fox soccer', 'fox one'] },
+  { id: 'cbs-us', name: 'CBS Sports', country: 'us', channelPatterns: ['cbs sports network', 'cbs sports golazo', 'cbssn'], listingNames: ['cbs sports'] },
+  { id: 'fox-us', name: 'FOX Sports', country: 'us', channelPatterns: ['fox sports 1', 'fox sports 2', 'fs1', 'fs2', 'fox soccer plus'], listingNames: ['fox sports', 'fox soccer'] },
   { id: 'bein-us', name: 'beIN SPORTS', country: 'us', channelPatterns: ['bein sports'], listingNames: ['bein sports'], exclude: ['espanol'] },
   { id: 'fubo-ca', name: 'Fubo', country: 'ca', channelPatterns: ['fubo'], listingNames: ['fubo'] },
   { id: 'dazn-ca', name: 'DAZN', country: 'ca', channelPatterns: ['dazn'], listingNames: ['dazn'] },
@@ -93,8 +93,9 @@ export const DEFAULT_COMPETITION_BROADCASTERS: Record<string, Record<string, str
     ie: ['sky-ie', 'tnt-ie', 'premier-ie'], za: ['supersport-za'],
   },
   'soccer-eng.2': {
+    // No US row: FotMob lists 5 of the 7 listed 26 Dec Championship matches on Paramount+ only.
     no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb'],
-    us: ['cbs-us'], ca: ['dazn-ca'], au: ['bein-au'], nz: ['bein-nz'], ie: ['sky-ie'], za: ['supersport-za'],
+    ca: ['dazn-ca'], au: ['bein-au'], nz: ['bein-nz'], ie: ['sky-ie'], za: ['supersport-za'],
   },
   'soccer-eng.fa': {
     no: ['viaplay-no'], gb: ['tnt-gb', 'bbc-gb'],
@@ -268,11 +269,14 @@ export function broadcasterForChannel(base: string, tables: BroadcasterTables, r
   return best;
 }
 
+// Streaming services of TV companies: a match on ESPN+ or Paramount+ is not on the company's TV channels.
+const STREAMING_ONLY = /^(espn|paramount|cbs sports|nbc sports|tsn|sportsnet) plus\b|^fox one\b/;
+
 /** Broadcaster ids a listing name stands for in a country ("Viaplay NO" -> viaplay-no). */
 export function broadcastersForListingName(name: string, country: string, tables: BroadcasterTables): BroadcasterDef[] {
   const folded = normaliseListingName(name);
   // An app or web stream ("NBC Sports app", "Sky Sports+ app") says nothing about the TV channels.
-  if (/\b(app|online)$/.test(folded)) return [];
+  if (/\b(app|online)$/.test(folded) || STREAMING_ONLY.test(folded)) return [];
   return tables.broadcasters.filter(
     (b) => b.country === country && b.listingNames.some((n) => folded === n || (!b.listingExact && folded.startsWith(n + ' ')))
   );

@@ -44,7 +44,7 @@ English-speaking countries (patterns checked against the same provider list):
 
 The real provider list of December 2026 has no beIN or DAZN channel labelled New Zealand, no Irish DAZN, Sky or TNT channel and no StarTimes channel. DAZN Canada, DAZN New Zealand and Paramount+ appear there only as event (PPV) slots, which are suggested only when their name or guide names both teams.
 
-A broadcaster of these countries only claims channels that carry a country label (`NZ: SKY SPORT 1`), so an unlabelled `4K: SKY SPORT` stays with the UK. Listing names for apps (`NBC Sports app`, `... online`) match no channel. Each of these countries keeps up to 80 of its own broadcaster channels, the listed ones first, apart from the usual cap of 600, so UK and Norwegian lookalikes cannot crowd them out.
+A broadcaster of these countries only claims channels that carry a country label (`NZ: SKY SPORT 1`), so an unlabelled `4K: SKY SPORT` stays with the UK. Listing names for apps (`NBC Sports app`, `... online`) and streaming services of TV companies (ESPN+, Paramount+, Fox One, TSN+, Sportsnet+) match no channel family; only a channel named exactly as listed counts. FotMob's 26 December 2026 Championship listings for the US name Paramount+ alone for 5 of 7 matches, so the Championship has no US default row. Each of these countries keeps up to 80 of its own broadcaster channels, the listed ones first, apart from the usual cap of 600, so UK and Norwegian lookalikes cannot crowd them out.
 
 Listing names that differ from the channel name are mapped: `V Ultra HD` and `Viasat Ultra HD` to `V Sport Ultra`, and `V Sport Football` to `V Fotboll`. A name listed in more than one country (`V Sport 1`) counts as listed in each of them.
 
@@ -69,7 +69,7 @@ A number is the source in the list below. `-` means no current source was found,
 | Competition | UK | US | Canada | Australia | New Zealand | Ireland | South Africa |
 |---|---|---|---|---|---|---|---|
 | Premier League | Sky, TNT | NBC, USA, Peacock (1) | Fubo (1) | Stan (1) | Sky (1) | Sky, TNT, Premier (1) | SuperSport (1) |
-| Championship | Sky | CBS (2) | DAZN (2) | beIN (2) | beIN (2) | Sky (3) | SuperSport (2) |
+| Championship | Sky | - (Paramount+ only, 2) | DAZN (2) | beIN (2) | beIN (2) | Sky (3) | SuperSport (2) |
 | FA Cup | TNT, BBC | ESPN (4) | Sportsnet (4) | Stan (4) | beIN (4) | TNT (3) | - |
 | Carabao Cup | Sky, ITV | CBS (2) | DAZN (2) | beIN (2) | beIN (2) | Sky (3) | SuperSport (2) |
 | Community Shield | TNT | ESPN (5) | Sportsnet (6) | Stan (7) | beIN (8) | TNT (3) | - |
