@@ -1,0 +1,92 @@
+name: Fork Check
+
+# Typecheck, vitest and cargo test on Windows. Publishes nothing and uses no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'fix/**'
+      - 'feature/**'
+      - 'ci/**'
+
+concurrency:
+  group: fork-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Vitest
+        run: pnpm -r test
+
+      # tauri-build only needs the sidecars to exist. vulkan-1.dll is the real one
+      # (same pin as scripts/download-mpv-tauri.sh) because the test run may load it.
+      - name: Sidecar placeholders and Vulkan loader
+        run: |
+          bin=packages/app/src-tauri/bin
+          mkdir -p "$bin" packages/ui/dist
+          for name in mpv ffmpeg yt-dlp; do
+            touch "$bin/$name-x86_64-pc-windows-msvc.exe"
+          done
+          curl -fsSL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/vulkan-runtime.zip" \
+            https://sdk.lunarg.com/sdk/download/1.3.296.0/windows/VulkanRT-1.3.296.0-Components.zip
+          echo "e0429f91cf356fe99e381f7d22e568ac81945669f1be1772d933a0d189230452 *$RUNNER_TEMP/vulkan-runtime.zip" | sha256sum -c -
+          7z e -r "$RUNNER_TEMP/vulkan-runtime.zip" -o"$bin" "*/x64/vulkan-1.dll" "VulkanRT-License.txt" -y
+        shell: bash
+
+      - name: Setup libmpv (Windows)
+        run: |
+          powershell -ExecutionPolicy Bypass -File packages/app/src-tauri/setup-libmpv.ps1
+          echo "LIBMPV_PATH=$GITHUB_WORKSPACE/packages/app/src-tauri/libmpv" >> $GITHUB_ENV
+          cygpath -w "$GITHUB_WORKSPACE/packages/app/src-tauri/libmpv" >> $GITHUB_PATH
+        shell: bash
+
+      # Tauri embeds the Common-Controls v6 manifest in the app binary only; without
+      # it test executables can die on start with STATUS_ENTRYPOINT_NOT_FOUND.
+      - name: Cargo test
+        working-directory: packages/app/src-tauri
+        shell: pwsh
+        run: |
+          cargo test --locked --no-run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest = @'
+          <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+          <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+            <dependency>
+              <dependentAssembly>
+                <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+              </dependentAssembly>
+            </dependency>
+          </assembly>
+          '@
+          Get-ChildItem target/debug/deps/*.exe | ForEach-Object { Set-Content -Path "$($_.FullName).manifest" -Value $manifest }
+          cargo test --locked
