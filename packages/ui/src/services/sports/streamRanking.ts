@@ -48,6 +48,8 @@ export interface RankedChannel extends StoredChannel {
   region?: string;
   /** Other quality copies of the same channel that were folded into this row. */
   variantCount?: number;
+  /** Kept beyond the limit only so a language filter has rows; hidden when no filter is set. */
+  languageReserve?: boolean;
 }
 
 const DROPPED_KINDS = new Set(['separator', 'placeholder', 'ended', 'vod']);
@@ -82,7 +84,8 @@ export function withLanguageReserve(ranked: RankedChannel[], limit: number, rese
       }
     }
   }
-  return ranked.filter((r) => keep.has(r));
+  const top = new Set(ranked.slice(0, limit));
+  return ranked.filter((r) => keep.has(r)).map((r) => (top.has(r) ? r : { ...r, languageReserve: true }));
 }
 
 const MATCH_LENGTH_MS = 105 * 60 * 1000;

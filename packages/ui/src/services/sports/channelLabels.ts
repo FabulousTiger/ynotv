@@ -209,9 +209,9 @@ export function languageTag(language: string | undefined, region: string | undef
   return region ? region.toUpperCase() : undefined;
 }
 
-/** Keeps streams in the chosen groups; no groups chosen keeps everything, unknown included. */
-export function filterByLanguage<T extends { language?: string }>(items: T[], groups: LanguageGroup[]): T[] {
-  if (groups.length === 0) return items;
+/** Keeps streams in the chosen groups; no groups chosen keeps the top rows (not the language reserve), unknown included. */
+export function filterByLanguage<T extends { language?: string; languageReserve?: boolean }>(items: T[], groups: LanguageGroup[]): T[] {
+  if (groups.length === 0) return items.some((i) => i.languageReserve) ? items.filter((i) => !i.languageReserve) : items;
   return items.filter((i) => {
     const g = languageGroup(i.language);
     return g !== undefined && groups.includes(g);

@@ -6,6 +6,7 @@ import { parseFotmobTvGuide, findListedMatch, type EventListing } from '../tvLis
 import { rankCandidates, programsInMatchWindow, namesAFixture, withLanguageReserve } from '../streamRanking';
 import { mergeBroadcasterTables, normaliseChannelName, channelNameForms, broadcasterForChannel } from '../broadcasters';
 import { syntheticCandidates } from './fixtures/syntheticLineup';
+import { filterByLanguage } from '../channelLabels';
 
 const FIX = join(__dirname, 'fixtures');
 const NO = parseFotmobTvGuide(readFileSync(join(FIX, 'fotmob-tv-no-2026-12-26.html'), 'utf-8'));
@@ -248,6 +249,15 @@ describe('provider label shapes', () => {
     const r = (id: string, language?: string) => ({ stream_id: id, name: id, language } as any);
     const ranked = [r('n1', 'no'), r('n2', 'no'), r('n3', 'no'), r('e1', 'en'), r('x', 'de'), r('s1', 'sv')];
     expect(withLanguageReserve(ranked, 2, 1).map((x) => x.stream_id)).toEqual(['n1', 'n2', 'e1', 's1']);
+  });
+
+  it('shows no more than the limit when no language filter is set', () => {
+    const mk = (i: number, language: string) => ({ stream_id: String(i), name: `c${i}`, language } as any);
+    const ranked = [...Array.from({ length: 20 }, (_, i) => mk(i, 'no')), ...Array.from({ length: 10 }, (_, i) => mk(100 + i, 'en')),
+      ...Array.from({ length: 10 }, (_, i) => mk(200 + i, 'sv'))];
+    const kept = withLanguageReserve(ranked, 15);
+    expect(filterByLanguage(kept, [])).toHaveLength(15);
+    expect(filterByLanguage(kept, ['en'])).toHaveLength(5);
   });
 });
 
