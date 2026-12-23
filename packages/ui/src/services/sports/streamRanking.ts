@@ -13,7 +13,7 @@ import {
   channelNameForms,
   normaliseListingName,
 } from './broadcasters';
-import { LANGUAGE_GROUPS, channelLanguage, datesFitKickoff, languageGroup, parseChannelLabel } from './channelLabels';
+import { LANGUAGE_GROUPS, channelLanguage, datesFitKickoff, filterByLanguage, languageGroup, parseChannelLabel } from './channelLabels';
 
 export interface WindowProgram {
   title: string;
@@ -54,7 +54,7 @@ export interface RankedChannel extends StoredChannel {
 
 const DROPPED_KINDS = new Set(['separator', 'placeholder', 'ended', 'vod']);
 // A broadcaster's channels for another sport ("V Sport Golf") never carry its football.
-const OTHER_SPORT = /\b(golf|motor|vinter|hockey|nhl|nfl|nba|tennis|darts|racing|f1|ufc|boxing|cricket|rugby|cycling|hest|trav)\b/;
+const OTHER_SPORT = /\b(golf|motor|motorsports?|vinter|hockey|nhl|nfl|nba|tennis|darts|racing|f1|ufc|boxing|cricket|rugby|cycling|hest|trav)\b/;
 
 /** Country preference: the user's order, with Sweden and Denmark sharing a place right after Norway. */
 export function regionOrder(countries: string[]): (region: string | undefined) => number {
@@ -71,14 +71,15 @@ export function regionOrder(countries: string[]): (region: string | undefined) =
   };
 }
 
-/** The top `limit` rows plus up to `reserve` more per language group, so a language filter is never empty for nothing. */
-export function withLanguageReserve(ranked: RankedChannel[], limit: number, reserve = 5): RankedChannel[] {
+/** The top `limit` rows plus more per language group, so a language filter is never empty for nothing; English keeps up to 40. */
+export function withLanguageReserve(ranked: RankedChannel[], limit: number, reserve = 5, englishReserve = 40): RankedChannel[] {
   const keep = new Set(ranked.slice(0, limit));
   for (const group of LANGUAGE_GROUPS) {
     let have = [...keep].filter((r) => languageGroup(r.language) === group).length;
-    for (const r of ranked) {
-      if (have >= reserve) break;
-      if (!keep.has(r) && languageGroup(r.language) === group) {
+    const cap = group === 'en' ? englishReserve : reserve;
+    for (const r of filterByLanguage(ranked, [group])) {
+      if (have >= cap) break;
+      if (!keep.has(r)) {
         keep.add(r);
         have++;
       }
@@ -153,14 +154,14 @@ export function rankCandidates(
   // Default rights holders for countries without a listing for this fixture.
   const defaultFamilies = new Map<string, string>();
   const row = event.leagueId ? tables.competitions[event.leagueId] : undefined;
-  for (const country of countryOrder) {
+  for (const country of [...countryOrder, ...(tables.englishCountries || [])]) {
     if (listedCountries.has(country) || !row?.[country]) continue;
     for (const id of row[country]) if (!defaultFamilies.has(id)) defaultFamilies.set(id, country);
   }
 
   const rankOf = regionOrder(countryOrder);
   const orderLength = rankOf(undefined);
-  const ranked: (RankedChannel & { quality: number; groupKey: string })[] = [];
+  const ranked: (RankedChannel & { quality: number; groupKey: string; rest: number })[] = [];
   const seen = new Set<string>();
   for (const cand of candidates) {
     const ch = cand.channel;
@@ -221,7 +222,7 @@ export function rankCandidates(
       score = contradicted ? 540 : 1000;
       reason = contradicted
         ? `Listed TV ${exact.country.toUpperCase()}, EPG differs`
-        : `TV ${exact.country.toUpperCase()}: ${exact.label.replace(/\s*[([]?\b(no|uk|gb|se|dk)\b[)\]]?\s*$/i, '').trim()}`;
+        : `TV ${exact.country.toUpperCase()}: ${exact.label.replace(/\s*[([]?\b(no|uk|gb|se|dk|us|ca|au|nz|ie|roi|za)\b[)\]]?\s*$/i, '').trim()}`;
     } else if (family && epgBoth) {
       score = 950;
       reason = `TV ${family.country.toUpperCase()}: ${family.label} · EPG`;
@@ -259,14 +260,16 @@ export function rankCandidates(
     ranked.push({
       ...ch, matchScore: score, matchReason: clip(reason), language, region,
       quality: label.quality,
+      // A known country outside the user's order (US, AU, DE...) comes after every row of the order.
+      rest: region !== undefined && regionIndex === orderLength ? 1 : 0,
       groupKey: `${isEvent ? 'event' : ''}${region || '?'}|${short.replace(/^vsport\b/, 'v sport').replace(/^tv2\b/, 'tv 2').replace(/\bsports\b/g, 'sport')}`,
     });
   }
 
-  ranked.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0) || b.quality - a.quality || a.name.localeCompare(b.name));
+  ranked.sort((a, b) => a.rest - b.rest || (b.matchScore ?? 0) - (a.matchScore ?? 0) || b.quality - a.quality || a.name.localeCompare(b.name));
   // One row per channel: the best-scored, best-quality copy; the other copies are counted.
   const best = new Map<string, RankedChannel>();
-  for (const { quality: _q, groupKey, ...row } of ranked) {
+  for (const { quality: _q, groupKey, rest: _r, ...row } of ranked) {
     const kept = best.get(groupKey);
     if (kept) kept.variantCount = (kept.variantCount ?? 0) + 1;
     else best.set(groupKey, row);

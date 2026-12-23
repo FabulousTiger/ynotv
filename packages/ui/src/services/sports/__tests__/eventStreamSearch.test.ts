@@ -12,7 +12,8 @@ vi.mock('../../../db', () => ({
 }));
 
 import type { SportsEvent } from '@ynotv/core';
-import { rankEventStreams, resetBroadcasterTables } from '../eventStreamSearch';
+import { rankEventStreams, resetBroadcasterTables, listingCountries, searchListingCountries, withEspnUsListing } from '../eventStreamSearch';
+import { mergeBroadcasterTables } from '../broadcasters';
 
 beforeAll(() => {
   sqlite.exec(`
@@ -109,6 +110,19 @@ describe('rankEventStreams on SQLite', () => {
         DELETE FROM channels WHERE stream_id LIKE 'S%' OR stream_id = 'zz_match';
         DELETE FROM epg_channel_overrides WHERE stream_id = 'unrelated'`);
     }
+  });
+
+  it('reads the English-speaking listings for the search only, and ESPN stands in for a missing US listing', async () => {
+    const tables = mergeBroadcasterTables(null);
+    expect(listingCountries(event, tables)).toEqual(['no', 'se', 'dk', 'gb']);
+    expect(searchListingCountries(event, tables)).toEqual(['no', 'se', 'dk', 'gb', 'us', 'ca', 'au', 'nz', 'ie', 'za']);
+    expect(searchListingCountries(event, mergeBroadcasterTables({ englishCountries: [] }))).toEqual(['no', 'se', 'dk', 'gb']);
+    // ESPN's 26 Dec names for Leeds at Aston Villa.
+    const villa = { ...event, channels: [{ name: 'Universo', country: 'national' }, { name: 'USA Net', country: 'national' }] } as unknown as SportsEvent;
+    expect(withEspnUsListing([], villa, tables)).toEqual([{ country: 'us', broadcasters: ['Universo', 'USA Network'] }]);
+    const fromFotmob = [{ country: 'us', broadcasters: ['USA Network', 'Universo'] }];
+    expect(withEspnUsListing(fromFotmob, villa, tables)).toBe(fromFotmob);
+    expect(withEspnUsListing([], event, tables)).toEqual([]);
   });
 
   it('falls back to the plain results when the database fails', async () => {

@@ -11,7 +11,9 @@ import {
   BROADCASTER_OVERRIDES_PREF,
   type BroadcasterTables,
   broadcastersForListingName,
+  channelNameForms,
   mergeBroadcasterTables,
+  normaliseListingName,
   parseBroadcasterOverrides,
 } from './broadcasters';
 import { rankCandidates, regionOrder, withLanguageReserve, type Candidate, type RankedChannel, type WindowProgram } from './streamRanking';
@@ -26,6 +28,7 @@ export interface SearchScope {
 const HOUR = 60 * 60 * 1000;
 const MAX_CANDIDATES = 600;
 const MAX_PRESELECT = 8000;
+const MAX_PER_EXTRA_COUNTRY = 80;
 const ID_BATCH = 200;
 
 let tablesPromise: Promise<BroadcasterTables> | null = null;
@@ -80,7 +83,8 @@ async function broadcasterChannels(
   familyIds: Set<string>,
   tables: BroadcasterTables,
   scope: SearchScope,
-  categoryNames: Map<string, string>
+  categoryNames: Map<string, string>,
+  listedBases: Set<string> = new Set()
 ): Promise<StoredChannel[]> {
   const families = tables.broadcasters.filter((b) => familyIds.has(b.id));
   const patterns = [...new Set(families.flatMap((b) => b.channelPatterns))];
@@ -98,16 +102,27 @@ async function broadcasterChannels(
     [...params, ...s.params]
   );
   const rankOf = regionOrder(tables.countries);
-  const kept: { ch: StoredChannel; rank: number }[] = [];
+  const kept: { ch: StoredChannel; rank: number; country: string; listed: boolean }[] = [];
   for (const ch of rows) {
     const first = parseCategoryIds(ch.category_ids as any)[0];
     const label = parseChannelLabel(ch.name, first ? categoryNames.get(first) : undefined, ch.epg_channel_id);
     if (label.kind !== 'live') continue;
     const b = broadcasterForChannel(label.base, tables, label.regions);
     if (!b || !familyIds.has(b.id) || (label.regions.length > 0 && !label.regions.includes(b.country))) continue;
-    kept.push({ ch, rank: rankOf(label.regions[0] || b.country) });
+    kept.push({ ch, rank: rankOf(label.regions[0] || b.country), country: b.country, listed: listedBases.has(label.base) });
   }
-  return kept.sort((a, b) => a.rank - b.rank).slice(0, MAX_CANDIDATES).map((k) => k.ch);
+  // A channel named exactly as listed ("US: NBC HD") is kept before the broadcaster's other channels.
+  kept.sort((a, b) => Number(b.listed) - Number(a.listed));
+  // The user's countries share the main cap; each other country gets its own, so UK lookalikes never crowd out NZ or ZA.
+  const main = kept.filter((k) => tables.countries.includes(k.country)).sort((a, b) => a.rank - b.rank || Number(b.listed) - Number(a.listed)).slice(0, MAX_CANDIDATES);
+  const perCountry = new Map<string, number>();
+  const extra = kept.filter((k) => {
+    if (tables.countries.includes(k.country)) return false;
+    const n = perCountry.get(k.country) ?? 0;
+    perCountry.set(k.country, n + 1);
+    return n < MAX_PER_EXTRA_COUNTRY;
+  });
+  return [...main, ...extra].map((k) => k.ch);
 }
 
 interface ProgramRow { stream_id: string; title: string; start: string; end: string }
@@ -187,6 +202,22 @@ export function listingCountries(event: SportsEvent, tables: BroadcasterTables):
   return event.league?.sport === 'soccer' ? tables.countries : [];
 }
 
+/** Countries read for the stream search: the user's order, then the English-speaking ones (match cards keep the first list). */
+export function searchListingCountries(event: SportsEvent, tables: BroadcasterTables): string[] {
+  return event.league?.sport === 'soccer' ? [...tables.countries, ...tables.englishCountries] : [];
+}
+
+// ESPN's short names for US networks ("USA Net", "Tele" for Telemundo).
+const ESPN_NAMES: Record<string, string> = { 'usa net': 'USA Network', tele: 'Telemundo' };
+
+/** ESPN's broadcasts are the US ones; they stand in for a US listing FotMob does not have. */
+export function withEspnUsListing(listings: EventListing[], event: SportsEvent, tables: BroadcasterTables): EventListing[] {
+  if (event.league?.sport !== 'soccer' || !tables.englishCountries.includes('us') || listings.some((l) => l.country === 'us')) return listings;
+  const names = [...new Set((event.channels || []).map((c) => c?.name?.trim()).filter((n): n is string => Boolean(n)))]
+    .map((n) => ESPN_NAMES[n.toLowerCase()] || n);
+  return names.length > 0 ? [...listings, { country: 'us', broadcasters: names }] : listings;
+}
+
 export async function rankEventStreams(
   event: SportsEvent,
   legacy: StoredChannel[],
@@ -198,13 +229,14 @@ export async function rankEventStreams(
     const tables = await loadBroadcasterTables();
     const kickoff = new Date(event.startTime).getTime();
     const ev = { start: kickoff, home: event.homeTeam.name, away: event.awayTeam.name, leagueId: event.league?.id };
-    const listings = listingsOverride ?? await getEventListings(ev, listingCountries(event, tables));
+    const listings = listingsOverride ?? withEspnUsListing(await getEventListings(ev, searchListingCountries(event, tables)), event, tables);
 
     // Every broadcaster that may carry the match.
     const familyIds = new Set<string>();
     for (const l of listings) for (const n of l.broadcasters) for (const b of broadcastersForListingName(n, l.country, tables)) familyIds.add(b.id);
     for (const row of Object.values(tables.competitions[event.league?.id || ''] || {})) for (const id of row) familyIds.add(id);
     const categoryNames = await loadCategoryNames(scope);
+    const listedBases = new Set(listings.flatMap((l) => l.broadcasters.flatMap((n) => channelNameForms(normaliseListingName(n)))));
 
     const shiftH = await maxShiftHours();
     const from = kickoff - 30 * 60 * 1000;
@@ -215,7 +247,7 @@ export async function rankEventStreams(
       .slice(0, 40);
 
     const [familyChannels, titleRows] = await Promise.all([
-      broadcasterChannels(familyIds, tables, scope, categoryNames).catch(() => [] as StoredChannel[]),
+      broadcasterChannels(familyIds, tables, scope, categoryNames, listedBases).catch(() => [] as StoredChannel[]),
       windowPrograms(from, to, shiftH, { titlePatterns, scope }).catch(() => [] as ProgramRow[]),
     ]);
 

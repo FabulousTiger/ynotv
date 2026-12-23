@@ -257,7 +257,96 @@ describe('provider label shapes', () => {
       ...Array.from({ length: 10 }, (_, i) => mk(200 + i, 'sv'))];
     const kept = withLanguageReserve(ranked, 15);
     expect(filterByLanguage(kept, [])).toHaveLength(15);
-    expect(filterByLanguage(kept, ['en'])).toHaveLength(5);
+    // English keeps every row up to 40 (every English-speaking country), other groups 5.
+    expect(filterByLanguage(kept, ['en'])).toHaveLength(10);
+    expect(filterByLanguage(kept, ['scandinavian'])).toHaveLength(5);
+  });
+
+  it('the English reserve lets each family in before one family fills it', () => {
+    const mk = (id: string, matchReason: string) => ({ stream_id: id, name: id, language: 'en', matchScore: 520, matchReason } as any);
+    const ranked = [mk('n0', 'NO'), ...Array.from({ length: 5 }, (_, i) => mk(`ss${i}`, 'TV ZA: SuperSport')), mk('nbc', 'TV US: NBC')];
+    ranked[0].language = 'no';
+    expect(withLanguageReserve(ranked, 1, 5, 2).map((x) => x.stream_id)).toEqual(['n0', 'ss0', 'nbc']);
+  });
+});
+
+describe('English-speaking countries', () => {
+  // Real FotMob pages saved 2026-12-23 from /tv-guide/{us,ca,au,nz,ie,za}, trimmed to 26 Dec.
+  const page = (c: string) => parseFotmobTvGuide(readFileSync(join(FIX, `fotmob-tv-${c}-2026-12-26.html`), 'utf-8'));
+  const EN = Object.fromEntries(['us', 'ca', 'au', 'nz', 'ie', 'za'].map((c) => [c, page(c)]));
+  const allListings = (ev: ReturnType<typeof fixture>): EventListing[] => [
+    ...listingsFor(ev),
+    ...Object.entries(EN).flatMap(([country, m]) => {
+      const hit = findListedMatch(m, ev);
+      return hit ? [{ country, broadcasters: hit.broadcasters }] : [];
+    }),
+  ];
+  const row = (id: string, name: string, cat: string, epg?: string) => ({ channel: { stream_id: id, name, epg_channel_id: epg ?? null } as any, categoryName: cat, programs: [] });
+  const lineup = () => [
+    row('vplus', 'NO: V SPORT + ᴴᴰ ⱽᴵᴾ', 'NO| NORWAY ⱽᴵᴾ'),
+    row('tnt1', 'UK: TNT SPORTS 1 ᴴᴰ ◉', 'UK| SPORT ᴴᴰ'),
+    row('skyme', 'NOW: SKY SPORTS MAIN EVENT ᴴᴰ', 'UK| NOW TV SPORT ᴴᴰ/ᴿᴬᵂ'),
+    row('usa', 'US: USA NETWORK HD', 'US| SPORT ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ', 'USANetwork.us'),
+    row('nbcnews', 'US: NBC BOSTON NEWS ᴿᴬᵂ', 'US| PEACOCK ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
+    row('nbc', 'US: NBC HD', 'US| NBC ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
+    row('universo', 'AT&T: UNIVERSO ᴿᴬᵂ', 'US| AT&T ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
+    row('skynzpl', 'NZ: SKY SPORT PREMIER LEAGUE ᴿᴬᵂ', '8K| SPORT ON AIR ⁸ᴷ'),
+    row('skynz1', 'NZ: SKY SPORT 1 ᴿᴬᵂ', 'NZ| SKY SPORT ᴿᴬᵂ'),
+    row('sspl', 'DSTV: SUPERSPORT PL HD', 'AFR| DSTV VIP HD/4K', 'SuperSportPL.ng'),
+    row('premie', 'IRL: PREMIER SPORTS 1 4K ◉', 'IE| IRELAND HD/4K'),
+    row('stan', 'AU (STAN 02) | Aston Villa v Leeds United  Premier League Matchweek 17 2026/2027 (2026-12-26 22:30:50)', 'AU| STAN PPV'),
+  ];
+
+  it('finds the US, NZ, ZA and AU channels for Aston Villa v Leeds United from their listings', () => {
+    const ev = fixture('Aston Villa');
+    const ranked = rankCandidates(lineup(), ev, allListings(ev), tables);
+    const reason = Object.fromEntries(ranked.map((r) => [r.stream_id, r.matchReason]));
+    expect(reason.usa).toBe('TV US: USA Network');
+    expect(reason.universo).toBe('TV US: Universo');
+    expect(reason.skynzpl).toBe('TV NZ: Sky Sports Premier League');
+    expect(reason.sspl).toBe('TV ZA: SuperSport Premier League');
+    expect(reason.stan).toBe('Channel name');
+    expect(reason.tnt1).toBe('TV GB: TNT Sports 1');
+    // NBC is not listed for this match, and a news channel never counts as NBC.
+    expect(reason.nbc).toBeUndefined();
+    expect(reason.nbcnews).toBeUndefined();
+    expect(ranked.find((r) => r.stream_id === 'universo')?.language).toBe('es');
+  });
+
+  it('keeps Norway, Scandinavia and the UK first without a filter, and puts the strongest English evidence first with it', () => {
+    const ev = fixture('Aston Villa');
+    const kept = withLanguageReserve(rankCandidates(lineup(), ev, allListings(ev), tables), 2);
+    // No filter: the user's countries first, even a Norwegian "other Viaplay channel" above a US listing.
+    expect(filterByLanguage(kept, []).map((r) => r.stream_id)).toEqual(['tnt1', 'vplus']);
+    const english = filterByLanguage(kept, ['en']).map((r) => r.stream_id);
+    expect(english[0]).toBe('tnt1');
+    expect(english.slice(1, 4).sort()).toEqual(['skynzpl', 'sspl', 'usa']);
+    expect(english.indexOf('usa')).toBeLessThan(english.indexOf('stan'));
+    expect(english).not.toContain('universo');
+  });
+
+  it('uses the default rights holder of an English-speaking country without a listing', () => {
+    const ev = fixture('Hull City');
+    const ranked = rankCandidates(lineup(), ev, listingsFor(ev), tables);
+    const reason = Object.fromEntries(ranked.map((r) => [r.stream_id, r.matchReason]));
+    expect(reason.skynz1).toBe('Rights NZ: Sky Sport');
+    expect(reason.sspl).toBe('Rights ZA: SuperSport');
+    expect(reason.premie).toBe('Rights IE: Premier Sports');
+    expect(reason.usa).toBe('Rights US: USA Network');
+    expect(reason.nbcnews).toBeUndefined();
+  });
+
+  it('a SuperSport motorsport channel is no football channel of the family', () => {
+    const ev = fixture('Hull City');
+    const ranked = rankCandidates([row('ssmotor', 'DSTV: SUPERSPORT MOTORSPORT HD', 'AFR| DSTV VIP HD/4K')], ev, listingsFor(ev), tables);
+    expect(ranked).toHaveLength(0);
+  });
+
+  it('reads country suffixes of the new listing names', () => {
+    expect(normaliseChannelName('Premier Sports 1 ROI')).toEqual({ base: 'premier sports 1', regions: ['ie'] });
+    expect(normaliseChannelName('DAZN Canada')).toEqual({ base: 'dazn', regions: ['ca'] });
+    expect(normaliseChannelName('Sky Sport 3 NZ')).toEqual({ base: 'sky sport 3', regions: ['nz'] });
+    expect(channelNameForms('sky sports premier league')).toContain('sky sport premier league');
   });
 });
 

@@ -135,4 +135,10 @@ describe('language', () => {
     expect(filterByLanguage(rows, ['no'])).toEqual([{ language: 'no' }]);
     expect(filterByLanguage(rows, ['scandinavian', 'en'])).toEqual([{ language: 'sv' }, { language: 'en' }]);
   });
+
+  it('lets families with the same score take turns, best score first', () => {
+    const r = (name: string, matchScore: number, matchReason: string) => ({ name, language: 'en', matchScore, matchReason });
+    const rows = [r('ss1', 520, 'ZA'), r('ss2', 520, 'ZA'), r('ss3', 520, 'ZA'), r('nz1', 520, 'NZ'), r('nbc1', 520, 'US'), r('tnt', 1000, 'GB')];
+    expect(filterByLanguage(rows, ['en']).map((x) => x.name)).toEqual(['tnt', 'ss1', 'nz1', 'nbc1', 'ss2', 'ss3']);
+  });
 });

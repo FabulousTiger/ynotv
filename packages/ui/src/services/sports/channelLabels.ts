@@ -24,8 +24,10 @@ export interface ChannelLabel {
 const SUPERSCRIPT = /[²³¹ʰ-˿ᴬ-ᵪᶛ-ᶿ⁰-₟ⱼⱽ]+/g;
 
 const CODE_ALIASES: Record<string, string> = {
-  uk: 'gb', en: 'gb', eng: 'gb', fl: 'fi', nor: 'no', swe: 'se', den: 'dk', ger: 'de', usa: 'us',
+  uk: 'gb', en: 'gb', eng: 'gb', fl: 'fi', nor: 'no', swe: 'se', den: 'dk', ger: 'de', usa: 'us', irl: 'ie', aus: 'au', rsa: 'za',
 };
+// Service prefixes that name a country's platform ("DSTV: SUPERSPORT PL HD" is South Africa's DStv).
+const SERVICE_REGION: Record<string, string> = { dstv: 'za' };
 // Region words in old-style categories and suffixes ("NORWAY | SPORT", "TV 2 Play (NO)").
 const REGION_WORDS: Record<string, string[]> = {
   no: ['no', 'nor', 'norway', 'norge', 'norsk', 'nordic', 'nordics', 'scandinavia'],
@@ -33,9 +35,13 @@ const REGION_WORDS: Record<string, string[]> = {
   se: ['se', 'swe', 'sweden', 'sverige'],
   dk: ['dk', 'den', 'denmark', 'danmark'],
   fi: ['fi', 'fin', 'finland', 'suomi'],
-  us: ['us', 'usa'],
+  us: ['us', 'usa', 'united states'],
   de: ['de', 'ger', 'germany', 'deutschland'],
-  ie: ['ie', 'irl', 'ireland'],
+  ie: ['ie', 'irl', 'ireland', 'roi'],
+  ca: ['ca', 'canada'],
+  au: ['au', 'aus', 'australia'],
+  nz: ['nz', 'new zealand'],
+  za: ['za', 'rsa', 'south africa'],
   ua: ['ukraine'],
 };
 const REGION_WORD_SET = new Set(Object.values(REGION_WORDS).flat());
@@ -117,7 +123,7 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   const head = withService || /^\s*[[(|]*\s*([^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
   if (head) {
     const parts = head[1].split(/\s*[-/]\s*/);
-    const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null);
+    const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null) || SERVICE_REGION[head[1].toLowerCase()];
     if (c) regions.push(c);
     raw = raw.slice(head[0].length);
   }
@@ -244,11 +250,22 @@ export function languageTag(language: string | undefined, region: string | undef
   return region ? region.toUpperCase() : undefined;
 }
 
-/** Keeps streams in the chosen groups; no groups chosen keeps the top rows (not the language reserve), unknown included. */
-export function filterByLanguage<T extends { language?: string; languageReserve?: boolean }>(items: T[], groups: LanguageGroup[]): T[] {
+// Keeps streams in the chosen groups, strongest evidence first (a US listing above a UK rights guess);
+// no groups chosen keeps the top rows in country order (not the language reserve), unknown included.
+export function filterByLanguage<T extends { language?: string; languageReserve?: boolean; matchScore?: number; matchReason?: string }>(items: T[], groups: LanguageGroup[]): T[] {
   if (groups.length === 0) return items.some((i) => i.languageReserve) ? items.filter((i) => !i.languageReserve) : items;
-  return items.filter((i) => {
+  const kept = items.filter((i) => {
     const g = languageGroup(i.language);
     return g !== undefined && groups.includes(g);
   });
+  if (kept.every((i) => i.matchScore === undefined)) return kept;
+  // Equal scores take turns by reason, so one big family (SuperSport) does not push the others past the cap.
+  const seen = new Map<string, number>();
+  const turn = new Map<T, number>();
+  for (const i of kept) {
+    const n = seen.get(i.matchReason ?? '') ?? 0;
+    seen.set(i.matchReason ?? '', n + 1);
+    turn.set(i, n);
+  }
+  return [...kept].sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0) || turn.get(a)! - turn.get(b)!);
 }

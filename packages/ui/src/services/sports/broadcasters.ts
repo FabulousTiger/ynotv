@@ -13,6 +13,8 @@ export interface BroadcasterDef {
   channelPatterns: string[];
   /** Folded FotMob / listing names that mean this broadcaster ("viaplay", "v sport premier league"). */
   listingNames: string[];
+  /** Folded words that mean another channel of the same name ("nbc news", "nbc sports bay area"). */
+  exclude?: string[];
 }
 
 export const BROADCASTERS: BroadcasterDef[] = [
@@ -37,11 +39,34 @@ export const BROADCASTERS: BroadcasterDef[] = [
   { id: 'see-dk', name: 'See', country: 'dk', channelPatterns: ['see'], listingNames: ['see'] },
   { id: 'dazn-dk', name: 'DAZN', country: 'dk', channelPatterns: ['dazn'], listingNames: ['dazn'] },
   { id: 'amazon-dk', name: 'Prime Video', country: 'dk', channelPatterns: ['prime video', 'amazon prime'], listingNames: ['prime video', 'amazon'] },
+  // English-speaking countries outside the user's order; their rows rank after it (see regionOrder).
+  {
+    id: 'nbc-us', name: 'NBC', country: 'us', channelPatterns: ['nbc'], listingNames: ['nbc', 'nbcsn'],
+    exclude: ['news', 'bravo', 'lx', 'comedy', 'vault', 'universo', 'telemundo', 'sports now', 'sports bay area', 'sports boston', 'sports california', 'sports philadelphia', 'sports chicago', 'sports washington'],
+  },
+  { id: 'usa-us', name: 'USA Network', country: 'us', channelPatterns: ['usa network', 'usa net'], listingNames: ['usa network', 'usa net'] },
+  { id: 'peacock-us', name: 'Peacock', country: 'us', channelPatterns: ['peacock'], listingNames: ['peacock'], exclude: ['original', 'espanol'] },
+  { id: 'cbs-us', name: 'CBS Sports', country: 'us', channelPatterns: ['cbs sports network', 'cbs sports golazo', 'cbssn'], listingNames: ['cbs sports', 'paramount'] },
+  { id: 'fox-us', name: 'FOX Sports', country: 'us', channelPatterns: ['fox sports 1', 'fox sports 2', 'fs1', 'fs2', 'fox soccer plus'], listingNames: ['fox sports', 'fox soccer', 'fox one'] },
+  { id: 'bein-us', name: 'beIN SPORTS', country: 'us', channelPatterns: ['bein sports'], listingNames: ['bein sports'], exclude: ['espanol'] },
+  { id: 'fubo-ca', name: 'Fubo', country: 'ca', channelPatterns: ['fubo'], listingNames: ['fubo'] },
+  { id: 'dazn-ca', name: 'DAZN', country: 'ca', channelPatterns: ['dazn'], listingNames: ['dazn'] },
+  { id: 'stan-au', name: 'Stan Sport', country: 'au', channelPatterns: ['stan sport'], listingNames: ['stan sport', 'stan'] },
+  { id: 'bein-au', name: 'beIN SPORTS', country: 'au', channelPatterns: ['bein sports'], listingNames: ['bein sports'] },
+  { id: 'sky-nz', name: 'Sky Sport', country: 'nz', channelPatterns: ['sky sport', 'sky sports'], listingNames: ['sky sport', 'sky sports'] },
+  { id: 'sky-ie', name: 'Sky Sports', country: 'ie', channelPatterns: ['sky sports'], listingNames: ['sky sports'] },
+  { id: 'tnt-ie', name: 'TNT Sports', country: 'ie', channelPatterns: ['tnt sports', 'tnt sport'], listingNames: ['tnt sports'] },
+  { id: 'premier-ie', name: 'Premier Sports', country: 'ie', channelPatterns: ['premier sports', 'premier sport'], listingNames: ['premier sports'] },
+  { id: 'supersport-za', name: 'SuperSport', country: 'za', channelPatterns: ['supersport', 'supersports'], listingNames: ['supersport', 'dstv'] },
 ];
 
 /** Default rights holders per competition and country (2026-27 season, verified 2026-12-23). */
 export const DEFAULT_COMPETITION_BROADCASTERS: Record<string, Record<string, string[]>> = {
-  'soccer-eng.1': { no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb', 'tnt-gb'] },
+  'soccer-eng.1': {
+    no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb', 'tnt-gb'],
+    us: ['nbc-us', 'usa-us', 'peacock-us'], ca: ['fubo-ca'], au: ['stan-au'], nz: ['sky-nz'],
+    ie: ['sky-ie', 'tnt-ie', 'premier-ie'], za: ['supersport-za'],
+  },
   'soccer-eng.2': { no: ['viaplay-no'], se: ['viaplay-se'], dk: ['viaplay-dk'], gb: ['sky-gb'] },
   'soccer-eng.fa': { no: ['viaplay-no'], gb: ['tnt-gb', 'bbc-gb'] },
   'soccer-eng.league_cup': { no: ['viaplay-no'], gb: ['sky-gb', 'itv-gb'] },
@@ -64,14 +89,19 @@ export interface BroadcasterOverrides {
   competitions?: Record<string, Record<string, string[]>>;
   /** Country order for listings and region preference, e.g. ['no', 'gb']. */
   countries?: string[];
+  /** More countries whose listings are read for the stream search only, ranked after `countries` ([] turns them off). */
+  englishCountries?: string[];
 }
 
 export const DEFAULT_COUNTRY_ORDER = ['no', 'se', 'dk', 'gb'];
+// FotMob /tv-guide/<code> pages checked 2026-12-23: all six return JSON-LD listings.
+export const DEFAULT_ENGLISH_COUNTRIES = ['us', 'ca', 'au', 'nz', 'ie', 'za'];
 
 export interface BroadcasterTables {
   broadcasters: BroadcasterDef[];
   competitions: Record<string, Record<string, string[]>>;
   countries: string[];
+  englishCountries: string[];
 }
 
 export function mergeBroadcasterTables(overrides?: BroadcasterOverrides | null): BroadcasterTables {
@@ -83,6 +113,7 @@ export function mergeBroadcasterTables(overrides?: BroadcasterOverrides | null):
         country: (b.country || '').toLowerCase(),
         channelPatterns: b.channelPatterns.map(foldName).filter(Boolean),
         listingNames: (b.listingNames || []).map(foldName).filter(Boolean),
+        exclude: (b.exclude || []).map(foldName).filter(Boolean),
       });
     }
   }
@@ -92,7 +123,9 @@ export function mergeBroadcasterTables(overrides?: BroadcasterOverrides | null):
     competitions[comp] = { ...(competitions[comp] || {}), ...row };
   }
   const countries = overrides?.countries?.length ? overrides.countries.map((c) => c.toLowerCase()) : DEFAULT_COUNTRY_ORDER;
-  return { broadcasters: [...byId.values()], competitions, countries };
+  const english = Array.isArray(overrides?.englishCountries) ? overrides.englishCountries.map((c) => c.toLowerCase()) : DEFAULT_ENGLISH_COUNTRIES;
+  const englishCountries = english.filter((c) => !countries.includes(c));
+  return { broadcasters: [...byId.values()], competitions, countries, englishCountries };
 }
 
 export interface NormalisedChannel {
@@ -135,6 +168,11 @@ export function channelNameForms(base: string): string[] {
     forms.add(f.replace(/^(v|viasat) ultra\b/, 'v sport ultra'));
     forms.add(f.replace(/^v sport football\b/, 'v fotboll'));
   }
+  // "Sky Sports Premier League" is "NZ: SKY SPORT PREMIER LEAGUE" in provider lists, and the other way round.
+  for (const f of [...forms]) {
+    forms.add(f.replace(/\bsports\b/, 'sport'));
+    forms.add(f.replace(/\bsport\b/, 'sports'));
+  }
   return [...forms];
 }
 
@@ -144,6 +182,9 @@ export function broadcasterForChannel(base: string, tables: BroadcasterTables, r
   let bestLen = 0;
   for (const b of tables.broadcasters) {
     if (regions.length > 0 && !regions.includes(b.country)) continue;
+    // An untagged "4K: SKY SPORT" belongs to the user's countries, never to Sky NZ.
+    if (regions.length === 0 && !tables.countries.includes(b.country)) continue;
+    if (b.exclude?.some((w) => ` ${base} `.includes(` ${w} `))) continue;
     for (const p of b.channelPatterns) {
       if ((base === p || base.startsWith(p + ' ') || base.startsWith(p)) && p.length > bestLen) {
         best = b;
@@ -157,6 +198,8 @@ export function broadcasterForChannel(base: string, tables: BroadcasterTables, r
 /** Broadcaster ids a listing name stands for in a country ("Viaplay NO" -> viaplay-no). */
 export function broadcastersForListingName(name: string, country: string, tables: BroadcasterTables): BroadcasterDef[] {
   const folded = normaliseListingName(name);
+  // An app or web stream ("NBC Sports app", "Sky Sports+ app") says nothing about the TV channels.
+  if (/\b(app|online)$/.test(folded)) return [];
   return tables.broadcasters.filter(
     (b) => b.country === country && b.listingNames.some((n) => folded === n || folded.startsWith(n + ' '))
   );
