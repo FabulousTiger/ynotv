@@ -181,6 +181,22 @@ export async function getEventListings(
   return found.filter((l): l is EventListing => l !== null);
 }
 
+// Broadcaster names for a match card, in listing country order (NO, then SE/DK, then GB), each once.
+// Empty when nothing is listed, so the card keeps ESPN's.
+export function listedBroadcasterNames(listings: EventListing[]): { name: string; country: string }[] {
+  const seen = new Set<string>();
+  const out: { name: string; country: string }[] = [];
+  for (const l of listings) {
+    for (const name of l.broadcasters) {
+      const key = name.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ name: name.trim(), country: l.country });
+    }
+  }
+  return out;
+}
+
 /** Drops cached listings (memory, plus the stored copies of the given countries). */
 export function clearTvListingsMemory(countries: string[] = []): void {
   memory.clear();

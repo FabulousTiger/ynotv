@@ -9,6 +9,7 @@ import {
   getEventListings,
   clearTvListingsMemory,
   LISTINGS_TTL_MS,
+  listedBroadcasterNames,
 } from '../tvListings';
 
 // Real pages saved 2026-12-23 from https://www.fotmob.com/tv-guide/{no,se,da,gb}, trimmed to 26-27 Dec.
@@ -156,5 +157,20 @@ describe('Swedish and Danish TV guide pages', () => {
     expect(seen['Aston Villa']).toEqual([['Prime Video (SE)'], ['Prime Video (DK)']]);
     expect(seen['Hull City']).toEqual([['V Sport Premium', 'V Ultra HD', 'Viaplay SE'], ['TV3 Max', 'Viasat Ultra HD', 'Viaplay DK']]);
     expect(Object.values(seen).every(([s, d]) => s.length > 0 && d.length > 0)).toBe(true);
+  });
+});
+
+describe('match card broadcasters', () => {
+  it('puts the Norwegian listed broadcasters first, then Swedish, Danish and UK ones, each once', async () => {
+    clearTvListingsMemory(['no', 'se', 'dk', 'gb']);
+    const pages: Record<string, string> = { no: NO_HTML, se: SE_HTML, da: DK_HTML, gb: GB_HTML };
+    const fetcher = async (url: string) => pages[url.split('/').pop()!] ?? null;
+    const ev = { start: Date.parse('2026-12-26T17:30:00Z'), home: 'Hull City', away: 'Liverpool' };
+    const names = listedBroadcasterNames(await getEventListings(ev, ['no', 'se', 'dk', 'gb'], fetcher));
+    expect(names[0].country).toBe('no');
+    expect(names.map((n) => n.country)).toEqual([...names.map((n) => n.country)].sort((a, b) => ['no', 'se', 'dk', 'gb'].indexOf(a) - ['no', 'se', 'dk', 'gb'].indexOf(b)));
+    expect(names.map((n) => n.name)).toContain('Viaplay SE');
+    expect(new Set(names.map((n) => n.name.toLowerCase())).size).toBe(names.length);
+    expect(listedBroadcasterNames([])).toEqual([]);
   });
 });

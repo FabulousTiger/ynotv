@@ -5,6 +5,7 @@ import { formatEventTime } from '../../services/sports';
 import { db } from '../../db';
 import type { StoredChannel, TeamChannelLink } from '../../db';
 import { splitTeamName, buildTeamSearchQuery, buildTeamSearchQueries } from '../../services/sports/teamChannelMatcher';
+import { useListedBroadcasters } from './useListedBroadcasters';
 import { searchGameStreams, eventCacheKey, streamCacheTtl, type RankedChannel } from '../../services/sports/gameStreamSearcher';
 import { useTeamChannelLinks, useTeamLinks } from '../../stores/teamChannelLinksStore';
 import { useSportsSelectedChannels, useSetSportsSelectedChannel, useEpgClockFormat } from '../../stores/uiStore';
@@ -268,6 +269,11 @@ export const GameCard = memo(
   const [isSearching, setIsSearching] = useState(false);
   const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(() => getInlineSearch(event));
   const visibleSearchChannels = useLanguageFilteredStreams(localSearchChannels);
+  // Listed Norwegian (then Swedish/Danish, UK) broadcasters replace ESPN's US chips when there are any.
+  const listedBroadcasters = useListedBroadcasters(event);
+  const broadcasterChips = listedBroadcasters.length > 0
+    ? listedBroadcasters.map((b) => ({ name: b.name, title: `${b.country.toUpperCase()}: ${b.name}` }))
+    : (event.channels || []).map((c) => ({ name: c.name, title: c.name }));
 
   const sportsSelectedChannels = useSportsSelectedChannels();
   const setSportsSelectedChannel = useSetSportsSelectedChannel();
@@ -633,10 +639,10 @@ export const GameCard = memo(
 
       {/* Footer */}
       {/* Channels */}
-      {event.channels.length > 0 && (
+      {broadcasterChips.length > 0 && (
         <div className="gc-footer">
           <div className="gc-channels">
-            {event.channels.slice(0, 3).map((channel, idx) => (
+            {broadcasterChips.slice(0, 3).map((channel, idx) => (
               <button
                 key={`api-ch-${idx}`}
                 className={`gc-channel-pill ${selectedChannelKey === `api:${channel.name}` ? 'active' : ''}`}
@@ -645,13 +651,13 @@ export const GameCard = memo(
                   setSportsSelectedChannel(event.id, `api:${channel.name}`);
                   onChannelClick?.(channel.name);
                 }}
-                title={channel.name}
+                title={channel.title}
               >
                 {channel.name}
               </button>
             ))}
-            {event.channels.length > 3 && (
-              <span className="gc-channel-more">+{event.channels.length - 3}</span>
+            {broadcasterChips.length > 3 && (
+              <span className="gc-channel-more">+{broadcasterChips.length - 3}</span>
             )}
           </div>
         </div>
