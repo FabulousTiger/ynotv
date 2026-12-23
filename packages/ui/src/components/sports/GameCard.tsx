@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import './styles/GameCard.css';
 import { FavoriteTeamStar } from './FavoriteTeamStar';
+import { StreamLanguageFilter, StreamLanguageTag, streamTitle, useLanguageFilteredStreams } from './StreamLanguage';
 
 function getInitials(name: string): string {
   return name
@@ -255,6 +256,7 @@ export const GameCard = memo(
 
   const [isSearching, setIsSearching] = useState(false);
   const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(() => inlineSearchCache.get(event.id) || null);
+  const visibleSearchChannels = useLanguageFilteredStreams(localSearchChannels);
 
   const sportsSelectedChannels = useSportsSelectedChannels();
   const setSportsSelectedChannel = useSetSportsSelectedChannel();
@@ -690,9 +692,10 @@ export const GameCard = memo(
       )}
 
       {/* Inline search results */}
-      {localSearchChannels && localSearchChannels.length > 0 && (
+      {localSearchChannels && localSearchChannels.length > 0 && <StreamLanguageFilter />}
+      {visibleSearchChannels && visibleSearchChannels.length > 0 && (
         <div className="gc-inline-results">
-          {localSearchChannels.map((channel, idx) => (
+          {visibleSearchChannels.map((channel, idx) => (
             <button
               key={`local-ch-${idx}`}
               className={`gc-channel-pill ${selectedChannelKey === `local:${channel.stream_id}` ? 'active' : ''}`}
@@ -705,13 +708,19 @@ export const GameCard = memo(
                   onChannelClick?.(channel.name);
                 }
               }}
-              title={channel.matchReason || channel.name}
+              title={streamTitle(channel)}
             >
-              {channel.name}
+              <span className="gc-channel-pill-name">
+                {channel.name}
+                <StreamLanguageTag language={channel.language} region={channel.region} />
+              </span>
               {channel.matchReason && <span className="gc-match-reason">{channel.matchReason}</span>}
             </button>
           ))}
         </div>
+      )}
+      {localSearchChannels && localSearchChannels.length > 0 && visibleSearchChannels?.length === 0 && (
+        <div className="gc-no-results">{i18n.t('sports:noStreamsInLanguage')}</div>
       )}
       {localSearchChannels && localSearchChannels.length === 0 && !isSearching && (
         <div className="gc-no-results">{i18n.t('sports:noStreamsFound')}</div>

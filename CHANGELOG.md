@@ -11,6 +11,7 @@
 - **Sports: cup competitions** - FA Cup, Carabao Cup, Community Shield, Champions/Europa/Conference League, Super Cup, Club World Cup and the main domestic cups of the listed leagues. Existing settings get the cups of the leagues you already follow, once.
 - **Sports: favourite teams first** - A star next to each team on a match card makes it a favourite; its matches in every competition are listed first in Live and Upcoming.
 - **Sports: TV listings pick the channel** - Suggested channels come from FotMob's Norwegian and UK TV guides (cached for 6 hours), the competition's rights holders, and team names in the guide around kick-off. Each suggestion says why, for example `TV NO: V sport Premier League`, also on the phone remote.
+- **Sports: stream language tag and filter** - Each suggested stream shows its likely language (NO, SE, DK, EN or the country code), and chips above the list keep only Norwegian, Scandinavian (Swedish and Danish) or English streams. The choice is kept; with no chip chosen every stream shows, unknown language included.
 - **Episode autoplay toggle in the player** - A toggle next to `Stop` turns autoplay of the next episode on or off for the current session (upstream change).
 - **Make Default in the subtitle menu** - Saves the current subtitle choice (or Off) as the global default straight from the playback menu (upstream change).
 

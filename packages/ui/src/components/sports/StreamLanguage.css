@@ -1,0 +1,44 @@
+/* Language tag next to a suggested stream, and the language filter chips above the list */
+.gc-lang-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  letter-spacing: 0.03em;
+  opacity: 0.75;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.gc-lang-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 4px;
+}
+
+.gc-lang-chip {
+  background: transparent;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.18));
+  border-radius: 999px;
+  color: var(--text-secondary, #8899aa);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 9px;
+}
+
+.gc-lang-chip:hover,
+.gc-lang-chip:focus-visible {
+  color: var(--text-primary, #e6edf3);
+}
+
+.gc-lang-chip.active {
+  background: var(--accent-color, #3b82f6);
+  border-color: var(--accent-color, #3b82f6);
+  color: #fff;
+}

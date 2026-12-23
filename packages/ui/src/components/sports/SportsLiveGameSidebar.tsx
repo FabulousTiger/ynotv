@@ -22,6 +22,7 @@ import { applyTvFocus } from '../../services/spatialNavigation';
 import { useUIStore } from '../../stores/uiStore';
 import { GameDetail } from './GameDetail';
 import { LinkChannelToTeamModal } from './LinkChannelToTeamModal';
+import { StreamLanguageFilter, StreamLanguageTag, streamTitle, useLanguageFilteredStreams } from './StreamLanguage';
 import './SportsLiveGameSidebar.css';
 
 interface SportsLiveGameSidebarProps {
@@ -316,6 +317,7 @@ export function MiniGameCard({
 
   const [isSearching, setIsSearching] = useState(false);
   const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(null);
+  const visibleSearchChannels = useLanguageFilteredStreams(localSearchChannels);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const setCardRef = useCallback(
@@ -490,9 +492,10 @@ export function MiniGameCard({
               ✕
             </button>
           </div>
-          {localSearchChannels.length > 0 ? (
+          {localSearchChannels.length > 0 && <StreamLanguageFilter />}
+          {visibleSearchChannels && visibleSearchChannels.length > 0 ? (
             <div className="slg-inline-streams-list">
-              {localSearchChannels.map((channel, idx) => {
+              {visibleSearchChannels.map((channel, idx) => {
                 const isActive = channel.stream_id === currentStreamId;
                 return (
                   <button
@@ -502,10 +505,11 @@ export function MiniGameCard({
                       e.stopPropagation();
                       onPlayChannel(channel);
                     }}
-                    title={channel.matchReason ? `${channel.name} · ${channel.matchReason}` : channel.name}
+                    title={streamTitle(channel)}
                   >
                     <span className="slg-stream-icon">📺</span>
                     <span className="slg-stream-name">{channel.alias || channel.name}</span>
+                    <StreamLanguageTag language={channel.language} region={channel.region} />
                     {channel.matchReason && <span className="gc-match-reason">{channel.matchReason}</span>}
                     {isActive && <span className="slg-stream-playing">●</span>}
                   </button>
@@ -518,6 +522,8 @@ export function MiniGameCard({
                 <span className="slg-searching-text">
                   <span className="slg-spin">⟳</span> {t('searchingStreams', 'Searching streams...')}
                 </span>
+              ) : localSearchChannels.length > 0 ? (
+                t('noStreamsInLanguage')
               ) : (
                 t('noStreamsFound', 'No streams found')
               )}

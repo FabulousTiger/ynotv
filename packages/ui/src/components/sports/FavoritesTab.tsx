@@ -52,6 +52,44 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { eventInvolvesTeam } from './favoritesMatch';
+import { StreamLanguageFilter, StreamLanguageTag, streamTitle, useLanguageFilteredStreams } from './StreamLanguage';
+
+/** Suggested streams of a favourite card, with the language filter and tags. */
+function FavoriteStreamList({ streams, keyPrefix, onStreamClick }: {
+  streams: RankedChannel[];
+  keyPrefix: string;
+  onStreamClick: (ch: StoredChannel) => void;
+}) {
+  const visible = useLanguageFilteredStreams(streams) || [];
+  if (streams.length === 0) return <div className="favorite-no-streams-text">{i18n.t('sports:noStreamsInPlaylists')}</div>;
+  return (
+    <>
+      <StreamLanguageFilter />
+      {visible.length === 0 ? (
+        <div className="favorite-no-streams-text">{i18n.t('sports:noStreamsInLanguage')}</div>
+      ) : (
+        <div className="favorite-streams-vlist">
+          {visible.map((ch, idx) => (
+            <button
+              key={`${keyPrefix}-ch-${ch.stream_id}-${idx}`}
+              className="favorite-stream-pill-vertical"
+              onClick={(e) => {
+                e.stopPropagation();
+                onStreamClick(ch);
+              }}
+              title={streamTitle(ch)}
+            >
+              <span className="favorite-stream-play">▶</span>
+              <span className="favorite-stream-name">{ch.name}</span>
+              <StreamLanguageTag language={ch.language} region={ch.region} />
+              {ch.matchReason && <span className="gc-match-reason">{ch.matchReason}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 interface FavoritesTabProps {
   onSearchChannels?: (channelName: string) => void;
@@ -442,27 +480,7 @@ const SortableFavoriteCard = memo(
       {/* Inline Streams Vertically Stacked List */}
       {streamsList !== undefined && streamsList !== null && (
         <div className="favorite-card-inline-streams" onPointerDown={(e) => e.stopPropagation()}>
-          {streamsList.length > 0 ? (
-            <div className="favorite-streams-vlist">
-              {streamsList.map((ch, idx) => (
-                <button
-                  key={`fav-ch-${ch.stream_id}-${idx}`}
-                  className="favorite-stream-pill-vertical"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStreamClick(ch);
-                  }}
-                  title={ch.name}
-                >
-                  <span className="favorite-stream-play">▶</span>
-                  <span className="favorite-stream-name">{ch.name}</span>
-                  {ch.matchReason && <span className="gc-match-reason">{ch.matchReason}</span>}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="favorite-no-streams-text">{i18n.t('sports:noStreamsInPlaylists')}</div>
-          )}
+          <FavoriteStreamList streams={streamsList} keyPrefix="fav" onStreamClick={onStreamClick} />
         </div>
       )}
     </div>
@@ -619,27 +637,7 @@ const YourTeamsTodayCard = memo(
       {/* Inline Streams Vertically Stacked List */}
       {streamsList !== undefined && streamsList !== null && (
         <div className="favorite-card-inline-streams">
-          {streamsList.length > 0 ? (
-            <div className="favorite-streams-vlist">
-              {streamsList.map((ch, idx) => (
-                <button
-                  key={`today-ch-${ch.stream_id}-${idx}`}
-                  className="favorite-stream-pill-vertical"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStreamClick(ch);
-                  }}
-                  title={ch.name}
-                >
-                  <span className="favorite-stream-play">▶</span>
-                  <span className="favorite-stream-name">{ch.name}</span>
-                  {ch.matchReason && <span className="gc-match-reason">{ch.matchReason}</span>}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="favorite-no-streams-text">{i18n.t('sports:noStreamsInPlaylists')}</div>
-          )}
+          <FavoriteStreamList streams={streamsList} keyPrefix="today" onStreamClick={onStreamClick} />
         </div>
       )}
     </div>
