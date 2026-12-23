@@ -32,6 +32,8 @@ use tauri::{
     AppHandle, Emitter, Listener, LogicalPosition, LogicalSize, Manager, Position, Runtime, Size,
     WebviewUrl,
 };
+#[cfg(mobile)]
+use crate::window_ext::{MobileWebviewExt, MobileWindowExt};
 
 /// Label used for the embedded Jellyfin child webview.
 const JELLYFIN_LABEL: &str = "jellyfin-embed";

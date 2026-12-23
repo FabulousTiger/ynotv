@@ -241,8 +241,20 @@ mod resize_coalescing {
 #[cfg(target_os = "macos")]
 use tauri::TitleBarStyle;
 
-// Platform-specific MPV modules
+// Platform-specific MPV modules (Android: stand-ins in src/android/, docs/ANDROID.md)
+#[cfg(desktop)]
 mod mpv_core;
+#[cfg(mobile)]
+#[path = "android/mpv_core.rs"]
+mod mpv_core;
+#[cfg(any(mobile, test))]
+#[path = "android/credentials.rs"]
+mod android_credentials;
+#[cfg(mobile)]
+#[path = "android/window_ext.rs"]
+mod window_ext;
+#[cfg(mobile)]
+use window_ext::MobileWindowExt;
 mod mpv_error_parse;
 #[cfg(target_os = "macos")]
 mod mpv_render_mac;
@@ -250,7 +262,12 @@ mod mpv_render_mac;
 mod mpv_macos;
 #[cfg(target_os = "windows")]
 mod mpv_windows;
-mod mpv_canvas;mod mpv_popout;
+#[cfg(desktop)]
+mod mpv_canvas;
+#[cfg(mobile)]
+#[path = "android/mpv_canvas.rs"]
+mod mpv_canvas;
+mod mpv_popout;
 mod audio_capture;
 
 // Re-export the MPV state and functions based on platform
@@ -259,6 +276,8 @@ pub use mpv_core::MpvCoreState;
 use mpv_macos::MpvState;
 #[cfg(target_os = "windows")]
 use mpv_windows::MpvState;
+#[cfg(mobile)]
+use mpv_core::MpvState;
 use mpv_canvas::CanvasMultiviewState;
 use mpv_popout::PopoutMpvState;
 
@@ -321,9 +340,21 @@ use cast::{
     cast_resolve_url, cast_stop,
 };
 
+#[cfg(desktop)]
+mod discord_rp;
+#[cfg(mobile)]
+#[path = "android/discord_rp.rs"]
 mod discord_rp;
 mod local_lib;
+#[cfg(desktop)]
 mod gamepad;
+#[cfg(desktop)]
+mod raw_hid_gamepad;
+#[cfg(mobile)]
+#[path = "android/gamepad.rs"]
+mod gamepad;
+#[cfg(mobile)]
+#[path = "android/gamepad.rs"]
 mod raw_hid_gamepad;
 mod web_server;
 mod jellyfin_web;
@@ -5542,7 +5573,6 @@ fn last_windowed_geometry<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Optio
 // App Entry Point
 // =============================================================================
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 // ─── External Player State (for reuse / single-instance mode) ────────────────
 
 pub struct ExternalPlayerState {
@@ -5559,6 +5589,15 @@ impl ExternalPlayerState {
 
 // ─── App Entry Point ─────────────────────────────────────────────────────────
 
+/// Desktop: the updater. Android: the native video player (Media3).
+fn platform_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    #[cfg(desktop)]
+    return tauri_plugin_updater::Builder::new().build();
+    #[cfg(mobile)]
+    return tauri_plugin_video::init();
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
@@ -5616,7 +5655,7 @@ pub fn run() {
                 file_name: Some("ynotv".into())
             }))
             .build())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(platform_plugin())
         .plugin(tauri_plugin_process::init())
         // Manage platform-specific MPV state
         .manage(MpvState::new())
@@ -6017,7 +6056,9 @@ pub fn run() {
             open_file_location,
             open_log_folder,
             // Tray / minimize-to-tray commands
+            #[cfg(desktop)]
             tray::set_minimize_to_tray,
+            #[cfg(desktop)]
             tray::set_launch_at_startup,
             // TVMaze / TV Calendar commands
             search_tvmaze,
@@ -6272,9 +6313,31 @@ fn handle_exit_requested(app_handle: &tauri::AppHandle, api: tauri::ExitRequestA
 // Secure Credentials (Keyring)
 // ============================================================================
 
+#[cfg(desktop)]
 const KEYRING_SERVICE: &str = "ynotv";
 const KEYRING_USER: &str = "opensubtitles_credentials";
 
+#[cfg(mobile)]
+#[tauri::command]
+fn save_opensubtitles_credentials(app: AppHandle, username: String, password: String) -> Result<(), String> {
+    let payload = format!("{}:{}", username.trim(), password);
+    android_credentials::save(&android_credentials::dir(&app)?, KEYRING_USER, &payload)
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn get_opensubtitles_credentials(app: AppHandle) -> Result<Option<(String, String)>, String> {
+    let stored = android_credentials::load(&android_credentials::dir(&app)?, KEYRING_USER)?;
+    Ok(stored.and_then(|s| s.split_once(':').map(|(u, p)| (u.to_string(), p.to_string()))))
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn delete_opensubtitles_credentials(app: AppHandle) -> Result<(), String> {
+    android_credentials::delete(&android_credentials::dir(&app)?, KEYRING_USER)
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 fn save_opensubtitles_credentials(username: String, password: String) -> Result<(), String> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
@@ -6285,6 +6348,7 @@ fn save_opensubtitles_credentials(username: String, password: String) -> Result<
     Ok(())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn get_opensubtitles_credentials() -> Result<Option<(String, String)>, String> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
@@ -6302,6 +6366,7 @@ fn get_opensubtitles_credentials() -> Result<Option<(String, String)>, String> {
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn delete_opensubtitles_credentials() -> Result<(), String> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)

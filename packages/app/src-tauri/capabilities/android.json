@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "Android-only plugins: the native video player (Media3)",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["video:default"]
+}

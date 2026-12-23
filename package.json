@@ -19,10 +19,16 @@
     "tauri": "pnpm --filter @ynotv/app tauri"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.10.0",
+    "@tauri-apps/cli": "~2.11.5",
     "concurrently": "^9.2.1",
     "typescript": "^5.3.0",
     "wait-on": "^9.0.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "@tauri-apps/api": "~2.11.1",
+      "@tauri-apps/plugin-http": "~2.5.9"
+    }
   },
   "packageManager": "pnpm@9.1.0"
 }
