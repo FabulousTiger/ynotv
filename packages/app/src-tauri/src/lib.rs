@@ -305,6 +305,7 @@ mod sync_provider;
 mod stream_probe;
 mod probe_cancel;
 mod redact;
+mod download_target;
 
 // Streaming EPG parser module
 mod epg_streaming;
@@ -4151,7 +4152,7 @@ async fn post_process_mkv(
 async fn download_media(
     app_handle: tauri::AppHandle,
     request: DownloadRequest,
-) -> Result<(), String> {
+) -> Result<String, String> {
     debug!("[Downloader] download_media called for title={} to={} resume={:?}", request.title, request.save_path, request.resume);
     let id = request.id.clone();
     let title = request.title.clone();
@@ -4171,23 +4172,28 @@ async fn download_media(
     let (cancel_tx, mut cancel_rx) = tokio::sync::watch::channel(None);
     ACTIVE_DOWNLOADS.lock().insert(id.clone(), cancel_tx);
 
+    // Ensure parent directory exists (e.g. Movies, Series, Recordings subfolders)
+    if let Some(parent) = std::path::Path::new(&save_path).parent() {
+        let _ = tokio::fs::create_dir_all(parent).await;
+    }
+
+    // Use a temporary TS path for HLS-to-MKV so subtitles can be remuxed cleanly.
+    let is_hls = url.contains(".m3u8") || url.contains("/mono.m3u8");
+    let use_temp_ts = is_hls && save_path.ends_with(".mkv");
+
+    // Never overwrite a file this download did not create: the path may change here.
+    let target = download_target::claim(std::path::Path::new(&save_path), use_temp_ts, resume == Some(true))
+        .map_err(|e| {
+            ACTIVE_DOWNLOADS.lock().remove(&id);
+            format!("Failed to create output file: {}", e)
+        })?;
+    let save_path = target.path.to_string_lossy().to_string();
+    let active_save_path = target.active.to_string_lossy().to_string();
+    let recorded_path = save_path.clone();
+
     let app_handle_clone = app_handle.clone();
     
     tokio::spawn(async move {
-        // Ensure parent directory exists (e.g. Movies, Series, Recordings subfolders)
-        if let Some(parent) = std::path::Path::new(&save_path).parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
-        }
-
-        // Use a temporary TS path for HLS-to-MKV so subtitles can be remuxed cleanly.
-        let is_hls = url.contains(".m3u8") || url.contains("/mono.m3u8");
-        let use_temp_ts = is_hls && save_path.ends_with(".mkv");
-        let active_save_path = if use_temp_ts {
-            format!("{}.temp.ts", save_path)
-        } else {
-            save_path.clone()
-        };
-
         let res = do_download(
             app_handle_clone.clone(),
             id.clone(),
@@ -4224,18 +4230,27 @@ async fn download_media(
 
         let final_event = match res {
             Ok(()) => {
+                let mut save_path = save_path;
+                let mut claimed_output = None;
                 let post_res = if use_temp_ts {
-                    post_process_mkv(
-                        app_handle_clone.clone(),
-                        id.clone(),
-                        title.clone(),
-                        std::path::PathBuf::from(&active_save_path),
-                        std::path::PathBuf::from(&save_path),
-                        Some(url.clone()),
-                        user_agent.clone(),
-                        duration_secs,
-                        extract_subtitles,
-                    ).await
+                    match download_target::claim_output(std::path::Path::new(&save_path)) {
+                        Ok(output) => {
+                            save_path = output.to_string_lossy().to_string();
+                            claimed_output = Some(output.clone());
+                            post_process_mkv(
+                                app_handle_clone.clone(),
+                                id.clone(),
+                                title.clone(),
+                                std::path::PathBuf::from(&active_save_path),
+                                output,
+                                Some(url.clone()),
+                                user_agent.clone(),
+                                duration_secs,
+                                extract_subtitles,
+                            ).await
+                        }
+                        Err(e) => Err(format!("Failed to create output file: {}", e)),
+                    }
                 } else {
                     Ok(())
                 };
@@ -4256,9 +4271,10 @@ async fn download_media(
                         }
                     }
                     Err(post_err) => {
-                        let _ = tokio::fs::remove_file(&save_path).await;
-                        let _ = tokio::fs::remove_file(&active_save_path).await;
-                        let _ = tokio::fs::remove_file(format!("{}.ytdl", active_save_path)).await;
+                        if let Some(output) = claimed_output {
+                            download_target::discard(&output);
+                        }
+                        download_target::discard(std::path::Path::new(&active_save_path));
 
                         DownloadProgressEvent {
                             id,
@@ -4277,8 +4293,7 @@ async fn download_media(
             }
             Err(DownloadError::Canceled { bytes_written, total_bytes, progress }) => {
                 // Try to clean up partial file and sidecar
-                let _ = tokio::fs::remove_file(&active_save_path).await;
-                let _ = tokio::fs::remove_file(format!("{}.ytdl", active_save_path)).await;
+                download_target::discard(std::path::Path::new(&active_save_path));
 
                 DownloadProgressEvent {
                     id,
@@ -4294,6 +4309,7 @@ async fn download_media(
                 }
             }
             Err(DownloadError::Paused { bytes_written, total_bytes, progress }) => {
+                download_target::discard_if_empty(std::path::Path::new(&active_save_path));
                 DownloadProgressEvent {
                     id,
                     title,
@@ -4309,8 +4325,7 @@ async fn download_media(
             }
             Err(DownloadError::Failed(e)) => {
                 // Clean up partial file on failure to avoid corruption
-                let _ = tokio::fs::remove_file(&active_save_path).await;
-                let _ = tokio::fs::remove_file(format!("{}.ytdl", active_save_path)).await;
+                download_target::discard(std::path::Path::new(&active_save_path));
 
                 DownloadProgressEvent {
                     id,
@@ -4330,7 +4345,7 @@ async fn download_media(
         let _ = app_handle_clone.emit("download:event", final_event);
     });
 
-    Ok(())
+    Ok(recorded_path)
 }
 
 fn parse_ytdlp_line(line: &str) -> (Option<f64>, Option<u64>, Option<u64>) {
@@ -4619,6 +4634,7 @@ async fn do_download(
                 }
             }
 
+            download_target::discard_if_empty(std::path::Path::new(&save_path));
             cmd.arg("-o").arg(&save_path)
                .arg(&url)
                .stdout(std::process::Stdio::piped())

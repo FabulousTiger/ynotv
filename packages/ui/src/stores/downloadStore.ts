@@ -39,6 +39,16 @@ async function deletePartialFiles(item: DownloadItem, all: DownloadItem[]): Prom
   }
 }
 
+/** The native side picks another name when the requested file already exists. */
+function recordSavePath(id: string, savePath: string | undefined): void {
+  if (!savePath) return;
+  useDownloadStore.setState((state) => ({
+    downloads: (state.downloads || []).map((d) =>
+      d.id === id && d.status !== 'completed' ? { ...d, savePath } : d
+    ),
+  }));
+}
+
 export interface DownloadItem {
   id: string;
   title: string;
@@ -254,18 +264,27 @@ export const useDownloadStore = create<DownloadState>()(
 
           // 4. If no active download is running, invoke Rust backend immediately
           if (!active) {
-            await invoke('download_media', {
-              request: {
-                id,
-                title,
-                url,
-                save_path: savePath,
-                user_agent: userAgent || null,
-                duration_secs: durationSecs || null,
-                resume: false,
-                extract_subtitles: extractSubtitles ?? true,
-              }
-            });
+            try {
+              recordSavePath(id, await invoke<string>('download_media', {
+                request: {
+                  id,
+                  title,
+                  url,
+                  save_path: savePath,
+                  user_agent: userAgent || null,
+                  duration_secs: durationSecs || null,
+                  resume: false,
+                  extract_subtitles: extractSubtitles ?? true,
+                }
+              }));
+            } catch (error) {
+              set((state) => ({
+                downloads: (state.downloads || []).map((d) =>
+                  d.id === id ? { ...d, status: 'failed' as const, error: String(error) } : d
+                ),
+              }));
+              throw error;
+            }
           }
         } catch (error: any) {
           console.error('[DownloadStore] Failed to start download:', error);
@@ -452,7 +471,7 @@ export const useDownloadStore = create<DownloadState>()(
           }));
 
           try {
-            await invoke('download_media', {
+            recordSavePath(nextItem.id, await invoke<string>('download_media', {
               request: {
                 id: nextItem.id,
                 title: nextItem.title,
@@ -460,10 +479,10 @@ export const useDownloadStore = create<DownloadState>()(
                 save_path: nextItem.savePath,
                 user_agent: userAgent || null,
                 duration_secs: nextItem.durationSecs || null,
-                resume: nextItem.progress > 0,
+                resume: nextItem.progress > 0 || nextItem.bytesWritten > 0,
                 extract_subtitles: nextItem.extractSubtitles ?? true,
               }
-            });
+            }));
           } catch (error: any) {
             console.error(`[DownloadStore] Failed to start queued download '${nextItem.title}':`, error);
             set((state) => ({
@@ -525,8 +544,11 @@ export const useDownloadStore = create<DownloadState>()(
           const updated = [...list];
           const prev = updated[idx];
           const now = Date.now();
+          // A pause before the first progress report must not look like "nothing written"
+          const paused = payload.status === 'paused';
           updated[idx] = {
             ...prev,
+            savePath: payload.status === 'completed' && payload.file_path ? payload.file_path : prev.savePath,
             notBefore: undefined,
             startedAt: prev.startedAt ?? (payload.status === 'downloading' ? now : undefined),
             finishedAt:
@@ -534,8 +556,8 @@ export const useDownloadStore = create<DownloadState>()(
                 ? now
                 : undefined,
             status: payload.status,
-            progress: payload.progress,
-            bytesWritten: payload.bytes_written,
+            progress: paused && !payload.progress ? prev.progress : payload.progress,
+            bytesWritten: paused && !payload.bytes_written ? prev.bytesWritten : payload.bytes_written,
             totalBytes: payload.total_bytes,
             speedBytes: payload.speed_bytes,
             error:
