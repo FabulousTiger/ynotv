@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StoredChannel } from '../db';
 import { mergeEffectiveResults } from '../services/probeCache';
 import { createProbeRun, drainCancelled, type ProbeRun } from '../services/probeRun';
-import { planProbeQueues } from '../services/probeRunPlan';
+import { planProbeQueues, queuedProgress } from '../services/probeRunPlan';
 import { withProviderProbe } from '../services/providerProbe';
 import { quickProbeChannel, type ProbeChannelResult } from '../services/stream-probe';
 import { useProbeCacheStore } from '../stores/probeCacheStore';
@@ -21,6 +21,7 @@ export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinis
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [endedAt, setEndedAt] = useState<number | null>(null);
   const [currentName, setCurrentName] = useState('');
+  const [queuedIds, setQueuedIds] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const runRef = useRef<ProbeRun | null>(null);
   const bulkRunRef = useRef<ProbeRun | null>(null);
@@ -37,6 +38,7 @@ export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinis
     setCurrentName('');
     setStartedAt(null);
     setEndedAt(null);
+    setQueuedIds([]);
     return () => {
       runRef.current?.cancel();
       bulkRunRef.current = null;
@@ -85,8 +87,13 @@ export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinis
     });
   }, []);
 
-  const start = useCallback(async () => {
+  // `order` puts channels first (visible rows, one copy per station); the rest follow in list order.
+  const start = useCallback(async (order?: StoredChannel[]) => {
     if (!enabled || bulkRunRef.current || channels.length === 0) return;
+    const listed = new Set(channels.map((channel) => channel.stream_id));
+    const first = (order ?? []).filter((channel) => listed.has(channel.stream_id));
+    const firstIds = new Set(first.map((channel) => channel.stream_id));
+    const runChannels = [...first, ...channels.filter((channel) => !firstIds.has(channel.stream_id))];
     runRef.current?.cancel();
     const run = createProbeRun();
     runRef.current = bulkRunRef.current = run;
@@ -100,7 +107,8 @@ export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinis
     setEndedAt(null);
     setActiveChannels(channels);
 
-    const { queues, total } = planProbeQueues(channels, useProbeCacheStore.getState().entries, begun);
+    const { queues, total } = planProbeQueues(runChannels, useProbeCacheStore.getState().entries, begun);
+    setQueuedIds([...queues.values()].flat().map((channel) => channel.stream_id));
     const runQueue = async (queue: StoredChannel[]) => {
       for (const channel of queue) {
         if (run.cancelled) return;
@@ -147,9 +155,11 @@ export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinis
     [trackedChannels, results, cacheEntries]
   );
   const elapsedSec = startedAt === null ? 0 : ((endedAt ?? now) - startedAt) / 1000;
+  const queued = useMemo(() => queuedProgress(queuedIds, results), [queuedIds, results]);
 
   return {
     effective, probingIds, running, startedAt, endedAt, currentName, elapsedSec,
+    queuedDone: queued.done, queuedTotal: queued.total,
     doneCount: Object.keys(effective).length, total: trackedChannels.length, start, stop, reprobe, clearCache,
   };
 }

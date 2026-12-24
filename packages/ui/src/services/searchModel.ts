@@ -93,6 +93,11 @@ export function orderRows(rows: SearchRow[], order: OrderMode, manual?: string[]
   }
 }
 
+/** Order after Probe & rank: by quality, except a manual order the user set stays. */
+export function orderAfterRank(order: OrderMode): OrderMode {
+  return order === 'manual' ? 'manual' : 'quality';
+}
+
 export function groupRows(rows: SearchRow[], mode: GroupMode): RowGroup[] {
   if (mode === 'none') return [{ id: 'all', label: '', rows: [...rows] }];
 

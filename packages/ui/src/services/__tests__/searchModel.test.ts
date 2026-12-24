@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { sortByProbe } from '../probeRank';
 import {
-  collapseStations, duplicateMergeKey, filterRows, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
+  collapseStations, duplicateMergeKey, filterRows, orderAfterRank, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
   type SearchRow,
 } from '../searchModel';
 
@@ -138,4 +138,10 @@ it('collapses copies of one station into the best probed copy, by EPG id or name
     ['2', ['1']], ['3', ['4']], ['5', []], ['6', []], ['7', []],
   ]);
   expect(stationKey(rows[0])).toBe(stationKey(rows[1]));
+});
+
+// Probe & rank switched a manual order to quality and threw the user's order away.
+it('Probe & rank keeps a manual order and switches the others to quality', () => {
+  expect(orderAfterRank('manual')).toBe('manual');
+  expect(orderAfterRank('name')).toBe('quality');
 });

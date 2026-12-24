@@ -4,7 +4,7 @@ import type { StoredChannel } from '../../db';
 import type { useProbeRun } from '../../hooks/useProbeRun';
 import type { ProviderStyles } from '../../hooks/useProviderStyles';
 import { estimateRemainingSeconds, formatDuration } from '../../services/probeRank';
-import { collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
+import { collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderAfterRank, orderRows, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
 import { panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
 import { languageGroup } from '../../services/sports/channelLabels';
 import { rowLanguage } from '../../services/sports/matchPanel';
@@ -87,7 +87,8 @@ export function SearchProbePanel({
   const orderLabels = {
     quality: t('panelOrderQuality'), manual: t('panelOrderManual'), name: t('panelOrderName'), source: t('panelOrderSource'),
   };
-  const { running, doneCount, total, elapsedSec } = probe;
+  // Progress counts the rows this run probes; cached rows are neither done nor queued.
+  const { running, queuedDone: doneCount, queuedTotal: total, elapsedSec } = probe;
   const eta = running ? estimateRemainingSeconds(elapsedSec, doneCount, total) : null;
   const canSend = canSendToSlot(2);
   const hasSearch = Boolean(query.trim() || rows.length || running);
@@ -167,7 +168,7 @@ export function SearchProbePanel({
           <button type="button" className="spp-primary" disabled={!running && !rows.length} onClick={() => {
             if (running) probe.stop();
             else {
-              setOrder('quality');
+              setOrder(orderAfterRank(order));
               void probe.start();
             }
           }}>

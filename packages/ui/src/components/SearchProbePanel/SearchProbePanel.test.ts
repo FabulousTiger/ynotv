@@ -45,13 +45,13 @@ function row(sourceId: string, providerName: string): SearchRow {
 
 const rows = [row('a', 'Strong'), row('b', 'Trex')];
 
-function render(results = rows) {
+function render(results = rows, probeState: Record<string, unknown> = {}) {
   return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(SearchProbePanel, {
     rows: results, query: 'sports', scope: 'both', providerStyles: buildProviderStyles([]),
     probe: {
       effective: {}, probingIds: {}, running: false, startedAt: null, endedAt: null, currentName: '',
-      elapsedSec: 0, doneCount: 0, total: results.length, start: async () => {}, stop: () => {},
-      reprobe: () => {}, clearCache: () => {},
+      elapsedSec: 0, doneCount: 0, total: results.length, queuedDone: 0, queuedTotal: 0, start: async () => {}, stop: () => {},
+      reprobe: () => {}, clearCache: () => {}, ...probeState,
     },
     onPlayMain: () => {}, onSendToSlot: () => {}, canSendToSlot: () => true,
   })));
@@ -136,4 +136,10 @@ it('shows one row per station with its best probed copy and a count of the other
   expect(html).not.toContain('UK: Sky Sports F1 HD');
   expect(html).toContain('NO: Sky Sports F1 HD');
   expect(html).toMatch(/aria-expanded="false"[^>]*>\+1</);
+});
+
+it('progress counts only the queued rows, not cached ones', () => {
+  const html = render(rows, { running: true, doneCount: 2, total: 2, queuedDone: 0, queuedTotal: 1, startedAt: 1 });
+  expect(html).toContain('aria-valuemax="1"');
+  expect(html).toContain('aria-valuenow="0"');
 });

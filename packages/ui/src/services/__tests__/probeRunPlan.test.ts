@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { StoredChannel } from '../../db';
 import { cacheKey, PROBE_CACHE_TTL_MS, type ProbeCacheEntry } from '../probeCache';
-import { planProbeQueues } from '../probeRunPlan';
+import { planProbeQueues, queuedProgress } from '../probeRunPlan';
 
 const now = PROBE_CACHE_TTL_MS * 2;
 
@@ -39,4 +39,10 @@ it('replans a changed channel list without reusing prior queues or matching cach
     queues: new Map([['b', [replacement]]]), total: 1, cachedCount: 0, queuedCount: 1,
   });
   expect(planProbeQueues([], entries, now)).toEqual({ queues: new Map(), total: 0, cachedCount: 0, queuedCount: 0 });
+});
+
+// The panel counted cached rows as done, so a run showed 40/120 before it probed anything.
+it('counts progress over the queued channels only', () => {
+  expect(queuedProgress(['a', 'b', 'c'], { a: {}, cached: {} })).toEqual({ done: 1, total: 3 });
+  expect(queuedProgress([], { cached: {} })).toEqual({ done: 0, total: 0 });
 });

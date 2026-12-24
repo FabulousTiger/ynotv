@@ -19,3 +19,8 @@ export function planProbeQueues(
   }
   return { queues, cachedCount, total: channels.length, queuedCount: channels.length - cachedCount };
 }
+
+/** Progress of a run over the channels it actually probes; cached rows count in neither number. */
+export function queuedProgress(queuedIds: readonly string[], results: Record<string, unknown>): { done: number; total: number } {
+  return { done: queuedIds.filter((id) => results[id] !== undefined).length, total: queuedIds.length };
+}
