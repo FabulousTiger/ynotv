@@ -184,6 +184,14 @@ describe('provider prefixes and spellings', () => {
     expect(p('beIN-SPORTS: MAX 1').base).not.toBe('max 1');
   });
 
+  it('keeps a brand written with a hyphen, such as "SKY-SPORTS: 1", as the name', () => {
+    const sky = p('SKY-SPORTS: 1', 'UK| SPORTS');
+    const tnt = p('TNT-SPORTS: 1', 'UK| SPORTS');
+    expect(sky.base).not.toBe(tnt.base);
+    expect(sky).toMatchObject({ base: 'sky sports 1', regions: ['gb'] });
+    expect(tnt).toMatchObject({ base: 'tnt sports 1', regions: ['gb'] });
+  });
+
   it('reads "V SPORT 1 LIVE" as V Sport Live 1, not V Sport 1', () => {
     expect(p('SWE| V SPORT 1 LIVE HD').base).toBe('v sport live 1');
     expect(p('NO: V SPORT 1 HD').base).toBe('v sport 1');

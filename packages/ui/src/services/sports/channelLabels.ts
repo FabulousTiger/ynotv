@@ -157,7 +157,9 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
 
   // Head prefixes: "NO:", "NO|", "|NO|", "[NO]", "(NO)", "VIP:", "4K:", "AU (STAN 46) |", "UK-NOWTV|".
   const withService = /^\s*([A-Za-z]{2,3})\s*\([^)]*\)\s*[|:]\s*/.exec(raw);
-  const head = canadaEnglish ? null : withService || /^\s*[[(|]*\s*([A-Z]{2,3}-[A-Z0-9+]{4,8}|[^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
+  let head = canadaEnglish ? null : withService || /^\s*[[(|]*\s*([A-Z]{2,3}-[A-Z0-9+]{4,8}|[^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
+  // "SKY-SPORTS: 1" is a channel name; only "UK-NOWTV|" with a country first is a service prefix.
+  if (head && !withService && /^[A-Z]{2,3}-[A-Z0-9+]{4,8}$/.test(head[1]) && !code(head[1].split('-')[0])) head = null;
   if (head) {
     const parts = head[1].split(/\s*[-/]\s*/);
     const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null) || SERVICE_REGION[head[1].toLowerCase()];
