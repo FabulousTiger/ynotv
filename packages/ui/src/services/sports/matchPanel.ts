@@ -57,10 +57,11 @@ export function buildMatchPanelRows(linked: LinkedChannel[], ranked: RankedChann
     for (const r of [lead, ...(lead.copies ?? [])]) {
       if (seen.has(r.stream_id)) continue;
       seen.add(r.stream_id);
-      const { matchScore, matchReason, language, region, variantCount: _v, copies: _c, languageReserve: _l, evidence, matchTitle, ...channel } = r;
-      // Each copy is classified on its own evidence; a copy whose guide shows another match is only "might".
+      const { matchScore, matchReason, language, region, variantCount: _v, copies: _c, languageReserve: _l, evidence, matchTitle, guideOtherMatch, ...channel } = r;
+      // Each copy is classified on its own evidence; a copy whose own guide shows another match is only "might",
+      // also when the lead's guide differs too. Another sport on the whole station keeps the listing in "showing".
       const own = (evidence && ORDER[evidence]) || { group: 'might' as MatchGroup, rank: ORDER.epgOne!.rank + 1 };
-      const contradicts = evidence === 'listedGuideDiffers' && lead.evidence !== 'listedGuideDiffers';
+      const contradicts = evidence === 'listedGuideDiffers' && (Boolean(guideOtherMatch) || lead.evidence !== 'listedGuideDiffers');
       rest.push({
         channel: channel as StoredChannel, group: contradicts ? 'might' : own.group, rank: own.rank,
         reason: matchReason || '', language, region: region ?? lead.region, score: matchScore ?? lead.matchScore ?? 0, index: index++, programTitle: matchTitle,

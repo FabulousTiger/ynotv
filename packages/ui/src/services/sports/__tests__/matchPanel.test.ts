@@ -196,6 +196,15 @@ describe('folded copies keep their own evidence', () => {
     expect(byId.get('hd')?.group).toBe('showing');
     expect(byId.get('fhd')?.group).toBe('might');
   });
+
+  it('lists two copies whose guides both show another match under might show it', () => {
+    const ranked = rankCandidates([
+      cand('hd', 'UK: Sky Sports Main Event HD', ['Premier League: Chelsea v Tottenham']),
+      cand('fhd', 'UK: Sky Sports Main Event FHD', ['Premier League: Chelsea v Tottenham']),
+    ], event, [{ country: 'gb', broadcasters: ['Sky Sports Main Event'] }], tables);
+    expect(ranked).toHaveLength(1);
+    expect(buildMatchPanelRows([], ranked).map((r) => r.group)).toEqual(['might', 'might']);
+  });
 });
 
 describe('keepRowForLanguages', () => {

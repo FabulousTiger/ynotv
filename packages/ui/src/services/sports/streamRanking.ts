@@ -59,6 +59,8 @@ export interface RankedChannel extends StoredChannel {
   evidence?: MatchEvidence;
   /** Full title of the guide programme that matched (the reason text is clipped). */
   matchTitle?: string;
+  /** This copy's own guide names another fixture in the match window (not just another sport). */
+  guideOtherMatch?: boolean;
 }
 
 // listed: a TV listing names the channel (listedGuideDiffers: its guide shows something else); family: another
@@ -211,13 +213,14 @@ export function rankCandidates(
     let epgOne: string | null = null;
     let epgFootball = false;
     let epgOther = false;
+    let epgOtherMatch = false;
     for (const p of windowPrograms) {
       const t = foldName(p.title);
       const h = textMentionsTeam(t, homeAliases);
       const a = textMentionsTeam(t, awayAliases);
       if (h && a) epgBoth = epgBoth || p.title;
       else if (h || a) epgOne = epgOne || p.title;
-      else if (namesAFixture(p.title)) epgOther = true; // another match is on
+      else if (namesAFixture(p.title)) epgOther = epgOtherMatch = true; // another match is on
       else if (isFootballTitle(t)) epgFootball = true;
       else epgOther = true;
     }
@@ -300,6 +303,7 @@ export function rankCandidates(
     ranked.push({
       ...ch, matchScore: score, matchReason: clip(reason), language, region, evidence,
       matchTitle: epgBoth ?? epgOne ?? undefined,
+      ...(contradicted && epgOtherMatch ? { guideOtherMatch: true } : {}),
       quality: label.quality,
       // A known country outside the user's order (US, AU, DE...) comes after the strong rows of the order,
       // not after its weak name hits (an NHL guide match on ESPN beats "NO: TV 2" name hits).
