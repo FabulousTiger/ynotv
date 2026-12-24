@@ -655,58 +655,72 @@ async function findCandidatesForTeams(
     return result;
   }
 
-  const union = buildUnionMatchClause(teams, config);
-  if (union.sql === '0') {
-    for (const t of teams) result.set(t.id, []);
-    return result;
+  // One query for the whole league; when it hits the row cap a broad term may have crowded
+  // other teams out, so each team gets its own query instead.
+  const leagueRows = await prefilterChannels(teams, targetSourceIds, config);
+  const groups: [SportsTeam[], StoredChannel[]][] =
+    leagueRows.length >= PREFILTER_LIMIT && teams.length > 1
+      ? await Promise.all(teams.map(async (t) => [[t], await prefilterChannels([t], targetSourceIds, config)] as [SportsTeam[], StoredChannel[]]))
+      : [[teams, leagueRows]];
+
+  const categoryNames = groups.some(([, rows]) => rows.length > 0) ? await loadCategoryNames(targetSourceIds) : new Map<string, string>();
+  for (const [groupTeams, rows] of groups) {
+    const scored = rows
+      .filter((ch) => {
+        if (!config?.categoryIds || config.categoryIds.length === 0) return true;
+        return parseCategoryIds(ch.category_ids).some((id: string) => config.categoryIds!.includes(id));
+      })
+      .map((ch) => ({
+        ch,
+        categoryText: parseCategoryIds(ch.category_ids).map((id) => categoryNames.get(id) || '').join(' | '),
+      }));
+
+    for (const team of groupTeams) {
+      const candidates: TeamChannelCandidate[] = [];
+      for (const { ch, categoryText } of scored) {
+        const c = scoreChannelForTeam(ch, team, config, categoryText);
+        if (c) candidates.push(c);
+      }
+      candidates.sort(compareCandidates);
+      result.set(team.id, candidates.slice(0, perTeam));
+    }
   }
 
+  return result;
+}
+
+const PREFILTER_LIMIT = 5000;
+
+/** Channels whose name or alias contains a pre-filter term of any of `teams`, at most PREFILTER_LIMIT rows. */
+async function prefilterChannels(
+  teams: SportsTeam[],
+  targetSourceIds: string[],
+  config?: LeagueAutoLinkConfig
+): Promise<StoredChannel[]> {
+  const union = buildUnionMatchClause(teams, config);
+  if (union.sql === '0') return [];
+
   const sourcePlaceholders = targetSourceIds.map(() => '?').join(',');
-  let rows: StoredChannel[];
   if (config?.categoryIds && config.categoryIds.length > 0) {
     const catPlaceholders = config.categoryIds.map(() => '?').join(',');
-    rows = await db.query<StoredChannel>(
+    return db.query<StoredChannel>(
       `SELECT DISTINCT c.* FROM channels c CROSS JOIN json_each(c.category_ids) AS cat
        WHERE (c.enabled IS NULL OR c.enabled != 0)
          AND c.source_id IN (${sourcePlaceholders})
          AND cat.value IN (${catPlaceholders})
          AND (${union.sql})
-       LIMIT 5000`,
+       LIMIT ${PREFILTER_LIMIT}`,
       [...targetSourceIds, ...config.categoryIds, ...union.params]
     );
-  } else {
-    rows = await db.query<StoredChannel>(
-      `SELECT c.* FROM channels c
-       WHERE (c.enabled IS NULL OR c.enabled != 0)
-         AND c.source_id IN (${sourcePlaceholders})
-         AND (${union.sql})
-       LIMIT 5000`,
-      [...targetSourceIds, ...union.params]
-    );
   }
-
-  const categoryNames = rows.length > 0 ? await loadCategoryNames(targetSourceIds) : new Map<string, string>();
-  const scored = rows
-    .filter((ch) => {
-      if (!config?.categoryIds || config.categoryIds.length === 0) return true;
-      return parseCategoryIds(ch.category_ids).some((id: string) => config.categoryIds!.includes(id));
-    })
-    .map((ch) => ({
-      ch,
-      categoryText: parseCategoryIds(ch.category_ids).map((id) => categoryNames.get(id) || '').join(' | '),
-    }));
-
-  for (const team of teams) {
-    const candidates: TeamChannelCandidate[] = [];
-    for (const { ch, categoryText } of scored) {
-      const c = scoreChannelForTeam(ch, team, config, categoryText);
-      if (c) candidates.push(c);
-    }
-    candidates.sort(compareCandidates);
-    result.set(team.id, candidates.slice(0, perTeam));
-  }
-
-  return result;
+  return db.query<StoredChannel>(
+    `SELECT c.* FROM channels c
+     WHERE (c.enabled IS NULL OR c.enabled != 0)
+       AND c.source_id IN (${sourcePlaceholders})
+       AND (${union.sql})
+     LIMIT ${PREFILTER_LIMIT}`,
+    [...targetSourceIds, ...union.params]
+  );
 }
 
 export async function matchTeamsToChannels(
