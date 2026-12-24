@@ -21,6 +21,7 @@
 - **Playback comes first, probing waits its turn** - Providers allow one connection each, so a probe never takes the connection you are watching from. Probes on that provider wait or are cancelled (shown as `Provider in use by playback`) and resume when playback ends. A reconnect after a dropped stream keeps its place instead of letting a probe slip in. Limits come from the provider-reported or manual `Max Simultaneous Connections`, and a provider sync that reports a new limit applies at once.
 - **Multiview remembers which provider and channel each player is showing** - Sending, swapping and restoring a saved layout keep the channel's provider, so the right provider is known for every player.
 - **Channel checker** - Providers that are busy no longer lose their channels from a scan; they wait and run when free. Stop keeps the rows that already finished.
+- **Smoother window resizing with the guide open** - Resizing no longer re-renders the whole app on every step, guide times reuse one date formatter, and lists find their scroll container once. With a channel playing in the guide, the work per resize step in the browser build dropped from about 55 ms to about 32 ms.
 
 ### Fixed
 
