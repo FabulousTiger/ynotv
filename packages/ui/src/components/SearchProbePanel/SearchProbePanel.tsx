@@ -180,7 +180,7 @@ export function SearchProbePanel({
               {t('panelPlayBest')}
             </button>
           )}
-          <button type="button" className="spp-primary" disabled={!running && !rows.length} onClick={() => {
+          <button type="button" className="spp-primary" disabled={!running && (!rows.length || matchLoading)} onClick={() => {
             if (running) probe.stop();
             else {
               setOrder(orderAfterRank(order));

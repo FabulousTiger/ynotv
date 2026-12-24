@@ -107,6 +107,13 @@ it('keeps linked channels and unknown-language match rows under a language filte
   }
 });
 
+// Review 2026-12-24: Probe & rank ran on the text rows while the match rows were still loading.
+it('disables Probe & rank while the match rows load', () => {
+  const button = (html: string) => /<button type="button" class="spp-primary"[^>]*>/.exec(html)?.[0] ?? '';
+  expect(button(render(rows, {}, { matchLoading: true }))).toContain('disabled');
+  expect(button(render(rows))).not.toContain('disabled');
+});
+
 it('keeps probe order inside a match group once rows are probed', () => {
   const dead = { ...row('a', 'Strong'), matchGroup: 'showing' as const, matchRank: 1, probe: { ...row('a', 'S').probe!, status: 'dead' as const, height: undefined } };
   const alive = { ...row('b', 'Trex'), matchGroup: 'showing' as const, matchRank: 2 };
