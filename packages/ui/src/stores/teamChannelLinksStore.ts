@@ -206,16 +206,11 @@ async function readLinks(): Promise<TeamChannelLink[]> {
   return [...byId.values()];
 }
 
-/** Runs mutations of one team scope one after another, so concurrent unlinks never rewrite each other's rows. */
-const teamLocks = new Map<string, Promise<unknown>>();
-function withTeamLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const prev = teamLocks.get(key) ?? Promise.resolve();
-  const run = prev.then(fn, fn);
-  const tail = run.catch(() => {});
-  teamLocks.set(key, tail);
-  tail.then(() => {
-    if (teamLocks.get(key) === tail) teamLocks.delete(key);
-  });
+/** Runs every link mutation one after another; league-wide ones span many teams, so one queue covers all. */
+let mutationTail: Promise<unknown> = Promise.resolve();
+function queued<T>(fn: () => Promise<T>): Promise<T> {
+  const run = mutationTail.then(fn, fn);
+  mutationTail = run.catch(() => {});
   return run;
 }
 
@@ -279,7 +274,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     }));
   },
 
-  linkTeam: async (input) => {
+  linkTeam: (input) => queued(async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     const existingTeamLinks = getTeamLinks(get().links, input.league_id, input.team_id);
@@ -317,9 +312,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       const next = withOwnRows(s.links, input.league_id, input.team_id, rows);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
-  },
+  }),
 
-  linkTeamAtSlot: async (input, targetSlot) => {
+  linkTeamAtSlot: (input, targetSlot) => queued(async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     const existingTeamLinks = getTeamLinks(get().links, input.league_id, input.team_id);
@@ -352,9 +347,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       const next = withOwnRows(s.links, input.league_id, input.team_id, rows);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
-  },
+  }),
 
-  unlinkTeamChannel: (leagueId, teamId, streamId) => withTeamLock(teamIndexKey(leagueId, teamId), async () => {
+  unlinkTeamChannel: (leagueId, teamId, streamId) => queued(async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     const matches = (l: TeamChannelLink) => isSameTeam(l, leagueId, teamId) && l.stream_id === streamId;
@@ -380,7 +375,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     });
   }),
 
-  unlinkTeam: (leagueId, teamId) => withTeamLock(teamIndexKey(leagueId, teamId), async () => {
+  unlinkTeam: (leagueId, teamId) => queued(async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     const removed = await deleteEverywhere(get().links, (l) => isSameTeam(l, leagueId, teamId));
@@ -390,7 +385,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     });
   }),
 
-  unlinkLeague: async (leagueId, teamIds) => {
+  unlinkLeague: (leagueId, teamIds) => queued(async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     // The page shows each listed team's merged list, so clear that list for those teams;
@@ -402,9 +397,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       const next = s.links.filter((l) => !removed.has(l.id) && !matches(l));
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
-  },
+  }),
 
-  setPrimaryChannel: async (leagueId, teamId, streamId) => {
+  setPrimaryChannel: (leagueId, teamId, streamId) => queued(async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     const teamLinks = getTeamLinks(get().links, leagueId, teamId);
@@ -419,9 +414,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       const next = withOwnRows(s.links, leagueId, teamId, rows);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
-  },
+  }),
 
-  reorderTeamLinks: async (leagueId, teamId, orderedStreamIds) => {
+  reorderTeamLinks: (leagueId, teamId, orderedStreamIds) => queued(async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     const teamLinks = getTeamLinks(get().links, leagueId, teamId);
@@ -444,9 +439,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       const next = withOwnRows(s.links, leagueId, teamId, rows);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
-  },
+  }),
 
-  bulkLink: async (links) => {
+  bulkLink: (links) => queued(async () => {
     if (links.length === 0) return;
     await db.teamChannelLinks.bulkPut(links);
     set((s) => {
@@ -455,7 +450,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       const next = Array.from(byId.values());
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
-  },
+  }),
 
   autoLinkLeague: async (leagueId, customConfig) => {
     await get().ensureLoaded();

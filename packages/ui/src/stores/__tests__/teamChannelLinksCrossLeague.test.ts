@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Map-backed fake of the team_channel_links table, seeded with rows saved before cross-competition merging.
 const table = new Map<string, any>();
-const hooks: { afterRead?: () => void; beforeDelete?: (id: string) => Promise<void> } = {};
+const hooks: { afterRead?: () => void } = {};
 vi.mock('../../db', () => ({
   db: {
     teamChannelLinks: {
@@ -15,7 +15,7 @@ vi.mock('../../db', () => ({
       },
       bulkPut: async (rows: any[]) => { for (const r of rows) table.set(r.id, { ...r }); },
       put: async (r: any) => { table.set(r.id, { ...r }); },
-      delete: async (id: string) => { await hooks.beforeDelete?.(id); table.delete(id); },
+      delete: async (id: string) => { table.delete(id); },
     },
   },
   // Same effect as the two SQL statements: move only a row that still exists, never over a canonical one.
@@ -178,6 +178,19 @@ describe('concurrent unlinks', () => {
     await restart();
     expect(view('nba', '7')).toEqual(['C']);
     expect(table.get('nba:7:C')?.priority).toBe(0);
+  });
+
+  it('unlink all in league while one stream is unlinked does not bring the backup back', async () => {
+    await Promise.all([state().unlinkLeague(PL, ['364']), state().unlinkTeamChannel(PL, '364', 'A')]);
+    await restart();
+    expect(view(PL)).toEqual([]);
+    expect(view(PL, '359')).toEqual([]);
+  });
+
+  it('a reorder running alongside unlink all in league does not save the cleared rows again', async () => {
+    await Promise.all([state().unlinkLeague(PL, ['364']), state().reorderTeamLinks(PL, '364', ['B', 'A'])]);
+    await restart();
+    expect(view(PL)).toEqual([]);
   });
 });
 
