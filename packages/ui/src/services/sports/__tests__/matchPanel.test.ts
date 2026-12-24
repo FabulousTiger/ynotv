@@ -178,4 +178,9 @@ describe('mergeMatchRows', () => {
     expect(rowLanguage({ channel: channel('n', 'NO: TV 2 Sport 1'), categoryLabel: '' })).toBe('no');
     expect(rowLanguage({ channel: channel('n', 'Sky Sports Mix'), categoryLabel: 'UK| SPORTS' })).toBe('en');
   });
+
+  it('tags a plain row with no country by brand or as Nordic', () => {
+    expect(rowLanguage({ channel: channel('n', 'SKY SPORTS F1 UHD'), categoryLabel: '4K| UHD 3840P' })).toBe('en');
+    expect(rowLanguage({ channel: channel('n', 'V SPORT+ UHD'), categoryLabel: '4K| UHD 3840P' })).toBe('nordic');
+  });
 });

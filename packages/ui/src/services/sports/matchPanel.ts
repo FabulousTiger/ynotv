@@ -5,7 +5,7 @@
 import type { StoredChannel } from '../../db';
 import type { SearchRow } from '../searchModel';
 import type { MatchEvidence, RankedChannel } from './streamRanking';
-import { channelLanguage, parseChannelLabel } from './channelLabels';
+import { channelTag, parseChannelLabel } from './channelLabels';
 
 export type MatchGroup = 'showing' | 'might';
 
@@ -69,8 +69,8 @@ export function buildMatchPanelRows(linked: LinkedChannel[], ranked: RankedChann
 }
 
 function languageOf(channel: StoredChannel, categoryName?: string): { language?: string; region?: string } {
-  const label = parseChannelLabel(channel.name, categoryName, channel.epg_channel_id);
-  return { language: channelLanguage(label, categoryName), region: label.regions[0] };
+  const { language, region } = channelTag(parseChannelLabel(channel.name, categoryName, channel.epg_channel_id), categoryName);
+  return { language, region };
 }
 
 /** Language of a plain search row, read from its name, category and EPG id. */
