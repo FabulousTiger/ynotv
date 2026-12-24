@@ -173,6 +173,17 @@ describe('provider label shapes', () => {
     expect(rankCandidates([cand], ev, [], tables, stations)[0]).toMatchObject({ language: 'da', region: 'dk' });
   });
 
+  it('takes an untagged broadcaster channel\'s country from its station before the broadcaster\'s home country', () => {
+    const listed = [{ country: 'no', broadcasters: ['V Sport 1'] }, { country: 'se', broadcasters: ['V Sport 1'] }];
+    const fhd = { ...row('v', 'V SPORT 1 FHD', '4K| UHD 3840P'), guideTitle: 'Everton v Sunderland' };
+    const ranked = rankCandidates([fhd], ev, listed, tables, new Map([['v sport 1', 'se']]));
+    expect(ranked[0]).toMatchObject({ language: 'sv', region: 'se' });
+    expect(filterByLanguage(ranked, ['scandinavian']).map((r) => r.stream_id)).toEqual(['v']);
+    const plus = rankCandidates([{ ...row('p', 'V SPORT+ UHD', '4K| UHD 3840P'), guideTitle: 'Everton v Sunderland' }], ev, listed, tables);
+    expect(plus[0]).toMatchObject({ language: 'nordic', region: undefined });
+    expect(filterByLanguage(plus, ['scandinavian']).map((r) => r.stream_id)).toEqual(['p']);
+  });
+
   it('shows one row per channel, best quality first, and counts the copies', () => {
     const ranked = rankCandidates([
       row('1', 'UK: TNT SPORTS 1 SD', 'UK| SPORT SD'),

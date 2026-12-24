@@ -13,7 +13,7 @@ import {
   channelNameForms,
   normaliseListingName,
 } from './broadcasters';
-import { LANGUAGE_GROUPS, channelLanguage, channelTag, datesFitKickoff, filterByLanguage, inferredRegion, languageGroup, parseChannelLabel } from './channelLabels';
+import { LANGUAGE_GROUPS, NORDIC, channelLanguage, channelTag, datesFitKickoff, filterByLanguage, inferredRegion, languageGroup, parseChannelLabel } from './channelLabels';
 import type { StationCountries } from './channelLabels';
 
 export interface WindowProgram {
@@ -199,9 +199,14 @@ export function rankCandidates(
     }
     // A tagged channel from another country (e.g. "SE: V sport ...") is not that broadcaster.
     if (broadcaster && regions.length > 0 && !regions.includes(broadcaster.country)) broadcaster = null;
-    // No country anywhere: the station's other copies in the list, or a known brand, give one.
-    const guess = regions.length === 0 && !broadcaster ? inferredRegion(label, stations) : undefined;
-    const effectiveRegions = regions.length > 0 ? regions : broadcaster ? [broadcaster.country] : guess ? [guess.region] : [];
+    // No country anywhere: the station's other copies, a known brand or a Nordic station come before the broadcaster's country.
+    const guess = regions.length === 0 ? inferredRegion(label, stations) : undefined;
+    if (guess && broadcaster && broadcaster.country !== guess.region) {
+      broadcaster = null;
+      for (const n of norms) broadcaster = broadcaster || broadcasterForChannel(n.base, tables, [guess.region]);
+    }
+    const nordic = regions.length === 0 && !guess && channelTag(label, cand.categoryName).language === NORDIC;
+    const effectiveRegions = regions.length > 0 ? regions : guess ? [guess.region] : broadcaster && !nordic ? [broadcaster.country] : [];
 
     const windowPrograms = programsInMatchWindow(cand.programs, event.start);
     let epgBoth: string | null = null;
