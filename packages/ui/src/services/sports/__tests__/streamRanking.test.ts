@@ -166,6 +166,13 @@ describe('provider label shapes', () => {
     expect(ranked[0]).toMatchObject({ language: 'no', region: 'no', matchReason: 'TV NO: V sport Premier League 1' });
   });
 
+  it('gives a channel with no country the one its station has elsewhere in the list', () => {
+    const cand = { ...row('u', 'ZEBRA SPORT 7 UHD', '4K| UHD 3840P'), guideTitle: 'Everton v Sunderland' };
+    const stations = new Map([['zebra sport 7', 'dk']]);
+    expect(rankCandidates([cand], ev, [], tables)[0]).toMatchObject({ language: undefined, region: undefined });
+    expect(rankCandidates([cand], ev, [], tables, stations)[0]).toMatchObject({ language: 'da', region: 'dk' });
+  });
+
   it('shows one row per channel, best quality first, and counts the copies', () => {
     const ranked = rankCandidates([
       row('1', 'UK: TNT SPORTS 1 SD', 'UK| SPORT SD'),

@@ -17,7 +17,7 @@ import {
   parseBroadcasterOverrides,
 } from './broadcasters';
 import { rankCandidates, regionOrder, withLanguageReserve, type Candidate, type RankedChannel, type WindowProgram } from './streamRanking';
-import { channelLanguage, parseChannelLabel } from './channelLabels';
+import { addStationCountry, channelTag, parseChannelLabel, type StationCountries } from './channelLabels';
 import { broadcasterForChannel } from './broadcasters';
 import { GUIDE_CHANNELS, footballGuideMatches, guideChannelFor, type GuideOptions } from './footballGuide';
 
@@ -306,6 +306,7 @@ export async function rankEventStreams(
     };
     // The guide starts at once and runs beside the rest of the search.
     const categoryNamesP = loadCategoryNames(scope);
+    const stationsP = stationCountries(scope.sourceIds);
     const guideP = options.guide === false
       ? Promise.resolve({ hits: new Map<string, string>(), channels: [] as StoredChannel[] })
       : categoryNamesP.then((names) => liveGuideHits(event, scope, names, options.guide || {}));
@@ -376,7 +377,7 @@ export async function rankEventStreams(
       cand.categoryName = first ? categoryNames.get(first) : undefined;
     }
 
-    return withLanguageReserve(rankCandidates([...byId.values()], ev, listings, tables), limit);
+    return withLanguageReserve(rankCandidates([...byId.values()], ev, listings, tables, await stationsP), limit);
   } catch (err) {
     console.error('[eventStreamSearch] ranking failed, using plain results:', err);
     return legacy.slice(0, limit);
@@ -386,15 +387,54 @@ export async function rankEventStreams(
 /** Likely language and country of plain channels (no ranking), read from name, category and EPG id. */
 export async function channelLanguages(channels: StoredChannel[]): Promise<Map<string, { language?: string; region?: string }>> {
   const sourceIds = [...new Set(channels.map((c) => c.source_id).filter(Boolean))] as string[];
-  const names = sourceIds.length > 0 ? await loadCategoryNames({ sourceIds, categoryIds: [] }) : new Map<string, string>();
+  const [names, stations] = sourceIds.length > 0
+    ? await Promise.all([loadCategoryNames({ sourceIds, categoryIds: [] }), stationCountries(sourceIds)])
+    : [new Map<string, string>(), undefined];
   const out = new Map<string, { language?: string; region?: string }>();
   for (const ch of channels) {
     const first = parseCategoryIds(ch.category_ids as any)[0];
     const categoryName = first ? names.get(first) : undefined;
-    const label = parseChannelLabel(ch.name, categoryName, ch.epg_channel_id);
-    out.set(ch.stream_id, { language: channelLanguage(label, categoryName), region: label.regions[0] });
+    const { language, region } = channelTag(parseChannelLabel(ch.name, categoryName, ch.epg_channel_id), categoryName, stations);
+    out.set(ch.stream_id, { language, region });
   }
   return out;
+}
+
+// Station -> country index of the whole loaded list, rebuilt when the list's size changes.
+// About 1 s per 60,000 channels, so it is built once and yields to the UI while it runs.
+let stationsCache: { key: string; index: Promise<StationCountries> } | null = null;
+export async function stationCountries(sourceIds: string[]): Promise<StationCountries> {
+  const ids = [...new Set(sourceIds)].sort();
+  if (ids.length === 0) return new Map();
+  try {
+    const [count] = await db.query<{ n: number }>(`SELECT COUNT(*) AS n FROM channels WHERE source_id IN (${inList(ids.length)})`, ids);
+    const key = `${ids.join(',')}#${count?.n ?? 0}`;
+    if (stationsCache?.key !== key) stationsCache = { key, index: buildStationCountries(ids) };
+    return await stationsCache.index;
+  } catch {
+    return new Map();
+  }
+}
+
+async function buildStationCountries(ids: string[]): Promise<StationCountries> {
+  try {
+    const [rows, names] = await Promise.all([
+      db.query<{ name: string; category_ids: string; epg_channel_id: string | null }>(
+        `SELECT name, category_ids, epg_channel_id FROM channels WHERE source_id IN (${inList(ids.length)})`, ids
+      ),
+      loadCategoryNames({ sourceIds: ids, categoryIds: [] }),
+    ]);
+    const index: StationCountries = new Map();
+    for (let i = 0; i < rows.length; i++) {
+      if (i % 5000 === 4999) await new Promise((r) => setTimeout(r, 0));
+      const first = parseCategoryIds(rows[i].category_ids as any)[0];
+      addStationCountry(index, parseChannelLabel(rows[i].name, first ? names.get(first) : undefined, rows[i].epg_channel_id));
+    }
+    return index;
+  } catch {
+    stationsCache = null; // a failed read is retried next time
+    return new Map();
+  }
 }
 
 async function loadCategoryNames(scope: SearchScope): Promise<Map<string, string>> {

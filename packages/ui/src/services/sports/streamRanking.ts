@@ -13,7 +13,8 @@ import {
   channelNameForms,
   normaliseListingName,
 } from './broadcasters';
-import { LANGUAGE_GROUPS, channelLanguage, datesFitKickoff, filterByLanguage, languageGroup, parseChannelLabel } from './channelLabels';
+import { LANGUAGE_GROUPS, channelLanguage, channelTag, datesFitKickoff, filterByLanguage, inferredRegion, languageGroup, parseChannelLabel } from './channelLabels';
+import type { StationCountries } from './channelLabels';
 
 export interface WindowProgram {
   title: string;
@@ -140,7 +141,8 @@ export function rankCandidates(
   candidates: Candidate[],
   event: RankEvent,
   listings: EventListing[],
-  tables: BroadcasterTables
+  tables: BroadcasterTables,
+  stations?: StationCountries
 ): RankedChannel[] {
   const homeAliases = teamAliases(event.home, event.homeShort);
   const awayAliases = teamAliases(event.away, event.awayShort);
@@ -197,7 +199,9 @@ export function rankCandidates(
     }
     // A tagged channel from another country (e.g. "SE: V sport ...") is not that broadcaster.
     if (broadcaster && regions.length > 0 && !regions.includes(broadcaster.country)) broadcaster = null;
-    const effectiveRegions = regions.length > 0 ? regions : broadcaster ? [broadcaster.country] : [];
+    // No country anywhere: the station's other copies in the list, or a known brand, give one.
+    const guess = regions.length === 0 && !broadcaster ? inferredRegion(label, stations) : undefined;
+    const effectiveRegions = regions.length > 0 ? regions : broadcaster ? [broadcaster.country] : guess ? [guess.region] : [];
 
     const windowPrograms = programsInMatchWindow(cand.programs, event.start);
     let epgBoth: string | null = null;
@@ -286,7 +290,8 @@ export function rankCandidates(
     const regionIndex = Math.min(...effectiveRegions.map(rankOf), orderLength);
     score += (orderLength - regionIndex) * 20;
 
-    const language = channelLanguage({ ...label, regions: effectiveRegions }, cand.categoryName);
+    let language = channelLanguage({ ...label, regions: effectiveRegions }, cand.categoryName);
+    if (!language && effectiveRegions.length === 0) language = channelTag(label, cand.categoryName).language; // Nordic stations
     let short = label.base;
     for (const [re, rep] of PL_SHORT) short = short.replace(re, rep);
     ranked.push({

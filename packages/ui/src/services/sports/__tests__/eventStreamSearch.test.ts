@@ -155,6 +155,19 @@ describe('rankEventStreams on SQLite', () => {
     expect(langs.get('Z')?.language).toBeUndefined();
   });
 
+  it('tags a channel without a country from the copies of its station elsewhere in the loaded list', async () => {
+    sqlite.exec(`ALTER TABLE channels ADD COLUMN epg_channel_id TEXT;
+      INSERT INTO categories VALUES ('40', 'no1', '4K| UHD 3840P');
+      INSERT INTO channels VALUES ('U1', 'V SPORT GOLF UHD', NULL, 'no1', '["40"]', 1, NULL)`);
+    try {
+      const shown = [{ stream_id: 'U1', name: 'V SPORT GOLF UHD', source_id: 'no1', category_ids: '["40"]' }] as any[];
+      expect((await channelLanguages(shown)).get('U1')).toEqual({ language: 'no', region: 'no' });
+    } finally {
+      sqlite.exec(`DELETE FROM channels WHERE stream_id = 'U1'; DELETE FROM categories WHERE category_id = '40';
+        ALTER TABLE channels DROP COLUMN epg_channel_id`);
+    }
+  });
+
   it('falls back to the plain results when the database fails', async () => {
     const legacy = [{ stream_id: 'X', name: 'X' } as any];
     const ranked = await rankEventStreams(event, legacy, { sourceIds: [], categoryIds: [] }, 5, []);

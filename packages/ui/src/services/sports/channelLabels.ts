@@ -81,7 +81,36 @@ function categoryRegion(category: string): string | null {
   const head = /^\s*([A-Za-z]{2,3})\s*\|/.exec(category);
   if (!head) return null;
   if (/\bukraine\b/i.test(category)) return 'ua';
+  // "PL| SPORTOWE" is Poland; a "PL:" name head may be the Premier League, so only the category counts.
+  if (head[1].toLowerCase() === 'pl' && !/\bpremier\b/i.test(category)) return 'pl';
   return code(head[1]);
+}
+
+// Country names spelled out in a category ("LAT| MEXICO VIP", "ASIA| BANGLADESH"); a few are also words or US states.
+const NOT_COUNTRY_NAME = new Set(['eu', 'un', 'ez', 'qo', 'xa', 'xb', 'zz', 'je', 'td', 'jo', 'ge', 'tr']);
+let countryNameList: [string, string][] | null = null;
+const countryNameCache = new Map<string, string | null>();
+function countryNamed(folded: string): string | null {
+  const cached = countryNameCache.get(folded);
+  if (cached !== undefined) return cached;
+  if (!countryNameList) {
+    countryNameList = [];
+    try {
+      const names = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+      for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
+        const cc = String.fromCharCode(a, b);
+        const n = names.of(cc);
+        if (n && n !== cc && !NOT_COUNTRY_NAME.has(cc.toLowerCase())) countryNameList.push([foldName(n), cc.toLowerCase()]);
+      }
+    } catch {
+      // No region names in this runtime: categories keep their explicit codes only.
+    }
+    countryNameList.sort((x, y) => y[0].length - x[0].length); // "Equatorial Guinea" before "Guinea"
+  }
+  const hit = countryNameList.find(([n]) => ` ${folded} `.includes(` ${n} `));
+  const found = hit ? CODE_ALIASES[hit[1]] || hit[1] : null;
+  countryNameCache.set(folded, found);
+  return found;
 }
 
 function parseDates(raw: string): ChannelLabel['dates'] {
@@ -132,7 +161,8 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   if (head) {
     const parts = head[1].split(/\s*[-/]\s*/);
     const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null) || SERVICE_REGION[head[1].toLowerCase()];
-    if (c) regions.push(c);
+    // "AF: TRACE GOSPEL" in "FR| CANAL+ AFRICA" is Africa, not Afghanistan.
+    if (c && !(c === 'af' && /\bafrica\b/.test(foldedCategory))) regions.push(c);
     raw = raw.slice(head[0].length);
   }
   const catRegion = categoryRegion(category);
@@ -158,9 +188,14 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   if (catRegion && head && catHead === head[1].toLowerCase() && regions[0] !== catRegion) regions.splice(0, 1, catRegion);
   else if (catRegion && !regions.includes(catRegion)) regions.push(catRegion);
   if (!catRegion && foldedCategory) regionWords(foldedCategory, regions);
-  const tld = /\.([a-z]{2})$/i.exec(epgId || '');
-  if (regions.length === 0 && tld) {
-    const c = code(tld[1]);
+  if (regions.length === 0 && !catRegion && foldedCategory) {
+    const named = countryNamed(foldedCategory);
+    if (named) regions.push(named);
+  }
+  // EPG ids end or start with the country: "polsatsport.pl", "uk.Sky Sports Main Event"; "la." is Latin America.
+  const epgCode = /\.([a-z]{2})$/i.exec(epgId || '')?.[1] ?? /^((?!la\.)[a-z]{2})\./i.exec(epgId || '')?.[1];
+  if (regions.length === 0 && epgCode) {
+    const c = epgCode.toLowerCase() === 'pl' ? 'pl' : code(epgCode);
     if (c) regions.push(c);
   }
 
@@ -202,6 +237,11 @@ const SPANISH_NAME = /\b(universo|teleuniverso|telemundo|tudn|univision\d*|unima
 const SPANISH_CATEGORY = /\b(latin|latino|telemundo|univision|unimas)\b/;
 const FRENCH_CANADA = /\b(fr|french|francais|quebec|rds|tva|ici|noovo|canal d)\b/;
 const HINDI = /\b(hindi|zee)\b/;
+const SPOKEN_CODES: Record<string, string> = {
+  tamil: 'ta', telugu: 'te', telegu: 'te', malayalam: 'ml', kannada: 'kn', marathi: 'mr', gujarati: 'gu', punjabi: 'pa', bengali: 'bn', bangla: 'bn', sinhala: 'si', urdu: 'ur',
+};
+const SPOKEN = new RegExp(`\\b(${Object.keys(SPOKEN_CODES).join('|')})\\b`);
+const SPOKEN_LANGUAGES = new Set(Object.values(SPOKEN_CODES));
 // SuperSport Máximo is SuperSport's Portuguese feed for Angola and Mozambique.
 const PORTUGUESE_NAME = /\bsuper ?sports? maximo\b/;
 const SUPERSPORT = /\bsuper ?sports?\b/;
@@ -233,6 +273,10 @@ export function channelLanguage(label: ChannelLabel, categoryName?: string): str
   if (SPANISH_NAME.test(name) || SPANISH_CATEGORY.test(category)) return 'es';
   if (PORTUGUESE_NAME.test(name)) return 'pt';
   if (HINDI.test(name) || HINDI.test(category)) return 'hi';
+  const spoken = SPOKEN.exec(category) ?? SPOKEN.exec(name);
+  if (spoken) return SPOKEN_CODES[spoken[1]];
+  // "LAT| GENERAL": Latin America without a country is Spanish; Brazil has its own "BR|" lists.
+  if (!label.regions[0] && /^lat\b/.test(category) && !/\bbra[sz]il\b/.test(category)) return 'es';
   const catRegion = categoryRegion(categoryName || '');
   let r = label.regions[0];
   if (r && catRegion && r !== catRegion && (ENGLISH.has(catRegion) || catRegion === 'ca') && !isCountryCode(r)) r = catRegion;
@@ -252,19 +296,78 @@ export function channelLanguage(label: ChannelLabel, categoryName?: string): str
 
 export function languageGroup(language: string | undefined): LanguageGroup | undefined {
   if (language === 'no') return 'no';
-  if (language === 'sv' || language === 'da') return 'scandinavian';
+  if (language === 'sv' || language === 'da' || language === NORDIC) return 'scandinavian';
   if (language === 'en') return 'en';
   return undefined;
 }
 
-/** Short tag shown next to a stream: NO, SE, DK, EN, ES, FR, or the country code. */
+/** Short tag shown next to a stream: NO, SE, DK, EN, ES, FR, NORDIC, or the country code, else the language. */
 export function languageTag(language: string | undefined, region: string | undefined): string | undefined {
   if (language === 'no') return 'NO';
   if (language === 'sv') return 'SE';
   if (language === 'da') return 'DK';
   if (language === 'en') return 'EN';
-  if (language === 'es' || language === 'fr') return language.toUpperCase();
-  return region ? region.toUpperCase() : undefined;
+  if (language === 'es' || language === 'fr' || language === NORDIC || SPOKEN_LANGUAGES.has(language ?? '')) return language!.toUpperCase();
+  return region ? region.toUpperCase() : language?.toUpperCase();
+}
+
+// One station sold in several Nordic countries; no country, so it does not change the country order.
+export const NORDIC = 'nordic';
+const NORDIC_STATIONS = /^v sport plus\b/;
+// Unambiguous public brands. "Sky Sport" (singular) is DE, IT and NZ, so it is not here.
+const BRAND_REGIONS: [RegExp, string][] = [
+  [/^sky sports (main event|premier league|football|f1|cricket|golf|action|arena|mix|news|racing|tennis|plus|ultra|\d)\b/, 'gb'],
+  [/^tnt sports (\d|ultimate|box office)\b/, 'gb'],
+];
+
+export interface ChannelTag {
+  language?: string;
+  region?: string;
+  /** How a missing country was filled in: from the station's other copies or a known brand. */
+  inferred?: 'copies' | 'brand' | 'nordic';
+}
+
+// Copies of one station: same base, "tv2" and "tv 2" spelled one way. "Sport"/"Sports" stay apart (Sky DE vs UK).
+export function copyKey(base: string): string {
+  return base.replace(/^tv2\b/, 'tv 2');
+}
+
+/** Station (copyKey) -> the one country its tagged copies name, or null when they disagree. */
+export type StationCountries = Map<string, string | null>;
+
+export function addStationCountry(index: StationCountries, label: ChannelLabel): void {
+  if (!label.base || !label.regions[0] || label.kind === 'separator' || label.kind === 'placeholder') return;
+  const key = copyKey(label.base);
+  const known = index.get(key);
+  if (known === undefined) index.set(key, label.regions[0]);
+  else if (known !== null && known !== label.regions[0]) index.set(key, null);
+}
+
+/** Country of an untagged channel from its station's other copies, else from a known brand. */
+export function inferredRegion(label: ChannelLabel, index?: StationCountries): { region: string; inferred: 'copies' | 'brand' } | undefined {
+  if (label.regions[0] || !label.base) return undefined;
+  const fromCopies = index?.get(copyKey(label.base));
+  if (fromCopies) return { region: fromCopies, inferred: 'copies' };
+  const brand = BRAND_REGIONS.find(([re]) => re.test(label.base))?.[1];
+  return brand ? { region: brand, inferred: 'brand' } : undefined;
+}
+
+/** Language and country of one channel; only a channel with neither gets an inferred one. */
+export function channelTag(label: ChannelLabel, categoryName?: string, index?: StationCountries): ChannelTag {
+  const language = channelLanguage(label, categoryName);
+  if (language || label.regions[0]) return { language, region: label.regions[0] };
+  const guess = inferredRegion(label, index);
+  if (guess) return { language: channelLanguage({ ...label, regions: [guess.region] }, categoryName), region: guess.region, inferred: guess.inferred };
+  if (NORDIC_STATIONS.test(label.base)) return { language: NORDIC, inferred: 'nordic' };
+  return {};
+}
+
+// Language and country of each channel, with the station index built from the same list.
+export function channelTags(items: { name: string; categoryName?: string; epgId?: string | null }[]): ChannelTag[] {
+  const labels = items.map((i) => parseChannelLabel(i.name, i.categoryName, i.epgId));
+  const index: StationCountries = new Map();
+  for (const l of labels) addStationCountry(index, l);
+  return labels.map((l, k) => channelTag(l, items[k].categoryName, index));
 }
 
 // Plain channels (probe ranking) in the chosen groups; all kept until their languages are known

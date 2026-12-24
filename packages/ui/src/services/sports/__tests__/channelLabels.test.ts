@@ -2,7 +2,7 @@
 // service prefixes, separator rows, empty event slots and event channels with dates.
 import { describe, it, expect } from 'vitest';
 import {
-  parseChannelLabel, datesFitKickoff, channelLanguage, languageGroup, languageTag, filterByLanguage, channelsInLanguages,
+  parseChannelLabel, datesFitKickoff, channelLanguage, languageGroup, languageTag, filterByLanguage, channelsInLanguages, channelTags,
 } from '../channelLabels';
 import { broadcasterForChannel, mergeBroadcasterTables } from '../broadcasters';
 
@@ -175,5 +175,64 @@ describe('language', () => {
     const r = (name: string, matchScore: number, matchReason: string) => ({ name, language: 'en', matchScore, matchReason });
     const rows = [r('ss1', 520, 'ZA'), r('ss2', 520, 'ZA'), r('ss3', 520, 'ZA'), r('nz1', 520, 'NZ'), r('nbc1', 520, 'US'), r('tnt', 1000, 'GB')];
     expect(filterByLanguage(rows, ['en']).map((x) => x.name)).toEqual(['tnt', 'ss1', 'nz1', 'nbc1', 'ss2', 'ss3']);
+  });
+});
+
+describe('channel tags when name and category give no country', () => {
+  const tag = (name: string, category?: string, epg?: string) => {
+    const t = channelTags([{ name, categoryName: category, epgId: epg }])[0];
+    return languageTag(t.language, t.region);
+  };
+
+  it('reads a country spelled out in the category, a "PL|" category and a country-first EPG id', () => {
+    expect(p('TUDN', 'LAT| MEXICO VIP').regions).toEqual(['mx']);
+    expect(p('POLSAT SPORT 1', 'PL| SPORTOWE').regions).toEqual(['pl']);
+    expect(p('Sky Sports Main Event', '4K| UHD 3840P', 'uk.Sky Sports Main Event').regions).toEqual(['gb']);
+    expect(p('Canal X', '4K| UHD 3840P', 'canalx.pl').regions).toEqual(['pl']);
+  });
+
+  it('reads "AF:" in an Africa category and a "la." EPG id as regions, not Afghanistan or Laos', () => {
+    expect(p('AF: TRACE GOSPEL', 'FR| CANAL+ AFRICA').regions).toEqual(['fr']);
+    expect(tag('LAT| DE PELICULA', 'LAT| GENERAL', 'la.Canal De Pelicula')).toBe('ES');
+  });
+
+  it('reads Indian languages and Spanish for a Latin America list without a country', () => {
+    expect(channelTags([{ name: 'Star Sports 1', categoryName: 'IN| TAMIL' }])[0].language).toBe('ta');
+    expect(tag('Star Sports 1', 'ASIA| TAMIL')).toBe('TA');
+    expect(tag('PUNJABI| PTC PUNJABI USA', 'ASIA| PUNJABI')).toBe('PA');
+    expect(tag('ESPN 2', 'LAT| GENERAL')).toBe('ES');
+  });
+
+  it('takes the country from the other copies of the station when they agree', () => {
+    const tags = channelTags([
+      { name: 'NO: TV 2 Sport 1', categoryName: 'NO| NORWAY' },
+      { name: 'TV2 SPORT 1 UHD', categoryName: '4K| UHD 3840P' },
+    ]);
+    expect(tags[1]).toMatchObject({ region: 'no', language: 'no', inferred: 'copies' });
+  });
+
+  it('leaves the country out when the copies disagree, and never overrides a stated country', () => {
+    const tags = channelTags([
+      { name: 'DE: Eurosport 1', categoryName: 'DE| SPORT' },
+      { name: 'IT: Eurosport 1', categoryName: 'IT| SPORT' },
+      { name: 'Eurosport 1 UHD', categoryName: '4K| UHD 3840P' },
+      { name: 'SE: TV 2 Sport 1', categoryName: 'SE| SWEDEN' },
+      { name: 'NO: TV 2 Sport 1', categoryName: 'NO| NORWAY' },
+    ]);
+    expect(tags[2]).toEqual({});
+    expect(tags[3]).toEqual({ language: 'sv', region: 'se' });
+  });
+
+  it('knows the UK Sky Sports and TNT Sports brands, but not the singular "Sky Sport"', () => {
+    expect(tag('Sky Sports Premier League UHD', '4K| UHD 3840P')).toBe('EN');
+    expect(tag('TNT Sports 1 4K', '4K| UHD 3840P')).toBe('EN');
+    expect(tag('Sky Sport 1 UHD', '4K| UHD 3840P')).toBeUndefined();
+  });
+
+  it('shows a Nordic station with no country under the Scandinavian filter without naming a country', () => {
+    const [t] = channelTags([{ name: 'V SPORT+ UHD', categoryName: '4K| UHD 3840P' }]);
+    expect(t.region).toBeUndefined();
+    expect(languageGroup(t.language)).toBe('scandinavian');
+    expect(languageTag(t.language, t.region)).toBe('NORDIC');
   });
 });
