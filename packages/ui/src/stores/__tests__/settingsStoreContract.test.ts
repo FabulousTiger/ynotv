@@ -174,6 +174,7 @@ describe('useSettingsStore consumer contract', () => {
       'setTransparentGuideOverlayOpacity', 'transparentGuideSidebarOpacity',
       'setTransparentGuideSidebarOpacity', 'allowLanSources', 'setAllowLanSources',
       'liveTvEnglishScandinavianOnly', 'setLiveTvEnglishScandinavianOnly',
+      'liveTvHide247', 'setLiveTvHide247',
       'modernUiEnabled', 'setModernUiEnabled', 'v3DefaultMigrated',
       'stremioBadgeSize', 'setStremioBadgeSize', 'nuvioBadgeSize', 'setNuvioBadgeSize',
     ]) {

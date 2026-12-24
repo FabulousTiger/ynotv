@@ -223,6 +223,9 @@ export interface SettingsState {
   // A view filter: the categories' own enabled/disabled settings are untouched.
   liveTvEnglishScandinavianOnly: boolean;
   setLiveTvEnglishScandinavianOnly: (enabled: boolean) => void;
+  // Live TV moves 24/7 categories and channels out of the normal lists into their own 24/7 tab.
+  liveTvHide247: boolean;
+  setLiveTvHide247: (enabled: boolean) => void;
 
   // LAN source security gate (SourcesTab save-time check)
   allowLanSources: boolean;
@@ -1001,6 +1004,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setLiveTvEnglishScandinavianOnly: (enabled) => {
     set({ liveTvEnglishScandinavianOnly: enabled });
     persistSettings({ liveTvEnglishScandinavianOnly: enabled });
+  },
+
+  liveTvHide247: (cachedSettings?.liveTvHide247 as boolean) ?? true,
+  setLiveTvHide247: (enabled) => {
+    set({ liveTvHide247: enabled });
+    persistSettings({ liveTvHide247: enabled });
   },
 
   // LAN source security gate

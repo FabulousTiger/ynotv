@@ -1062,6 +1062,8 @@
       "categorySidebarAutohideSub": "Keep the category sidebar hidden and slide it out over the guide when you move the mouse to the left edge. It closes after you pick a category or move the mouse away.",
       "englishScandinavianOnly": "English and Scandinavian categories only",
       "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
+      "hide247": "Hide 24/7 channels",
+      "hide247Sub": "Move 24/7 categories and channels out of the category list, All Channels and ordinary categories into their own 24/7 tab in the sidebar. Favorites and channel search still find them.",
       "epgShowFullChannelPath": "Display full channel path",
       "epgShowFullChannelPathSub": "Show the full hierarchy path (Source / Category / Channel) in the program details pane instead of just the category name."
     },
@@ -3966,6 +3968,8 @@
     "noCategoriesYet": "No categories yet",
     "playlistExported": "Playlist exported successfully!",
     "recentlyViewed": "Recently Viewed",
+    "tab247": "24/7",
+    "tab247Expand": "Show 24/7 categories",
     "renamePlaylist": "Rename Playlist",
     "searchCategoriesPlaceholder": "Search categories...",
     "showSidebar": "Show Sidebar",

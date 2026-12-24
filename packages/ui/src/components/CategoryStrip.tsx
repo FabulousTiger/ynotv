@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
-import { useCategoriesBySource, useEnabledSources, type CategoryWithCount, type SourceWithCategories } from '../hooks/useChannels';
+import { TAB_247_ID, useCategoriesBySource, useEnabledSources, type CategoryWithCount, type SourceWithCategories } from '../hooks/useChannels';
+import { splitCategories247 } from '../services/channels247';
 import { db, getWatchlistCount, type CustomGroup, updateCategoryEnabled, updateCategoryAlias, type CustomPlaylist, type PlaylistCategoryLink, type CategoryFolder, updateCategoriesBatch } from '../db';
 import { PlaylistEditorModal } from './PlaylistEditorModal';
 import type { Source } from '@ynotv/core';
@@ -406,6 +407,52 @@ function RecentlyViewedButton({ selectedCategoryId, onSelectCategory, onContextM
       </div>
       <span className="category-count">{recentCount ?? 0}</span>
     </button>
+  );
+}
+
+// 24/7 tab: all 24/7 channels, plus the 24/7 categories the normal list hides.
+function Tab247Section({ categories, selectedCategoryId, onSelectCategory }: { categories: CategoryWithCount[]; selectedCategoryId: string | null; onSelectCategory: (categoryId: string | null) => void }) {
+  const { t } = useTranslation('live');
+  const [expanded, setExpanded] = useState(() => categories.some((c) => c.category_id === selectedCategoryId));
+  return (
+    <div className="tab-247-section" data-testid="tab-247">
+      <button
+        className={`category-item category-list-bar ${selectedCategoryId === TAB_247_ID ? 'selected' : ''}`}
+        onClick={() => onSelectCategory(TAB_247_ID)}
+      >
+        <div className="category-item-left">
+          <span
+            className="category-icon"
+            role="button"
+            title={t('tab247Expand')}
+            aria-label={t('tab247Expand')}
+            aria-expanded={expanded}
+            data-testid="tab-247-expand"
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded((v) => !v);
+            }}
+          >
+            <ChevronIcon expanded={expanded} size={14} />
+          </span>
+          <ScrollingText className="category-name">{t('tab247')}</ScrollingText>
+        </div>
+        {/* Channel total like the source rows (24/7-named channels in ordinary categories not included) */}
+        <span className="category-count">{categories.reduce((sum, c) => sum + (c.channelCount || 0), 0)}</span>
+      </button>
+      {expanded && categories.map((category) => (
+        <button
+          key={category.category_id}
+          className={`category-item nested ${selectedCategoryId === category.category_id ? 'selected' : ''}`}
+          onClick={() => onSelectCategory(category.category_id)}
+        >
+          <div className="nested-category-wrapper">
+            <ScrollingText className="category-name">{category.alias || category.category_name}</ScrollingText>
+          </div>
+          <span className="category-count">{category.channelCount}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -1589,11 +1636,13 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
   const allGroupedCategories = useCategoriesBySource();
   // "English and Scandinavian only": a view filter, the categories' enabled flags stay as they are.
   const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
-  const groupedCategories = useMemo(
-    () => englishScandinavianOnly
-      ? allGroupedCategories.map((g) => ({ ...g, categories: g.categories.filter((c) => !isOtherLanguageCategory(c.category_name)) }))
-      : allGroupedCategories,
-    [allGroupedCategories, englishScandinavianOnly]
+  // "Hide 24/7": 24/7 categories move out of the source lists into the 24/7 tab.
+  const hide247 = useSettingsStore((s) => s.liveTvHide247);
+  const { groups: groupedCategories, tab: tab247Categories } = useMemo(
+    () => englishScandinavianOnly || hide247
+      ? splitCategories247<CategoryWithCount, SourceWithCategories>(allGroupedCategories, hide247, englishScandinavianOnly ? isOtherLanguageCategory : () => false)
+      : { groups: allGroupedCategories, tab: [] as CategoryWithCount[] },
+    [allGroupedCategories, englishScandinavianOnly, hide247]
   );
   const categorySortOrder = useCategorySortOrder();
   const includeAllChannelsToPlaylist = useIncludeAllChannelsToPlaylist();
@@ -2166,7 +2215,8 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
       selectedCategoryId === '__all__' ||
       selectedCategoryId === '__favorites__' ||
       selectedCategoryId === '__watchlist__' ||
-      selectedCategoryId === '__recent__'
+      selectedCategoryId === '__recent__' ||
+      selectedCategoryId === TAB_247_ID
     ) {
       resolved = true;
     } else {
@@ -2919,6 +2969,15 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
             selectedCategoryId={selectedCategoryId}
             onSelectCategory={onSelectCategory}
             onContextMenu={handleRecentContextMenu}
+          />
+        )}
+
+        {/* "24/7" tab: the channels and categories "Hide 24/7" keeps out of the normal lists */}
+        {hide247 && (
+          <Tab247Section
+            categories={tab247Categories}
+            selectedCategoryId={selectedCategoryId}
+            onSelectCategory={onSelectCategory}
           />
         )}
 
