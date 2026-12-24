@@ -192,19 +192,17 @@ export function rankCandidates(
     if (isEvent && !datesFitKickoff(label.dates, event.start)) continue;
     const norms = labels;
     const regions = [...new Set(norms.flatMap((n) => n.regions))];
+    // No country anywhere: the station's other copies, a known brand or a Nordic station come before the broadcaster's country,
+    // so the inferred country is settled first and the broadcaster is looked up there (a US station outside the user's countries).
+    const guess = regions.length === 0 ? inferredRegion(label, stations) : undefined;
+    const lookupRegions = guess ? [guess.region] : regions;
     let broadcaster = null as ReturnType<typeof broadcasterForChannel>;
     // Event slots of a broadcaster ("Viaplay NO 12") carry whatever is booked; only their name counts.
     if (!isEvent && !norms.some((n) => OTHER_SPORT.test(n.base))) {
-      for (const n of norms) broadcaster = broadcaster || broadcasterForChannel(n.base, tables, regions);
+      for (const n of norms) broadcaster = broadcaster || broadcasterForChannel(n.base, tables, lookupRegions);
     }
     // A tagged channel from another country (e.g. "SE: V sport ...") is not that broadcaster.
-    if (broadcaster && regions.length > 0 && !regions.includes(broadcaster.country)) broadcaster = null;
-    // No country anywhere: the station's other copies, a known brand or a Nordic station come before the broadcaster's country.
-    const guess = regions.length === 0 ? inferredRegion(label, stations) : undefined;
-    if (guess && broadcaster && broadcaster.country !== guess.region) {
-      broadcaster = null;
-      for (const n of norms) broadcaster = broadcaster || broadcasterForChannel(n.base, tables, [guess.region]);
-    }
+    if (broadcaster && lookupRegions.length > 0 && !lookupRegions.includes(broadcaster.country)) broadcaster = null;
     const nordic = regions.length === 0 && !guess && channelTag(label, cand.categoryName).language === NORDIC;
     const effectiveRegions = regions.length > 0 ? regions : guess ? [guess.region] : broadcaster && !nordic ? [broadcaster.country] : [];
 

@@ -61,6 +61,12 @@ describe('default rights for every competition', () => {
     expect(ranked.map((r) => [r.matchReason, r.language])).toEqual([[reason, 'en']]);
   });
 
+  it('keeps the rights result of an untagged US station whose country comes from its other copies', () => {
+    const stations = new Map([['fox sports 1', 'us']]);
+    const ranked = rankCandidates([row('x', 'FOX SPORTS 1 UHD', '4K| UHD 3840P')], match('soccer-uefa.nations'), [], tables, stations);
+    expect(ranked.map((r) => [r.matchReason, r.region])).toEqual([['Rights US: FOX Sports', 'us']]);
+  });
+
   it('keeps Norway before the UK and both before the English-speaking countries without a filter', () => {
     const ranked = withLanguageReserve(rankCandidates([
       row('us', 'US: ESPN HD', 'US| SPORT'),
