@@ -5,7 +5,7 @@ import type { useProbeRun } from '../../hooks/useProbeRun';
 import type { ProviderStyles } from '../../hooks/useProviderStyles';
 import { estimateRemainingSeconds, formatDuration } from '../../services/probeRank';
 import { collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderAfterRank, orderRows, probeOrder, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
-import { panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
+import { emptyPanelFilters, panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
 import { languageGroup } from '../../services/sports/channelLabels';
 import { rowLanguage } from '../../services/sports/matchPanel';
 import { useSportsStreamFilterStore } from '../../stores/sportsStreamFilterStore';
@@ -156,6 +156,8 @@ export function SearchProbePanel({
   );
   const bucketSections = buckets.map(({ bucket, groups }) => ({ bucket, sections: sectionsFor(bucket, groups) }));
   const empty = bucketSections.length === 0;
+  // Filters stay across searches, so a new search says how many rows they hide instead of looking empty.
+  const hiddenCount = currentRows.length - filteredRows.length;
 
   return (
     <div ref={root} className={`search-probe-panel${isCompact ? ' spp-compact' : ''}`}>
@@ -218,6 +220,15 @@ export function SearchProbePanel({
       )}
 
       {matchMode && rows.length > 0 && <StreamLanguageFilter />}
+      {hiddenCount > 0 && (
+        <p className="spp-hidden-note" role="status">
+          {t('panelHiddenByFilters', { count: hiddenCount })}
+          <button type="button" className="spp-chip" onClick={() => {
+            setFilters(emptyPanelFilters);
+            useSportsStreamFilterStore.getState().clearLanguageGroups();
+          }}>{t('panelClearHidden')}</button>
+        </p>
+      )}
       {matchLoading && <p className="spp-empty spp-match-loading">{t('panelMatchLoading')}</p>}
       {!matchMode && group === 'provider' && !empty ? renderSections(bucketSections[0].sections) : (
         <div className="spp-results">

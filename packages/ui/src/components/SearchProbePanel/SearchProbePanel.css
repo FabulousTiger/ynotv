@@ -435,6 +435,15 @@
   padding: 0.25rem 0.5rem;
 }
 
+.spp-hidden-note {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  color: var(--text-secondary, #94a3b8);
+}
+
 .spp-match-heading {
   display: flex;
   align-items: center;

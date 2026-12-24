@@ -5473,6 +5473,8 @@
     "panelProgramAt": "{{title}} ({{time}})",
     "panelActiveFilters": "Filters ({{count}} active)",
     "panelCopies": "Other copies of this channel: {{count}}",
-    "panelCopiesShort": "+{{count}}"
+    "panelCopiesShort": "+{{count}}",
+    "panelHiddenByFilters": "{{count}} hidden by filters -",
+    "panelClearHidden": "Clear"
   }
 }

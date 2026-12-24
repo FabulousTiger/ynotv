@@ -143,3 +143,13 @@ it('progress counts only the queued rows, not cached ones', () => {
   expect(html).toContain('aria-valuemax="1"');
   expect(html).toContain('aria-valuenow="0"');
 });
+
+// Filters kept from an earlier search emptied a new one without saying so.
+it('says how many rows the filters hide, with a Clear button', () => {
+  const state = useSearchPanelStore.getState();
+  state.setFilters({ ...state.filters, status: ['dead'] });
+  const html = render();
+  expect(html).toMatch(/class="spp-hidden-note"[^>]*>2 hidden by filters -<button[^>]*>Clear</);
+  state.setFilters({ ...state.filters, status: [] });
+  expect(render()).not.toContain('hidden by filters');
+});
