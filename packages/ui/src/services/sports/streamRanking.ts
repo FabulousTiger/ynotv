@@ -215,7 +215,10 @@ export function rankCandidates(
     if (!isEvent) {
       for (const n of norms) {
         const entries = exactForms.get(n.base) || [];
-        exact = exact || (effectiveRegions.length > 0 ? entries.find((e) => effectiveRegions.includes(e.country)) : entries[0]);
+        // Irish viewers get the UK Sky and TNT channels, so an Irish listing names the "UK:" channel too.
+        exact = exact || (effectiveRegions.length > 0
+          ? entries.find((e) => effectiveRegions.includes(e.country)) ?? entries.find((e) => e.country === 'ie' && effectiveRegions.includes('gb'))
+          : entries[0]);
       }
     }
     // SuperSport's league, news and pop-up channels only count when listed by name.

@@ -55,6 +55,33 @@ describe('match panel rows from the ranking', () => {
   });
 });
 
+// Names checked 2026-12-24 against a real provider list: every Sky, TNT, V Sport, Viaplay and TV 2 listing name
+// on the saved FotMob and live-footballontv pages maps to a channel, except services, apps and "TBC".
+describe('listing names on a real provider list', () => {
+  const rank = (names: string[], listings: { country: string; broadcasters: string[] }[]) =>
+    buildMatchPanelRows([], rankCandidates(names.map((n, i) => cand(String(i), n, ['Live Football'])), event, listings, tables));
+
+  it('maps Sky 4K listing names to the 4K event slot', () => {
+    for (const listed of ['Sky Sports Ultra HDR', 'Sky Sports UHD 1', 'Sky Sports UHD 2']) {
+      const rows = rank(['4K: SKY SPORTS ᵁᴴᴰ ³⁸⁴⁰ᴾ (EVENT)'], [{ country: 'gb', broadcasters: [listed] }]);
+      expect(rows.map((r) => [r.group, r.reason])).toEqual([['showing', `TV GB: ${listed}`]]);
+    }
+  });
+
+  it('takes an Irish listing as naming the UK Sky and TNT channels', () => {
+    const rows = rank(['UK: SKY SPORTS FOOTBALL ᴴᴰ', 'UK: TNT SPORTS 1 ᴴᴰ ◉', 'UK: SKY SPORTS+ ᴴᴰ'],
+      [{ country: 'ie', broadcasters: ['Sky Sports Football', 'TNT Sports 1', 'Sky Sports+ HD'] }]);
+    expect(rows.filter((r) => r.group === 'showing').map((r) => r.channel.stream_id).sort()).toEqual(['0', '1', '2']);
+  });
+
+  it('keeps a UK listing ahead of an Irish one for the same UK channel', () => {
+    const rows = rank(['UK: SKY SPORTS MAIN EVENT'], [
+      { country: 'gb', broadcasters: ['Sky Sports Main Event'] }, { country: 'ie', broadcasters: ['Sky Sports Main Event'] },
+    ]);
+    expect(rows[0].reason).toBe('TV GB: Sky Sports Main Event');
+  });
+});
+
 describe('buildMatchPanelRows', () => {
   const r = (id: string, evidence: RankedChannel['evidence'], score: number): RankedChannel =>
     ({ ...channel(id, `Ch ${id}`), evidence, matchScore: score, matchReason: `why ${id}`, language: 'en' });

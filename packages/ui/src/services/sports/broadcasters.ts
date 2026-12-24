@@ -242,6 +242,8 @@ export function channelNameForms(base: string): string[] {
     forms.add(f.replace(/^(v|viasat) ultra\b/, 'v sport ultra'));
     forms.add(f.replace(/^v sport football\b/, 'v fotboll'));
   }
+  // Sky's 4K listing names ("Sky Sports Ultra HDR", "Sky Sports UHD 1") are the 4K event slot in provider lists.
+  for (const f of [...forms]) forms.add(f.replace(/^sky sports (ultra hdr|ultra|uhd)( \d+)?$/, 'sky sports event'));
   // "Sky Sports Premier League" is "NZ: SKY SPORT PREMIER LEAGUE" in provider lists, and the other way round.
   for (const f of [...forms]) {
     forms.add(f.replace(/\bsports\b/, 'sport'));
