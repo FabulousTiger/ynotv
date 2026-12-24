@@ -151,9 +151,19 @@ export function LinkChannelToTeamModal({ channel, onClose }: LinkChannelToTeamMo
     }
   }, [category, leagueId, leaguesForCategory]);
 
-  useEffect(() => {
-    ensureLoaded();
+  // A failed load shows an error with Retry instead of an endless spinner.
+  const [linksLoadFailed, setLinksLoadFailed] = useState(false);
+  const loadLinks = useCallback(async () => {
+    setLinksLoadFailed(false);
+    await ensureLoaded();
+    const ok = useTeamChannelLinksStore.getState().loaded;
+    setLinksLoadFailed(!ok);
+    return ok;
   }, [ensureLoaded]);
+
+  useEffect(() => {
+    void loadLinks();
+  }, [loadLinks]);
 
   // Fetch teams for the selected league (re-runs on manual retry via teamsAttempt).
   useEffect(() => {
@@ -243,9 +253,13 @@ export function LinkChannelToTeamModal({ channel, onClose }: LinkChannelToTeamMo
   // into a team never silently drops an existing channel.
   const handleLinkHere = useCallback(
     async (slot: number) => {
-      if (!team || !leagueId || busy || !linksLoaded) return;
+      if (!team || !leagueId || busy) return;
       setBusy(true);
       try {
+        if (!(await loadLinks())) {
+          useToastStore.getState().addToast(t('linkChannelFailed', 'Failed to link channel'), 'error');
+          return;
+        }
         await linkTeamAtSlot(
           {
             league_id: leagueId,
@@ -271,7 +285,7 @@ export function LinkChannelToTeamModal({ channel, onClose }: LinkChannelToTeamMo
         setBusy(false);
       }
     },
-    [team, leagueId, busy, linksLoaded, channel.stream_id, channelLabel, channel.source_id, linkTeamAtSlot, t, onClose]
+    [team, leagueId, busy, loadLinks, channel.stream_id, channelLabel, channel.source_id, linkTeamAtSlot, t, onClose]
   );
 
   // Escape closes the modal.
@@ -417,7 +431,14 @@ export function LinkChannelToTeamModal({ channel, onClose }: LinkChannelToTeamMo
                   {team.name}
                 </span>
               </div>
-              {!linksLoaded ? (
+              {!linksLoaded && linksLoadFailed ? (
+                <div className="lct-teams-state">
+                  <span>{t('failedToLoadData', 'Failed to load data')}</span>
+                  <button className="lct-retry-btn" onClick={() => void loadLinks()}>
+                    {t('retry', 'Retry')}
+                  </button>
+                </div>
+              ) : !linksLoaded ? (
                 <div className="lct-teams-loading">
                   <div className="lct-spinner" />
                   <span>{t('loadingSlots', 'Loading slots...')}</span>
