@@ -132,13 +132,13 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
           </span>
         )}
       </button>
+      {variants && variants.count > 0 && (
+        <button type="button" className="spp-chip spp-variants" aria-expanded={variants.expanded} onClick={variants.onToggle}
+          title={t('panelCopies', { count: variants.count })}>
+          {t('panelCopiesShort', { count: variants.count })}
+        </button>
+      )}
       <div className="spp-row-actions">
-        {variants && variants.count > 0 && (
-          <button type="button" className="spp-chip spp-variants" aria-expanded={variants.expanded} onClick={variants.onToggle}
-            title={t('panelCopies', { count: variants.count })}>
-            {t('panelCopiesShort', { count: variants.count })}
-          </button>
-        )}
         <button type="button" className="spp-play" onClick={onPlay} title={t('panelPlayMain')} aria-label={t('panelPlayMain')}>1</button>
         <span title={canSend ? undefined : t('panelSlotUnavailable')}>
           <button type="button" className="spp-play" onClick={onSend} disabled={!canSend}

@@ -133,7 +133,7 @@ export function SearchProbePanel({
         {group === 'provider' && <ProviderTag sourceId={section.id} name={name} color={providerStyles.colorFor(section.id)} />}
         {group === 'category' && <CategoryChip label={section.label || t('panelUncategorized')} />}
         {group === 'event' && <span>{section.label || t('panelNoEvent')}</span>}
-        {group !== 'none' && <span className="spp-group-count">{t('panelResults', { count: section.rows.length })}</span>}
+        {group !== 'none' && <span className="spp-group-count">{t('panelResults', { count: stations.length })}</span>}
         {best?.probe && statusOf(best) === 'alive' && (
           <span className="spp-group-quality">{t('panelBest')} <QualityChips probe={best.probe} /></span>
         )}
@@ -142,7 +142,8 @@ export function SearchProbePanel({
       </div>
     );
     return {
-      id: section.id, name, heading, rowCount: section.rows.length, ordered,
+      // Counted per station, as the rows show them.
+      id: section.id, name, heading, rowCount: stations.length, ordered,
       rows: manual ? <ManualRows key={key} rows={leads} onMove={move}>{resultRows}</ManualRows> : resultRows,
     };
   });

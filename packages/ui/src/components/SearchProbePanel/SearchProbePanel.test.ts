@@ -169,3 +169,9 @@ it('offers Play best for the best alive row once a ranking run has ended', () =>
   const html = render(rows, { endedAt: 2, startedAt: 1 });
   expect(html).toMatch(/class="spp-primary spp-play-best" title="Channel a"[^>]*>Play best</);
 });
+
+// The group heading counted every copy while the group showed one row per station.
+it('counts a match group per station, as its rows show it', () => {
+  const copy = (id: string, name: string) => ({ ...row(id, 'Strong'), name, matchGroup: 'showing' as const, matchRank: 1, channel: { ...row(id, 'Strong').channel, name } });
+  expect(render([copy('m1', 'UK: Sky Sports Main Event HD'), copy('m2', 'UK: Sky Sports Main Event FHD')])).toMatch(/Showing this match<span class="spp-group-count">1 result</);
+});
