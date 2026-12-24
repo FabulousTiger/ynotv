@@ -67,9 +67,12 @@ export function SearchProbePanel({
   const filteredRows = useMemo(() => {
     const kept = filterRows(currentRows, toSearchFilters(filters));
     if (!matchMode || languageGroups.length === 0) return kept;
+    // Linked channels always stay; a match row whose language is unknown too (it may well be in the user's language).
     return kept.filter((row) => {
+      if (row.matchGroup && row.matchRank === 0) return true;
       const language = languageGroup(rowLanguage(row));
-      return language !== undefined && languageGroups.includes(language);
+      if (language === undefined) return Boolean(row.matchGroup);
+      return languageGroups.includes(language);
     });
   }, [currentRows, filters, matchMode, languageGroups]);
   // A match search splits the rows into its groups first; the chosen grouping applies inside each.

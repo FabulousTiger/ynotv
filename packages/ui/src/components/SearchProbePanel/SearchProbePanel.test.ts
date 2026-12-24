@@ -47,7 +47,7 @@ function row(sourceId: string, providerName: string): SearchRow {
 
 const rows = [row('a', 'Strong'), row('b', 'Trex')];
 
-function render(results = rows, probeState: Record<string, unknown> = {}) {
+function render(results = rows, probeState: Record<string, unknown> = {}, extra: { matchLoading?: boolean } = {}) {
   return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(SearchProbePanel, {
     rows: results, query: 'sports', scope: 'both', providerStyles: buildProviderStyles([]),
     probe: {
@@ -55,7 +55,7 @@ function render(results = rows, probeState: Record<string, unknown> = {}) {
       elapsedSec: 0, doneCount: 0, total: results.length, queuedDone: 0, queuedTotal: 0, start: async () => {}, stop: () => {},
       reprobe: () => {}, clearCache: () => {}, ...probeState,
     },
-    onPlayMain: () => {}, onSendToSlot: () => {}, canSendToSlot: () => true,
+    onPlayMain: () => {}, onSendToSlot: () => {}, canSendToSlot: () => true, ...extra,
   })));
 }
 
@@ -83,6 +83,25 @@ it('applies the stream language filter to both match groups and the other result
     expect(html).not.toContain('TV GB: Sky');
     expect(html).toContain('Rights NO: Viaplay');
     expect(html).toContain('NO: TV 2 Sport 1');
+  } finally {
+    useSportsStreamFilterStore.setState({ languageGroups: [] });
+  }
+});
+
+// Review 2026-12-24: the language filter dropped the user's linked channels and match rows of unknown language.
+it('keeps linked channels and unknown-language match rows under a language filter', () => {
+  useSportsStreamFilterStore.setState({ languageGroups: ['no'] });
+  try {
+    const html = render([
+      { ...row('l', 'Strong'), matchGroup: 'showing' as const, matchRank: 0, matchReason: 'Linked: Hull', language: 'en' },
+      { ...row('u', 'Strong'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV ZZ: Unknown', name: 'Event 7', channel: { ...row('u', 'Strong').channel, name: 'Event 7' } },
+      { ...row('g', 'Trex'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV GB: Sky', language: 'en' },
+      { ...row('p', 'Trex'), name: 'Plain 9', channel: { ...row('p', 'Trex').channel, name: 'Plain 9' } },
+    ]);
+    expect(html).toContain('Linked: Hull');
+    expect(html).toContain('TV ZZ: Unknown');
+    expect(html).not.toContain('TV GB: Sky');
+    expect(html).not.toContain('Plain 9');
   } finally {
     useSportsStreamFilterStore.setState({ languageGroups: [] });
   }
