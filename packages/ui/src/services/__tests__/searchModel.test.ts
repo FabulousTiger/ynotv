@@ -140,6 +140,19 @@ it('collapses copies of one station into the best probed copy, by EPG id or name
   expect(stationKey(rows[0])).toBe(stationKey(rows[1]));
 });
 
+// Review 2026-12-24: one EPG id on different stations merged them (regional feeds, a league channel and its parent).
+it('keeps stations apart that share an EPG id but not a name', () => {
+  const pairs: [string, string, string][] = [
+    ['US: Fox Sports West', 'US: Fox Sports Prime Ticket', 'FoxSports.us'],
+    ['DE: Sky Sport', 'DE: Sky Sport Bundesliga', 'SkySport.de'],
+    ['US: TNT', 'US: TNT West', 'TNT.us'],
+  ];
+  for (const [a, b, epg] of pairs) {
+    expect(collapseStations([named('a', a, epg), named('b', b, epg.toLowerCase())]), `${a} / ${b}`).toHaveLength(2);
+  }
+  expect(collapseStations([named('a', 'US: TNT HD', 'TNT.us'), named('b', 'US: TNT FHD', 'tnt.us')])).toHaveLength(1);
+});
+
 // Probe & rank switched a manual order to quality and threw the user's order away.
 it('Probe & rank keeps a manual order and switches the others to quality', () => {
   expect(orderAfterRank('manual')).toBe('manual');

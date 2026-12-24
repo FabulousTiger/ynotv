@@ -157,12 +157,12 @@ export function moveManualRow(saved: string[], visible: string[], key: string, t
   return mergeManualOrder(mergeManualOrder(saved, visible), next);
 }
 
-/** One key per station: the lower-cased EPG id, else the name; always with the country, so NO, SE, DK and UK copies stay apart. */
+// One key per station: name without quality tags plus country (NO, SE, DK, UK copies stay apart). The EPG id
+// only helps find the country: providers share one id across feeds (Fox Sports regionals, TNT West).
 export function stationKey(row: SearchRow): string {
   const label = parseChannelLabel(row.channel.name || row.name, row.categoryLabel || undefined, row.channel.epg_channel_id);
   const country = row.region || label.regions[0] || '';
-  const epg = row.channel.epg_channel_id?.trim().toLowerCase();
-  return epg ? `epg|${epg}|${country}` : `name|${label.base || duplicateMergeKey(row)}|${country}`;
+  return `name|${label.base || duplicateMergeKey(row)}|${country}`;
 }
 
 export interface StationRow {
