@@ -12,9 +12,11 @@ type Results = Record<string, ProbeChannelResult>;
 interface ProbeRunOptions {
   enabled?: boolean;
   onFinished?: (effective: Results, total: number) => void;
+  /** A new key (another search or match) cancels the running probe and clears its results. */
+  resetKey?: string;
 }
 
-export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinished }: ProbeRunOptions = {}) {
+export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinished, resetKey }: ProbeRunOptions = {}) {
   const [results, setResults] = useState<Results>({});
   const [activeChannels, setActiveChannels] = useState<StoredChannel[] | null>(null);
   const [probingIds, setProbingIds] = useState<Record<string, true>>({});
@@ -43,7 +45,7 @@ export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinis
       runRef.current?.cancel();
       bulkRunRef.current = null;
     };
-  }, [enabled]);
+  }, [enabled, resetKey]);
 
   useEffect(() => {
     if (!running) return;

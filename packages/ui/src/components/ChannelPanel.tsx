@@ -1007,7 +1007,9 @@ export function ChannelPanel({
   }, [searchPanelActive, currentTime, searchScope, searchChannels, liveChannels, upcomingChannels,
     probeEntries, providerStyles, categoryNameMap, searchChannelPrograms, matchPanel.rows]);
   const searchPanelChannels = useMemo(() => searchPanelRows.map((row) => row.channel), [searchPanelRows]);
-  const searchPanelProbe = useProbeRun(searchPanelChannels, { enabled: searchPanelActive });
+  const searchPanelProbe = useProbeRun(searchPanelChannels, {
+    enabled: searchPanelActive, resetKey: JSON.stringify([searchQuery ?? '', searchEvent?.id ?? null]),
+  });
 
   // State for watchlist data
   const [watchlistPrograms, setWatchlistPrograms] = useState<Map<string, StoredProgram[]>>(new Map());
