@@ -639,20 +639,43 @@ function teamPrefilterTerms(team: SportsTeam, config?: LeagueAutoLinkConfig): st
   return [...terms];
 }
 
+/** The team's own accented spellings of each folded word ("sao" -> "são"): SQLite LIKE folds neither accents nor non-ASCII case. */
+function accentedSpellings(team: SportsTeam): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const name of [team.name, team.shortName]) {
+    for (const raw of (name || '').normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}+]+/u)) {
+      const folded = channelTokens(raw);
+      if (folded.length !== 1 || folded[0] === raw) continue;
+      if (!out.has(folded[0])) out.set(folded[0], new Set());
+      out.get(folded[0])!.add(raw);
+    }
+  }
+  return out;
+}
+
+/** LIKE terms for one folded word: its case and script variants plus those of the team's accented spellings. */
+function likeTerms(word: string, accented: Map<string, Set<string>>): string[] {
+  return [...new Set([word, ...(accented.get(word) ?? [])].flatMap(getSearchVariants))];
+}
+
 /** Build one OR-of-all-teams LIKE clause so a whole league can be matched in a single query. */
 function buildUnionMatchClause(
   teams: SportsTeam[],
   config?: LeagueAutoLinkConfig
 ): { sql: string; params: string[] } {
-  const uniqueWords = new Set<string>();
+  const termsByWord = new Map<string, Set<string>>();
   for (const team of teams) {
-    for (const w of teamPrefilterTerms(team, config)) uniqueWords.add(w);
+    const accented = accentedSpellings(team);
+    for (const w of teamPrefilterTerms(team, config)) {
+      if (!termsByWord.has(w)) termsByWord.set(w, new Set());
+      for (const t of likeTerms(w, accented)) termsByWord.get(w)!.add(t);
+    }
   }
 
   const clauses: string[] = [];
   const params: string[] = [];
-  for (const word of uniqueWords) {
-    const variants = getSearchVariants(word);
+  for (const terms of termsByWord.values()) {
+    const variants = [...terms];
     clauses.push(`(${variants.map(() => 'c.name LIKE ?').join(' OR ')})`);
     for (const v of variants) params.push(`%${v}%`);
     clauses.push(`(${variants.map(() => 'c.alias LIKE ?').join(' OR ')})`);
@@ -667,9 +690,10 @@ function buildUnionMatchClause(
 function buildTeamMatchClause(team: SportsTeam, config?: LeagueAutoLinkConfig): { sql: string; params: string[] } {
   const clauses: string[] = [];
   const params: string[] = [];
+  const accented = accentedSpellings(team);
   const like = (column: string, words: string[]) => {
-    clauses.push(words.map((w) => `(${getSearchVariants(w).map(() => `${column} LIKE ?`).join(' OR ')})`).join(' AND '));
-    for (const w of words) for (const v of getSearchVariants(w)) params.push(`%${v}%`);
+    clauses.push(words.map((w) => `(${likeTerms(w, accented).map(() => `${column} LIKE ?`).join(' OR ')})`).join(' AND '));
+    for (const w of words) for (const v of likeTerms(w, accented)) params.push(`%${v}%`);
   };
   const raw = [team.name, team.shortName].flatMap((name) => rawTokens(name).filter((t) => /[øæ]/.test(t)).map((t) => [t]));
   for (const words of [...teamNameVariants(team, config).map((v) => v.tokens), ...raw]) {

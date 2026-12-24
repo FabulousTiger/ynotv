@@ -23,6 +23,8 @@ beforeAll(() => {
     ins.run('bodo1', 'NO: BODO GLIMT', 's1', '["c1"]');
     ins.run('bodo2', 'NO: BODØ/GLIMT', 's1', '["c1"]');
     ins.run('brondby', 'DK: BRONDBY IF', 's1', '["c1"]');
+    ins.run('saopaulo', 'BR: SÃO PAULO TV', 's1', '["c1"]');
+    ins.run('gremio', 'BR: GRÊMIO TV', 's1', '["c1"]');
     (globalThis as any).window = (globalThis as any).window || {};
     (globalThis as any).window.storage = { getSources: async () => ({ data: [{ id: 's1', enabled: true }] }) };
 });
@@ -65,5 +67,16 @@ describe('ø and æ in team names', () => {
     const names = (id: string) => res.suggestions.find((s) => s.team.id === id)!.candidates.map((c) => c.channel.name).sort();
     expect(names('b1')).toEqual(['NO: BODO GLIMT', 'NO: BODØ/GLIMT']);
     expect(names('b2')).toEqual(['DK: BRONDBY IF']);
+  });
+
+  it('finds upper-case accented channels (SÃO PAULO TV, GRÊMIO TV), alone and with the league', async () => {
+    const sp = T('sp', 'São Paulo', 'São Paulo');
+    const gr = T('gr', 'Grêmio', 'Grêmio');
+    const names = (res: any, id: string) => res.suggestions.find((s: any) => s.team.id === id)!.candidates.map((c: any) => c.channel.name);
+    for (const teams of [[sp], [gr], [sp, gr]]) {
+      const res = await matchTeamsToChannels('soccer-bra.1', teams, { matchMode: 'full' } as any);
+      if (teams.includes(sp)) expect(names(res, 'sp')).toContain('BR: SÃO PAULO TV');
+      if (teams.includes(gr)) expect(names(res, 'gr')).toContain('BR: GRÊMIO TV');
+    }
   });
 });
