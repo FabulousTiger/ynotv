@@ -962,10 +962,32 @@ export function useSyncStatus() {
   return status ?? [];
 }
 
+/** The category to show: a category the language filter hides falls back to All Channels (null). */
+export async function visibleCategoryId(categoryId: string | null, englishScandinavianOnly: boolean): Promise<string | null> {
+  if (!categoryId || !englishScandinavianOnly) return categoryId;
+  const category = await db.categories.get(categoryId);
+  return category && isOtherLanguageCategory(category.category_name) ? null : categoryId;
+}
+
 // Hook to manage selected category with persistence
 export function useSelectedCategory() {
   const [categoryId, setCategoryIdState] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
+
+  // Turning on the language filter while a hidden category is open would leave an empty guide.
+  useEffect(() => {
+    if (!categoryId || !englishScandinavianOnly) return;
+    let cancelled = false;
+    visibleCategoryId(categoryId, englishScandinavianOnly)
+      .then((visible) => {
+        if (!cancelled && visible !== categoryId) setCategoryIdState(visible);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [categoryId, englishScandinavianOnly]);
 
   // Load the default category on mount. When the user picked a fixed default
   // (Settings -> LiveTV -> Sort & Channels -> Default Category) that wins over
