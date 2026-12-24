@@ -15,6 +15,8 @@ export interface ListedMatch {
 export interface CountryListing {
   country: string; // lowercase ISO code (no, se, dk, gb, ...); the URL slug may differ (dk -> da)
   fetchedAt: number;
+  /** Set when a refetch failed and the older good copy is kept: no new try before this time. */
+  retryAfter?: number;
   matches: ListedMatch[];
 }
 
@@ -26,6 +28,9 @@ export interface EventListing {
 export const LISTINGS_TTL_MS = 6 * 60 * 60 * 1000;
 export const FETCH_TIMEOUT_MS = 8000;
 const FAILURE_TTL_MS = 20 * 60 * 1000;
+export const NEAR_KICKOFF_TTL_MS = 30 * 60 * 1000;
+const NEAR_BEFORE_MS = 3 * 60 * 60 * 1000;
+const NEAR_AFTER_MS = 2 * 60 * 60 * 1000;
 const KICKOFF_TOLERANCE_MS = 20 * 60 * 1000;
 const CACHE_PREFIX = 'sports_tv_listings_v1_';
 // FotMob's Danish page is /tv-guide/da (/tv-guide/dk redirects there); the app keeps the country code.
@@ -182,14 +187,27 @@ function writeStored(key: string, listing: CountryListing): void {
 }
 
 /** One country's FotMob listings, cached for six hours (a failed fetch is retried after 20 minutes). */
-export function getCountryListing(country: string, fetcher: Fetcher = defaultFetcher, now = Date.now()): Promise<CountryListing> {
+export function getCountryListing(country: string, fetcher: Fetcher = defaultFetcher, now = Date.now(), maxAge = LISTINGS_TTL_MS): Promise<CountryListing> {
   const code = country.trim().toLowerCase();
-  return getListing(code, code, `https://www.fotmob.com/tv-guide/${encodeURIComponent(PAGE_SLUG[code] || code)}`, parseFotmobTvGuide, fetcher, now);
+  return getListing(code, code, `https://www.fotmob.com/tv-guide/${encodeURIComponent(PAGE_SLUG[code] || code)}`, parseFotmobTvGuide, fetcher, now, maxAge);
 }
 
 /** live-footballontv.com's UK guide (robots.txt allows everything), cached like a FotMob country. */
-export function getLiveFootballOnTvListing(fetcher: Fetcher = defaultFetcher, now = Date.now()): Promise<CountryListing> {
-  return getListing(LFOTV_KEY, 'gb', 'https://www.live-footballontv.com/', parseLiveFootballOnTv, fetcher, now);
+export function getLiveFootballOnTvListing(fetcher: Fetcher = defaultFetcher, now = Date.now(), maxAge = LISTINGS_TTL_MS): Promise<CountryListing> {
+  return getListing(LFOTV_KEY, 'gb', 'https://www.live-footballontv.com/', parseLiveFootballOnTv, fetcher, now, maxAge);
+}
+
+/** How old a listing may be for a fixture: 30 minutes from 3 hours before kick-off to 2 hours after, when channels change. */
+export function listingMaxAge(kickoff: number, now = Date.now()): number {
+  return now >= kickoff - NEAR_BEFORE_MS && now <= kickoff + NEAR_AFTER_MS ? NEAR_KICKOFF_TTL_MS : LISTINGS_TTL_MS;
+}
+
+/** When to read a fixture's listings again: every 30 minutes around kick-off, at the window's start before it, never after. */
+export function kickoffRefreshDelay(kickoff: number, now = Date.now()): number | null {
+  if (!Number.isFinite(kickoff) || now > kickoff + NEAR_AFTER_MS) return null;
+  const untilWindow = kickoff - NEAR_BEFORE_MS - now;
+  if (untilWindow > 0) return untilWindow <= 12 * 60 * 60 * 1000 ? untilWindow + 1000 : null;
+  return NEAR_KICKOFF_TTL_MS + 1000;
 }
 
 async function getListing(
@@ -198,12 +216,13 @@ async function getListing(
   url: string,
   parse: (html: string) => ListedMatch[],
   fetcher: Fetcher,
-  now: number
+  now: number,
+  maxAge: number
 ): Promise<CountryListing> {
   const cached = memory.get(key) || readStored(key);
   if (cached) {
-    const ttl = cached.matches.length > 0 ? LISTINGS_TTL_MS : FAILURE_TTL_MS;
-    if (now - cached.fetchedAt < ttl) {
+    const ttl = cached.matches.length > 0 ? maxAge : FAILURE_TTL_MS;
+    if (now - cached.fetchedAt < ttl || (cached.retryAfter ?? 0) > now) {
       memory.set(key, cached);
       return cached;
     }
@@ -225,7 +244,7 @@ async function getListing(
     }
     // Keep a stale good copy rather than replacing it with an empty failure.
     const listing: CountryListing = matches.length === 0 && cached?.matches.length
-      ? { ...cached, fetchedAt: now - LISTINGS_TTL_MS + FAILURE_TTL_MS }
+      ? { ...cached, retryAfter: now + FAILURE_TTL_MS }
       : { country: code, fetchedAt: now, matches };
     memory.set(key, listing);
     writeStored(key, listing);
@@ -239,16 +258,18 @@ async function getListing(
 export async function getEventListings(
   event: { start: number; home: string; away: string; homeShort?: string; awayShort?: string },
   countries: string[],
-  fetcher?: Fetcher
+  fetcher?: Fetcher,
+  now = Date.now()
 ): Promise<EventListing[]> {
+  const maxAge = listingMaxAge(event.start, now);
   // Countries are fetched in parallel; each one fails on its own without touching the others.
   const found = await Promise.all(
     countries.map(async (country): Promise<EventListing | null> => {
       try {
         // The UK has a second guide; when the two disagree both channels are kept.
         const [listing, second] = await Promise.all([
-          getCountryListing(country, fetcher),
-          country.trim().toLowerCase() === 'gb' ? getLiveFootballOnTvListing(fetcher).catch(() => null) : null,
+          getCountryListing(country, fetcher, now, maxAge),
+          country.trim().toLowerCase() === 'gb' ? getLiveFootballOnTvListing(fetcher, now, maxAge).catch(() => null) : null,
         ]);
         const names = mergeBroadcasterNames(
           findListedMatch(listing.matches, event)?.broadcasters ?? [],

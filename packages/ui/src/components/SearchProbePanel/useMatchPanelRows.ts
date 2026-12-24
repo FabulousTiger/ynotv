@@ -5,6 +5,7 @@ import { searchGameStreams } from '../../services/sports/gameStreamSearcher';
 import { buildMatchPanelRows, type LinkedChannel, type MatchPanelRow } from '../../services/sports/matchPanel';
 import { buildTeamSearchQueries } from '../../services/sports/teamChannelMatcher';
 import { useTeamChannelLinks, useTeamLinks } from '../../stores/teamChannelLinksStore';
+import { useKickoffRefresh } from '../sports/useKickoffRefresh';
 
 /** Enough rows for both groups; the panel's filters and probing work on all of them. */
 export const MATCH_PANEL_LIMIT = 80;
@@ -25,6 +26,7 @@ export function useMatchPanelRows(event: SportsEvent | null | undefined): { rows
   const leagueId = event?.league?.id ?? '';
   const homeLinks = useTeamLinks(leagueId, event?.homeTeam?.id ?? '');
   const awayLinks = useTeamLinks(leagueId, event?.awayTeam?.id ?? '');
+  const refresh = useKickoffRefresh(event?.startTime ? new Date(event.startTime).getTime() : undefined);
   const [state, setState] = useState<{ event: SportsEvent | null; rows: MatchPanelRow[]; loading: boolean }>({ event: null, rows: [], loading: false });
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export function useMatchPanelRows(event: SportsEvent | null | undefined): { rows
       if (!cancelled) setState({ event, rows: buildMatchPanelRows(linked, ranked), loading: false });
     });
     return () => { cancelled = true; };
-  }, [event, leagueId, homeLinks, awayLinks]);
+  }, [event, leagueId, homeLinks, awayLinks, refresh]);
 
   return { rows: state.rows, loading: state.loading };
 }

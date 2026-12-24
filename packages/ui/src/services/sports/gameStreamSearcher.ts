@@ -4,6 +4,7 @@ import { useLeagueSearchConfigStore } from '../../stores/leagueSearchConfigStore
 import { useUIStore } from '../../stores/uiStore';
 import type { SportsEvent } from '@ynotv/core';
 import { rankEventStreams } from './eventStreamSearch';
+import { NEAR_KICKOFF_TTL_MS as NEAR_KICKOFF_LISTING_TTL_MS, listingMaxAge } from './tvListings';
 import type { RankedChannel } from './streamRanking';
 
 export type { RankedChannel };
@@ -16,10 +17,17 @@ interface CacheEntry {
 const LISTED_TTL_MS = 3 * 60 * 60 * 1000;
 const UNLISTED_TTL_MS = 20 * 60 * 1000;
 
-/** How long a search result stays valid: a few hours with a TV listing, 20 minutes without (the listing may still come). */
-export function streamCacheTtl(channels: RankedChannel[]): number {
-  return channels.some((c) => c.matchReason?.startsWith('TV ')) ? LISTED_TTL_MS : UNLISTED_TTL_MS;
+const NEAR_KICKOFF_TTL_MS = 15 * 60 * 1000;
+
+/** How long a result stays valid: hours with a TV listing, 20 minutes without, 15 minutes around kick-off (channels change). */
+export function streamCacheTtl(channels: RankedChannel[], kickoff?: number, now = Date.now()): number {
+  const ttl = channels.some((c) => c.matchReason?.startsWith('TV ')) ? LISTED_TTL_MS : UNLISTED_TTL_MS;
+  return kickoff !== undefined && Number.isFinite(kickoff) && listingMaxAge(kickoff, now) === NEAR_KICKOFF_LISTING_TTL_MS
+    ? Math.min(ttl, NEAR_KICKOFF_TTL_MS)
+    : ttl;
 }
+
+const kickoffOf = (event?: SportsEvent) => (event?.startTime ? new Date(event.startTime).getTime() : undefined);
 
 /** Event part of a cache key: the id plus the kick-off, so a moved fixture is searched again. */
 export function eventCacheKey(event: Pick<SportsEvent, 'id' | 'startTime'>): string {
@@ -40,8 +48,8 @@ export function getCachedGameStreams(cacheKey: string): RankedChannel[] | null {
   return entry.channels;
 }
 
-export function setCachedGameStreams(cacheKey: string, channels: RankedChannel[]): void {
-  streamSearchCache.set(cacheKey, { channels, expiresAt: Date.now() + streamCacheTtl(channels) });
+export function setCachedGameStreams(cacheKey: string, channels: RankedChannel[], event?: SportsEvent): void {
+  streamSearchCache.set(cacheKey, { channels, expiresAt: Date.now() + streamCacheTtl(channels, kickoffOf(event)) });
 }
 
 export function clearCachedGameStreams(): void {
@@ -155,7 +163,7 @@ async function processPrefetchQueue(): Promise<void> {
     if (!results) {
       try {
         results = await searchGameStreams(item.query, item.leagueId, item.limit, item.event);
-        setCachedGameStreams(cacheKey, results);
+        setCachedGameStreams(cacheKey, results, item.event);
       } catch (err) {
         console.error('[gameStreamSearcher] Background prefetch failed for', item.eventId, err);
         results = [];
@@ -282,7 +290,7 @@ export async function searchGameStreams(
     const results: RankedChannel[] = event
       ? await rankEventStreams(event, Array.from(mergedMap.values()), { sourceIds: targetSourceIds, categoryIds: targetCategoryIds }, limit)
       : Array.from(mergedMap.values()).slice(0, limit);
-    setCachedGameStreams(cacheKey, results);
+    setCachedGameStreams(cacheKey, results, event);
     return results;
   } catch (err) {
     console.error('[gameStreamSearcher] Stream search error:', err);
