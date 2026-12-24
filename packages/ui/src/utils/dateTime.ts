@@ -12,8 +12,9 @@ const TIME_FIELDS = ['dayPeriod', 'hour', 'minute', 'second', 'fractionalSecondD
 const DATE_FIELDS = ['weekday', 'year', 'month', 'day'] as const;
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
-function cachedFormatter(kind: 'time' | 'date', locale: string, options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${kind}|${locale}|${options ? JSON.stringify(options) : ''}`;
+function cachedFormatter(kind: 'time' | 'date', locale: string, date: Date, options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  // A formatter keeps the system timezone it was built in, so the offset is part of the key.
+  const key = `${kind}|${locale}|${date.getTimezoneOffset()}|${options ? JSON.stringify(options) : ''}`;
   let f = formatters.get(key);
   if (!f) {
     // Same errors as the native method (dateStyle in a time call, timeStyle in a date call throw).
@@ -36,11 +37,11 @@ function cachedFormatter(kind: 'time' | 'date', locale: string, options?: Intl.D
 /** toLocaleTimeString bound to the active UI language. */
 export function formatTime(date: Date, options?: Intl.DateTimeFormatOptions): string {
   if (Number.isNaN(date.getTime())) return date.toLocaleTimeString(activeLocale(), options);
-  return cachedFormatter('time', activeLocale(), options).format(date);
+  return cachedFormatter('time', activeLocale(), date, options).format(date);
 }
 
 /** toLocaleDateString bound to the active UI language. */
 export function formatDate(date: Date, options?: Intl.DateTimeFormatOptions): string {
   if (Number.isNaN(date.getTime())) return date.toLocaleDateString(activeLocale(), options);
-  return cachedFormatter('date', activeLocale(), options).format(date);
+  return cachedFormatter('date', activeLocale(), date, options).format(date);
 }
