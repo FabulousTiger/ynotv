@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { sortByProbe } from '../probeRank';
 import {
-  collapseStations, duplicateMergeKey, filterRows, orderAfterRank, probeOrder, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
+  bestPlayableRow, collapseStations, duplicateMergeKey, filterRows, orderAfterRank, probeOrder, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
   type SearchRow,
 } from '../searchModel';
 
@@ -151,4 +151,11 @@ it('probes the visible rows first, one copy per station, then their other copies
   const visible = [named('a1', 'UK: TNT Sports 1 HD'), named('a2', 'UK: TNT Sports 1 FHD'), named('b', 'UK: Sky Sports F1')];
   const hidden = named('h', 'NO: TV 2 Sport 1');
   expect(probeOrder(visible, [hidden, ...visible]).map((r) => r.channel.stream_id)).toEqual(['a1', 'b', 'a2', 'h']);
+});
+
+it('Play best picks the best alive row of the first group that has one', () => {
+  const showing = [row('dead', {}, { status: 'dead' }), row('waiting')];
+  const might = [row('sd', {}, { height: 576 }), row('hd', {}, { height: 1080 })];
+  expect(bestPlayableRow([showing, might])?.channel.stream_id).toBe('hd');
+  expect(bestPlayableRow([showing])).toBeUndefined();
 });

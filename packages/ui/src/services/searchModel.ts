@@ -206,6 +206,15 @@ export function probeOrder(visible: SearchRow[], all: SearchRow[]): SearchRow[] 
   return out;
 }
 
+/** The row "Play best" starts: the best alive row of the first group that has one (groups in shown order). */
+export function bestPlayableRow(groups: SearchRow[][]): SearchRow | undefined {
+  for (const rows of groups) {
+    const best = orderRows(rows.filter((row) => statusOf(row) === 'alive'), 'quality')[0];
+    if (best) return best;
+  }
+  return undefined;
+}
+
 export function duplicateMergeKey(row: SearchRow): string {
   const name = normalize(row.name)
     .replace(/^[a-z]{2}\s*[:|\-]\s+/, '')

@@ -163,3 +163,9 @@ it('open filters never cover or hide the results', () => {
   expect(open).not.toMatch(/position:\s*absolute|inset:/);
   expect(css).not.toMatch(/:has\(>\s*\.spp-filter-dropdown\[open\]\)[^{]*\{[^}]*visibility:\s*hidden/);
 });
+
+it('offers Play best for the best alive row once a ranking run has ended', () => {
+  expect(render()).not.toContain('Play best');
+  const html = render(rows, { endedAt: 2, startedAt: 1 });
+  expect(html).toMatch(/class="spp-primary spp-play-best" title="Channel a"[^>]*>Play best</);
+});

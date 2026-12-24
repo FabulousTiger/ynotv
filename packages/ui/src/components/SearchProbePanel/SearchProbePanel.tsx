@@ -4,7 +4,7 @@ import type { StoredChannel } from '../../db';
 import type { useProbeRun } from '../../hooks/useProbeRun';
 import type { ProviderStyles } from '../../hooks/useProviderStyles';
 import { estimateRemainingSeconds, formatDuration } from '../../services/probeRank';
-import { collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderAfterRank, orderRows, probeOrder, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
+import { bestPlayableRow, collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderAfterRank, orderRows, probeOrder, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
 import { emptyPanelFilters, panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
 import { languageGroup } from '../../services/sports/channelLabels';
 import { rowLanguage } from '../../services/sports/matchPanel';
@@ -158,6 +158,10 @@ export function SearchProbePanel({
   const empty = bucketSections.length === 0;
   // Filters stay across searches, so a new search says how many rows they hide instead of looking empty.
   const hiddenCount = currentRows.length - filteredRows.length;
+  // After a ranking run: the best alive row on screen, "Showing this match" before "Might show it".
+  const bestRow = !running && probe.endedAt !== null
+    ? bestPlayableRow(bucketSections.map(({ sections }) => sections.flatMap((section) => section.ordered)))
+    : undefined;
 
   return (
     <div ref={root} className={`search-probe-panel${isCompact ? ' spp-compact' : ''}`}>
@@ -167,6 +171,11 @@ export function SearchProbePanel({
             {query && <strong title={query}>{query}</strong>}
             {hasSearch && <span>{t('panelResults', { count: rows.length })}</span>}
           </div>
+          {bestRow && (
+            <button type="button" className="spp-primary spp-play-best" title={bestRow.name} onClick={() => onPlayMain(bestRow.channel)}>
+              {t('panelPlayBest')}
+            </button>
+          )}
           <button type="button" className="spp-primary" disabled={!running && !rows.length} onClick={() => {
             if (running) probe.stop();
             else {

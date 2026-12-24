@@ -5475,6 +5475,7 @@
     "panelCopies": "Other copies of this channel: {{count}}",
     "panelCopiesShort": "+{{count}}",
     "panelHiddenByFilters": "{{count}} hidden by filters -",
-    "panelClearHidden": "Clear"
+    "panelClearHidden": "Clear",
+    "panelPlayBest": "Play best"
   }
 }
