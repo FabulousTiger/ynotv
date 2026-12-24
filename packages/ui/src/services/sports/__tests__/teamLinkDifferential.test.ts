@@ -1,6 +1,6 @@
-// Differential check for team links (teamChannelMatcher). Search queries are unchanged.
-// Approved differences (2026-12-24 matcher rework): club TV channels score 0.99, lone "City"/"United"
-// no longer match, a lone name with an extra word needs a sports context ("MSG Knicks" here has none).
+// Differential check for team links (teamChannelMatcher); search queries are unchanged. Approved differences: club TV
+// scores 0.99, lone "City"/"United" no longer match, a lone name plus an extra word needs a sports context ("MSG Knicks"
+// has none), and ø/æ fold to o/ae so "Bodo Glimt" matches Bodø/Glimt.
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../db', () => ({ db: {} }));

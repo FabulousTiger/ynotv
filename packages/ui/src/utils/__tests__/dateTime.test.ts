@@ -62,4 +62,21 @@ describe('formatTime / formatDate', () => {
     expect(en).toBe(d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }));
     expect(formatTime(new Date(NaN))).toBe('Invalid Date');
   });
+
+  it('follows a system timezone change', () => {
+    const saved = process.env.TZ;
+    const d = new Date(Date.UTC(2026, 11, 26, 12, 30));
+    const opts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+    lang.language = 'en-GB';
+    try {
+      for (const tz of ['Europe/Oslo', 'America/New_York', 'Europe/Oslo']) {
+        process.env.TZ = tz;
+        expect(formatTime(d, opts)).toBe(d.toLocaleTimeString('en-GB', opts));
+        expect(formatDate(d, { weekday: 'long', hour: '2-digit' })).toBe(d.toLocaleDateString('en-GB', { weekday: 'long', hour: '2-digit' }));
+      }
+    } finally {
+      process.env.TZ = saved;
+      if (saved === undefined) delete process.env.TZ;
+    }
+  });
 });
