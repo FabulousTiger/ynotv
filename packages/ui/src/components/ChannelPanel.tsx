@@ -33,6 +33,10 @@ import { NowPlayingBar } from './NowPlayingBar';
 import { AudioVisualizer, type VisualizerMode } from './AudioVisualizer';
 import { FailoverChannelOverlay } from './FailoverChannelOverlay';
 import type { StoredChannel, StoredProgram, WatchlistItem } from '../db';
+import type { SportsEvent } from '@ynotv/core';
+import { useMatchPanelRows } from './SearchProbePanel/useMatchPanelRows';
+import { mergeMatchRows } from '../services/sports/matchPanel';
+import { cacheKey as probeCacheKey } from '../services/probeCache';
 import { buildChannelProgramsMap } from '../services/searchPrograms';
 import { db } from '../db';
 import { matchesSearch } from '../utils/searchNormalization';
@@ -360,6 +364,8 @@ interface ChannelPanelProps {
   onProbeRank?: (channels?: StoredChannel[]) => void;
   searchPrograms?: StoredProgram[];
   searchScope?: 'channels' | 'epg' | 'both';
+  /** The match whose card's Search started this search; its channels lead the Search & probe panel. */
+  searchEvent?: SportsEvent | null;
   isWatchlistMode?: boolean;
   watchlistItems?: WatchlistItem[];
   onWatchlistRefresh?: () => void;
@@ -472,6 +478,7 @@ export function ChannelPanel({
   onProbeRank,
   searchPrograms,
   searchScope = 'both',
+  searchEvent = null,
   isWatchlistMode,
   watchlistItems,
   onWatchlistRefresh,
@@ -973,10 +980,11 @@ export function ChannelPanel({
     previousPanelSearch.current = searchPanelActive;
   }, [searchPanelActive, setInfoPaneTab]);
 
+  const matchPanel = useMatchPanelRows(searchPanelActive ? searchEvent : null);
   const searchPanelRows = useMemo(() => {
     if (!searchPanelActive) return [];
     const nowMs = currentTime.getTime();
-    return buildSearchRows({
+    const textRows = buildSearchRows({
       nameChannels: searchScope === 'epg' ? [] : searchChannels ?? [],
       programEntries: [...liveChannels, ...upcomingChannels],
       nowMs,
@@ -985,8 +993,18 @@ export function ChannelPanel({
       categoryLabel: (channel) => categoryLabelFor(channel, categoryNameMap),
       schedules: searchChannelPrograms,
     });
+    return mergeMatchRows(textRows, matchPanel.rows, (channel) => ({
+      channel,
+      key: probeCacheKey(channel.source_id, channel.stream_id),
+      sourceId: channel.source_id,
+      name: channel.alias || channel.name,
+      match: 'name',
+      probe: cachedResultFor(probeEntries, channel, nowMs),
+      providerName: providerStyles.nameFor(channel.source_id) ?? channel.source_name ?? '',
+      categoryLabel: categoryLabelFor(channel, categoryNameMap) ?? '',
+    }));
   }, [searchPanelActive, currentTime, searchScope, searchChannels, liveChannels, upcomingChannels,
-    probeEntries, providerStyles, categoryNameMap, searchChannelPrograms]);
+    probeEntries, providerStyles, categoryNameMap, searchChannelPrograms, matchPanel.rows]);
   const searchPanelChannels = useMemo(() => searchPanelRows.map((row) => row.channel), [searchPanelRows]);
   const searchPanelProbe = useProbeRun(searchPanelChannels, { enabled: searchPanelActive });
 
@@ -3761,6 +3779,7 @@ export function ChannelPanel({
               onSendToSlot={(slot, channel) => void onSendToSlot?.(slot, channel)}
               canSendToSlot={(slot) => Boolean(onSendToSlot) && isSendableSlot(slot, currentLayout ?? 'main')}
               providerStyles={providerStyles}
+              matchLoading={matchPanel.loading}
             />
           )}
         </div>

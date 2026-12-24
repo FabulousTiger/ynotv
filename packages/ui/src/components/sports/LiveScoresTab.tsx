@@ -22,7 +22,7 @@ import { SportsSearchSettingsModal } from './SportsSearchSettingsModal';
 import './LoadingSkeleton.css';
 
 interface LiveScoresTabProps {
-  onSearchChannels?: (channelName: string) => void;
+  onSearchChannels?: (channelName: string, event?: SportsEvent) => void;
   onPlayChannel?: (channel: import('../../db').StoredChannel) => void;
   sportsOverlayWidget?: 'autohide' | 'persistent' | null;
   onSportsOverlayWidgetChange?: (mode: 'autohide' | 'persistent' | null) => void;

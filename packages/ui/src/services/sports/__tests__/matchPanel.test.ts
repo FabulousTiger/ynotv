@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import type { StoredChannel } from '../../../db';
+import type { SearchRow } from '../../searchModel';
+import { mergeBroadcasterTables } from '../broadcasters';
+import { buildMatchPanelRows, mergeMatchRows, rowLanguage } from '../matchPanel';
+import { rankCandidates, type Candidate, type RankedChannel } from '../streamRanking';
+
+const KICKOFF = Date.parse('2026-12-26T15:00:00Z');
+const event = { start: KICKOFF, home: 'Arsenal', away: 'Brighton & Hove Albion', leagueId: 'soccer-eng.1' };
+const tables = mergeBroadcasterTables(null);
+
+function channel(id: string, name: string, extra: Partial<StoredChannel> = {}): StoredChannel {
+  return { stream_id: id, source_id: 's1', name, category_ids: [], direct_url: '', ...extra } as StoredChannel;
+}
+
+function cand(id: string, name: string, titles: string[] = []): Candidate {
+  return {
+    channel: channel(id, name),
+    programs: titles.map((title) => ({ title, start: KICKOFF - 15 * 60_000, end: KICKOFF + 2 * 3_600_000 })),
+  };
+}
+
+describe('match panel rows from the ranking', () => {
+  // The owner's case: the UK listing says the match is on Sky Sports Cricket, whose guide says cricket.
+  const ranked = rankCandidates([
+    cand('cricket', 'UK: Sky Sports Cricket', ['Live Test Cricket']),
+    cand('main', 'UK: Sky Sports Main Event', ['Live Super Sunday']),
+    cand('epg', 'UK: Sky Sports Mix', ['Premier League: Arsenal v Brighton']),
+    cand('tnt', 'UK: TNT Sports 1', ['Live Football']),
+    cand('vsport', 'NO: V Sport 1', ['Fotball']),
+    cand('other', 'UK: BBC One', ['EastEnders']),
+  ], event, [{ country: 'gb', broadcasters: ['Sky Sports Cricket', 'Sky Sports Main Event'] }], tables);
+  const rows = buildMatchPanelRows([], ranked);
+  const byId = new Map(rows.map((r) => [r.channel.stream_id, r]));
+
+  it('takes a listed channel as showing the match even when its guide shows another sport', () => {
+    expect(byId.get('cricket')?.group).toBe('showing');
+    expect(byId.get('main')?.group).toBe('showing');
+  });
+
+  it('ranks the guide naming the match first, then the listings', () => {
+    const showing = rows.filter((r) => r.group === 'showing').map((r) => r.channel.stream_id);
+    expect(showing[0]).toBe('epg');
+    expect(showing.slice(1)).toEqual(['main', 'cricket']);
+  });
+
+  it('puts rights holders and other channels of a listed broadcaster under might show it', () => {
+    expect(byId.get('vsport')?.group).toBe('might');
+    expect(byId.get('vsport')?.reason).toMatch(/^Rights NO/);
+    expect(byId.has('other')).toBe(false);
+  });
+
+  it('gives every row a reason', () => {
+    for (const row of rows) expect(row.reason).not.toBe('');
+  });
+});
+
+describe('buildMatchPanelRows', () => {
+  const r = (id: string, evidence: RankedChannel['evidence'], score: number): RankedChannel =>
+    ({ ...channel(id, `Ch ${id}`), evidence, matchScore: score, matchReason: `why ${id}`, language: 'en' });
+
+  it('lists linked channels first, each channel once, and leaves plain name hits out', () => {
+    const rows = buildMatchPanelRows(
+      [{ channel: channel('link', 'NO: V Sport Premier League 1'), teamName: 'Arsenal' }],
+      [r('legacy', 'legacy', 100), r('link', 'listed', 1000), r('fam', 'family', 520), r('epg', 'epg', 600)]
+    );
+    expect(rows.map((x) => [x.channel.stream_id, x.group])).toEqual([
+      ['link', 'showing'], ['epg', 'showing'], ['fam', 'might'],
+    ]);
+    expect(rows[0].reason).toBe('Linked: Arsenal');
+    expect(rows[0].language).toBe('no');
+  });
+});
+
+describe('mergeMatchRows', () => {
+  const textRow = (id: string): SearchRow => ({
+    channel: channel(id, `Ch ${id}`), key: `s1:${id}`, sourceId: 's1', providerName: 'P', categoryLabel: 'UK| SPORTS',
+    name: `Ch ${id}`, match: 'live', matchedProgramTitle: 'Arsenal v Brighton',
+  });
+
+  it('keeps the text search rows after the match rows and its programme details on shared channels', () => {
+    const merged = mergeMatchRows([textRow('a'), textRow('b')], [
+      { channel: channel('b', 'Ch b'), group: 'showing', rank: 1, reason: 'EPG' },
+      { channel: channel('c', 'Ch c'), group: 'might', rank: 6, reason: 'Rights' },
+    ], (ch) => ({ ...textRow(ch.stream_id), match: 'name', matchedProgramTitle: undefined }));
+    expect(merged.map((x) => [x.channel.stream_id, x.matchGroup])).toEqual([['b', 'showing'], ['c', 'might'], ['a', undefined]]);
+    expect(merged[0].matchedProgramTitle).toBe('Arsenal v Brighton');
+    expect(merged[1].match).toBe('name');
+  });
+
+  it('returns the text rows unchanged without a match', () => {
+    const rows = [textRow('a')];
+    expect(mergeMatchRows(rows, [], () => textRow('x'))).toBe(rows);
+  });
+
+  it('reads the language of a plain row from its name and category', () => {
+    expect(rowLanguage({ channel: channel('n', 'NO: TV 2 Sport 1'), categoryLabel: '' })).toBe('no');
+    expect(rowLanguage({ channel: channel('n', 'Sky Sports Mix'), categoryLabel: 'UK| SPORTS' })).toBe('en');
+  });
+});

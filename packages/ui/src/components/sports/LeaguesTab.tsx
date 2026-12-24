@@ -27,7 +27,7 @@ import { useSportsSettingsStore } from '../../stores/sportsSettingsStore';
 import { useSportsFavoritesStore, matchesFavorite } from '../../stores/sportsFavoritesStore';
 
 interface LeaguesTabProps {
-  onSearchChannels?: (channelName: string) => void;
+  onSearchChannels?: (channelName: string, event?: SportsEvent) => void;
   onPlayChannel?: (channel: import('../../db').StoredChannel) => void;
 }
 

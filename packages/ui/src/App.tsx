@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import type { SportsEvent } from '@ynotv/core';
 
 // Auto-sync check interval: 10 minutes
 const AUTO_SYNC_CHECK_INTERVAL_MS = 10 * 60 * 1000;
@@ -3352,6 +3353,8 @@ function useTmdbPresencePoster(
   // Query that a Sports channel click pushed into the guide search, and the
   // snapshot of matches handed to the Probe & rank dialog
   const [sportsSearchOrigin, setSportsSearchOrigin] = useState<string | null>(null);
+  // The match a card's Search came from; it applies while the search text is still that card's query.
+  const [sportsSearchEvent, setSportsSearchEvent] = useState<SportsEvent | null>(null);
   const searchPanelEnabled = useSearchPanelStore((state) => state.enabled);
   const [sportsRankChannels, setSportsRankChannels] = useState<StoredChannel[] | null>(null);
   useEffect(() => {
@@ -7369,6 +7372,7 @@ function useTmdbPresencePoster(
         }
         searchPrograms={searchPrograms}
         searchScope={advancedSearchConfig.scope}
+        searchEvent={sportsSearchOrigin !== null && debouncedSearchQuery === sportsSearchOrigin ? sportsSearchEvent : null}
         isWatchlistMode={isWatchlistMode}
         watchlistItems={watchlistItems}
         onWatchlistRefresh={refreshWatchlist}
@@ -7632,9 +7636,10 @@ function useTmdbPresencePoster(
         <SportsHub
           visible={activeView === 'sports'}
           onClose={() => setActiveView('none')}
-          onSearchChannels={(query) => {
+          onSearchChannels={(query, event) => {
             setSearchQuery(query);
             setSportsSearchOrigin(query);
+            setSportsSearchEvent(event ?? null);
             setActiveView('guide');
             revealCategoriesForSearch();
             setTimeout(() => {

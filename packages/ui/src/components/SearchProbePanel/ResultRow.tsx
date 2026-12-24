@@ -10,6 +10,7 @@ import { statusOf, type SearchRow } from '../../services/searchModel';
 import type { ProbeChannelResult } from '../../services/stream-probe';
 import { CategoryChip } from '../CategoryChip';
 import { ProviderTag } from '../ProviderTag';
+import { StreamLanguageTag } from '../sports/StreamLanguage';
 
 interface ResultRowProps {
   row: SearchRow;
@@ -94,6 +95,7 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
         aria-label={row.name} aria-describedby={detail.length ? detailId : undefined} title={detail.join('\n') || undefined}>
         <span className="spp-row-line">
           <span className="spp-row-name">{row.name}</span>
+          {row.matchGroup && <StreamLanguageTag language={row.language} region={row.region} />}
           {row.match === 'live' && <span className="spp-badge spp-live">{t('panelLiveBadge')}</span>}
           {row.match === 'upcoming' && row.matchStartMs !== undefined && (
             <span className="spp-badge">{formatTime(new Date(row.matchStartMs), {
@@ -104,6 +106,7 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
         <span className="spp-row-line">
           <ProviderTag sourceId={row.sourceId} name={row.providerName || t('panelUnknownProvider')} color={color} compact />
           <CategoryChip label={row.categoryLabel} />
+          {row.matchReason && <span className="spp-badge spp-match-reason" title={row.matchReason}>{row.matchReason}</span>}
           {probing ? (
             <span className="spp-badge"><span className="spp-spinner" aria-hidden="true" />{t('rankProbingRow')}</span>
           ) : reason ? (

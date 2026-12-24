@@ -5467,6 +5467,10 @@
     "panelPlaySlot": "Send to player 2",
     "panelSlotUnavailable": "Player 2 is unavailable in this layout",
     "panelHint": "Search a channel or game.",
-    "panelNoResults": "No search results."
+    "panelNoResults": "No search results.",
+    "panelShowingMatch": "Showing this match",
+    "panelMightShow": "Might show it",
+    "panelOtherResults": "Other search results",
+    "panelMatchLoading": "Finding the channels for this match…"
   }
 }

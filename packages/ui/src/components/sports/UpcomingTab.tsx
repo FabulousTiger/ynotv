@@ -16,7 +16,7 @@ import i18n from '../../i18n';
 import './LoadingSkeleton.css';
 
 interface UpcomingTabProps {
-  onSearchChannels?: (channelName: string) => void;
+  onSearchChannels?: (channelName: string, event?: SportsEvent) => void;
   onPlayChannel?: (channel: import('../../db').StoredChannel) => void;
 }
 

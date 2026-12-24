@@ -6,6 +6,10 @@ import type { ProviderStyles } from '../../hooks/useProviderStyles';
 import { estimateRemainingSeconds, formatDuration } from '../../services/probeRank';
 import { filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
 import { panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
+import { languageGroup } from '../../services/sports/channelLabels';
+import { rowLanguage } from '../../services/sports/matchPanel';
+import { useSportsStreamFilterStore } from '../../stores/sportsStreamFilterStore';
+import { StreamLanguageFilter } from '../sports/StreamLanguage';
 import { CategoryChip } from '../CategoryChip';
 import { ProviderTag } from '../ProviderTag';
 import { FilterBar } from './FilterBar';
@@ -24,13 +28,20 @@ interface SearchProbePanelProps {
   onSendToSlot: (slot: number, channel: StoredChannel) => void;
   canSendToSlot: (slot: number) => boolean;
   providerStyles: ProviderStyles;
+  /** A match card's Search is still looking for the match's channels. */
+  matchLoading?: boolean;
 }
 
+const MATCH_BUCKETS = ['showing', 'might', 'other'] as const;
+type MatchBucket = typeof MATCH_BUCKETS[number];
+
 export function SearchProbePanel({
-  rows, query, scope, probe, onPlayMain, onSendToSlot, canSendToSlot, providerStyles,
+  rows, query, scope, probe, onPlayMain, onSendToSlot, canSendToSlot, providerStyles, matchLoading = false,
 }: SearchProbePanelProps) {
   const { t } = useTranslation('probe');
   const { group, order, filters, compact, manualOrders, setGroup, setOrder, setFilters, setCompact, setManualOrder } = useSearchPanelStore();
+  const languageGroups = useSportsStreamFilterStore((state) => state.languageGroups);
+  const matchMode = matchLoading || rows.some((row) => row.matchGroup);
   const root = useRef<HTMLDivElement>(null);
   const [small, setSmall] = useState(false);
   const isCompact = compact || small;
@@ -47,10 +58,23 @@ export function SearchProbePanel({
     ...row,
     probe: probe.probingIds[row.channel.stream_id] ? undefined : probe.effective[row.channel.stream_id] ?? row.probe,
   })), [rows, probe.effective, probe.probingIds]);
-  const groups = useMemo(
-    () => groupRows(filterRows(currentRows, toSearchFilters(filters)), group).filter((section) => section.rows.length),
-    [currentRows, filters, group]
-  );
+  const filteredRows = useMemo(() => {
+    const kept = filterRows(currentRows, toSearchFilters(filters));
+    if (!matchMode || languageGroups.length === 0) return kept;
+    return kept.filter((row) => {
+      const language = languageGroup(rowLanguage(row));
+      return language !== undefined && languageGroups.includes(language);
+    });
+  }, [currentRows, filters, matchMode, languageGroups]);
+  // A match search splits the rows into its groups first; the chosen grouping applies inside each.
+  const buckets = useMemo(() => (matchMode ? MATCH_BUCKETS : (['other'] as const)).map((bucket) => {
+    const bucketRows = filteredRows.filter((row) => (row.matchGroup ?? 'other') === bucket || !matchMode)
+      .sort((a, b) => (a.matchRank ?? 99) - (b.matchRank ?? 99));
+    return { bucket, groups: groupRows(bucketRows, group).filter((section) => section.rows.length) };
+  }).filter((b) => b.groups.length), [filteredRows, matchMode, group]);
+  const bucketLabels: Record<MatchBucket, string> = {
+    showing: t('panelShowingMatch'), might: t('panelMightShow'), other: t('panelOtherResults'),
+  };
   const groupLabels = {
     none: t('panelGroupNone'), provider: t('panelProvider'), category: t('panelCategory'), event: t('panelGroupEvent'),
   };
@@ -62,8 +86,8 @@ export function SearchProbePanel({
   const canSend = canSendToSlot(2);
   const hasSearch = Boolean(query.trim() || rows.length || running);
 
-  const sections = groups.map((section) => {
-    const key = manualKey(query, scope, group, section.id);
+  const sectionsFor = (bucket: MatchBucket, groups: typeof buckets[number]['groups']) => groups.map((section) => {
+    const key = manualKey(query, scope, group, matchMode ? `${bucket}:${section.id}` : section.id);
     const saved = manualOrders[key] ?? [];
     const ordered = orderRows(section.rows, order, saved);
     const best = group === 'none' ? undefined : (order === 'quality' ? ordered : orderRows(section.rows, 'quality'))[0];
@@ -99,10 +123,20 @@ export function SearchProbePanel({
       </div>
     );
     return {
-      id: section.id, name, heading,
+      id: section.id, name, heading, rowCount: section.rows.length,
       rows: manual ? <ManualRows key={key} rows={ordered} onMove={move}>{resultRows}</ManualRows> : resultRows,
     };
   });
+  const renderSections = (sections: ReturnType<typeof sectionsFor>) => (
+    group === 'provider' ? <ProviderPanes panes={sections} /> : sections.map((section) => (
+      <section key={section.id}>
+        {(group !== 'none' || order === 'manual') && section.heading}
+        {section.rows}
+      </section>
+    ))
+  );
+  const bucketSections = buckets.map(({ bucket, groups }) => ({ bucket, sections: sectionsFor(bucket, groups) }));
+  const empty = bucketSections.length === 0;
 
   return (
     <div ref={root} className={`search-probe-panel${isCompact ? ' spp-compact' : ''}`}>
@@ -162,17 +196,22 @@ export function SearchProbePanel({
         </>
       )}
 
-      {group === 'provider' && sections.length > 0 ? <ProviderPanes panes={sections} /> : (
+      {matchMode && rows.length > 0 && <StreamLanguageFilter />}
+      {matchLoading && <p className="spp-empty spp-match-loading">{t('panelMatchLoading')}</p>}
+      {!matchMode && group === 'provider' && !empty ? renderSections(bucketSections[0].sections) : (
         <div className="spp-results">
-          {!sections.length && (
+          {empty && !matchLoading && (
             <p className="spp-empty">{!hasSearch ? t('panelHint') : rows.length ? t('rankEmpty') : t('panelNoResults')}</p>
           )}
-          {sections.map((section) => (
-            <section key={section.id}>
-              {(group !== 'none' || order === 'manual') && section.heading}
-              {section.rows}
+          {matchMode ? bucketSections.map(({ bucket, sections }) => (
+            <section key={bucket} className={`spp-match-group spp-match-${bucket}`} aria-label={bucketLabels[bucket]}>
+              <h3 className="spp-match-heading">
+                {bucketLabels[bucket]}
+                <span className="spp-group-count">{t('panelResults', { count: sections.reduce((n, s) => n + s.rowCount, 0) })}</span>
+              </h3>
+              {renderSections(sections)}
             </section>
-          ))}
+          )) : bucketSections.flatMap(({ sections }) => renderSections(sections))}
         </div>
       )}
     </div>

@@ -211,7 +211,8 @@ interface GameCardProps {
   event: SportsEvent;
   onClick?: () => void;
   onChannelClick?: (channelName: string) => void;
-  onSearchTeams?: (query: string) => void;
+  /** Gets the match too, so the Search & probe panel can list the match's channels. */
+  onSearchTeams?: (query: string, event?: SportsEvent) => void;
   onPlayChannel?: (channel: StoredChannel) => void;
   compact?: boolean;
 }
@@ -631,8 +632,8 @@ export const GameCard = memo(
             title={i18n.t('sports:searchEpgForTeam', { home: event.homeTeam.name, away: event.awayTeam.name })}
             onClick={(e) => {
               e.stopPropagation();
-      const query = buildTeamSearchQuery(event.homeTeam.name, event.awayTeam.name, event.league.id, event.title);
-              onSearchTeams(query);
+              const query = buildTeamSearchQuery(event.homeTeam.name, event.awayTeam.name, event.league.id, event.title);
+              onSearchTeams(query, event);
             }}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

@@ -16,7 +16,7 @@ import { useEpgClockFormat } from '../../stores/uiStore';
 import './styles/WorldCupTab.css';
 
 interface WorldCupTabProps {
-  onSearchChannels?: (channelName: string) => void;
+  onSearchChannels?: (channelName: string, event?: SportsEvent) => void;
   onPlayChannel?: (channel: StoredChannel) => void;
 }
 

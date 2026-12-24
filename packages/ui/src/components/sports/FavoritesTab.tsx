@@ -53,7 +53,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { eventInvolvesTeam } from './favoritesMatch';
 
 interface FavoritesTabProps {
-  onSearchChannels?: (channelName: string) => void;
+  onSearchChannels?: (channelName: string, event?: SportsEvent) => void;
   onPlayChannel?: (channel: StoredChannel) => void;
   onSetTab?: (tab: SportsTabId) => void;
 }
@@ -193,7 +193,7 @@ interface SortableFavoriteCardProps {
   onSelectTeam: (team: SportsTeam) => void;
   onTogglePin: (teamId: string, leagueId?: string) => void;
   onRemove: (teamId: string, leagueId?: string) => void;
-  onSearchClick: (query: string) => void;
+  onSearchClick: (query: string, event?: SportsEvent) => void;
   dropIndicator?: 'above' | 'below' | null;
 }
 
@@ -393,7 +393,7 @@ const SortableFavoriteCard = memo(
           className="favorite-action-text-btn search-btn"            title={i18n.t('sports:searchEpgForQuery', { query: searchQuery })}
           onClick={(e) => {
             e.stopPropagation();
-            onSearchClick(searchQuery);
+            onSearchClick(searchQuery, liveEvent || nextEvent);
           }}
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -434,7 +434,7 @@ const YourTeamsTodayCard = memo(
   isLive: boolean;
   epgClockFormat?: string;
   onSelectEvent: (event: SportsEvent) => void;
-  onChannelClick: (channelName: string) => void;
+  onChannelClick: (channelName: string, event?: SportsEvent) => void;
   onPlayChannel?: (channel: any) => void;
 }) {
   const leagueId = event.league?.id || team.leagueId || '';
@@ -506,7 +506,7 @@ const YourTeamsTodayCard = memo(
           title={i18n.t('sports:searchEpgForTeam', { home: event.homeTeam.name, away: event.awayTeam.name })}
           onClick={(e) => {
             e.stopPropagation();
-            onChannelClick(primaryQuery);
+            onChannelClick(primaryQuery, event);
           }}
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -696,9 +696,9 @@ export function FavoritesTab({ onSearchChannels, onPlayChannel, onSetTab }: Favo
     };
   }, [favorites, liveEvents]);
 
-  const handleChannelClick = (channelName: string) => {
+  const handleChannelClick = (channelName: string, event?: SportsEvent) => {
     if (onSearchChannels) {
-      onSearchChannels(channelName);
+      onSearchChannels(channelName, event);
     }
   };
 

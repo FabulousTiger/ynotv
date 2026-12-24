@@ -429,3 +429,26 @@
 .spp-empty {
   padding: 0.25rem 0.5rem;
 }
+
+.spp-match-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.45rem 0.5rem;
+  background: var(--bg-tertiary, #1b2030);
+  border-bottom: 1px solid var(--surface-border, #334155);
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.spp-match-showing > .spp-match-heading {
+  color: var(--accent-primary, #00d4ff);
+}
+
+.spp-match-reason {
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

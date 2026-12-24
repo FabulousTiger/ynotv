@@ -30,7 +30,8 @@ import './SportsHub.css';
 interface SportsHubProps {
   visible?: boolean;
   onClose: () => void;
-  onSearchChannels?: (query: string) => void;
+  /** A match card's Search passes its match, so the Search & probe panel lists the match's channels. */
+  onSearchChannels?: (query: string, event?: SportsEvent) => void;
   previewEnabled?: boolean;
   onTogglePreview?: () => void;
   onPlayChannel?: (channel: import('../../db').StoredChannel) => void;
@@ -478,9 +479,9 @@ export function SportsHub({
     };
   }, [previewEnabled, aspectRatio, visible, transitionCompleted, multiviewLayout]);
 
-  const handleSearchChannels = useCallback((channelName: string) => {
+  const handleSearchChannels = useCallback((channelName: string, event?: SportsEvent) => {
     if (onSearchChannels) {
-      onSearchChannels(channelName);
+      onSearchChannels(channelName, event);
       // Note: do NOT call onClose() here — onSearchChannels already switches
       // activeView to 'guide', so calling onClose() would immediately undo that.
     }

@@ -50,7 +50,13 @@ export interface RankedChannel extends StoredChannel {
   variantCount?: number;
   /** Kept beyond the limit only so a language filter has rows; hidden when no filter is set. */
   languageReserve?: boolean;
+  /** Which evidence put the channel in the list (the reason text is for people, this is for code). */
+  evidence?: MatchEvidence;
 }
+
+// listed: a TV listing names the channel (listedGuideDiffers: its guide shows something else); family: another
+// channel of a listed broadcaster; epgOne: a guide title names one team; legacy: only the name search hit.
+export type MatchEvidence = 'epg' | 'listed' | 'listedGuideDiffers' | 'family' | 'name' | 'rights' | 'epgOne' | 'legacy';
 
 const DROPPED_KINDS = new Set(['separator', 'placeholder', 'ended', 'vod']);
 // A broadcaster's channels for another sport ("V Sport Golf") never carry its football.
@@ -220,33 +226,42 @@ export function rankCandidates(
 
     let score = 0;
     let reason = '';
+    let evidence: MatchEvidence;
     if (exact) {
       // Listed by name; if its EPG shows something else, keep it but below EPG matches.
       score = contradicted ? 540 : 1000;
+      evidence = epgBoth ? 'epg' : contradicted ? 'listedGuideDiffers' : 'listed';
       reason = contradicted
         ? `Listed TV ${exact.country.toUpperCase()}, EPG differs`
         : `TV ${exact.country.toUpperCase()}: ${exact.label.replace(/\s*[([]?\b(no|uk|gb|se|dk|us|ca|au|nz|ie|roi|za)\b[)\]]?\s*$/i, '').trim()}`;
     } else if (family && epgBoth) {
       score = 950;
+      evidence = 'epg';
       reason = `TV ${family.country.toUpperCase()}: ${family.label} · EPG`;
     } else if (family && !contradicted) {
       // Same broadcaster but another of its channels: weaker than an EPG naming both teams.
       score = 520;
+      evidence = 'family';
       reason = `TV ${family.country.toUpperCase()}: ${family.label}`;
     } else if (epgBoth) {
       score = 600;
+      evidence = 'epg';
       reason = `EPG: ${epgBoth}`;
     } else if (nameBoth) {
       score = 550;
+      evidence = 'name';
       reason = 'Channel name';
     } else if (defaultCountry && !contradicted) {
       score = epgFootball ? 450 : 400;
+      evidence = 'rights';
       reason = `Rights ${defaultCountry.toUpperCase()}: ${broadcaster!.name}`;
     } else if (epgOne) {
       score = 250;
+      evidence = 'epgOne';
       reason = `EPG: ${epgOne}`;
     } else if (cand.legacyHit) {
       score = 100;
+      evidence = 'legacy';
       reason = 'Name match';
     } else {
       continue;
@@ -263,7 +278,7 @@ export function rankCandidates(
     let short = label.base;
     for (const [re, rep] of PL_SHORT) short = short.replace(re, rep);
     ranked.push({
-      ...ch, matchScore: score, matchReason: clip(reason), language, region,
+      ...ch, matchScore: score, matchReason: clip(reason), language, region, evidence,
       quality: label.quality,
       // A known country outside the user's order (US, AU, DE...) comes after the strong rows of the order,
       // not after its weak name hits (an NHL guide match on ESPN beats "NO: TV 2" name hits).

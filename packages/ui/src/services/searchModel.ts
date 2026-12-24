@@ -24,6 +24,12 @@ export interface SearchRow {
   nextProgramStartMs?: number;
   official?: boolean;
   probe?: ProbeChannelResult;
+  /** Set when a match card's Search found the channel: which group, why, and its place before probing. */
+  matchGroup?: 'showing' | 'might';
+  matchReason?: string;
+  matchRank?: number;
+  language?: string;
+  region?: string;
 }
 
 export type RowStatus = 'alive' | 'dead' | 'waiting';

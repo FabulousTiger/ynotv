@@ -6,6 +6,7 @@ import { buildProviderStyles } from '../../hooks/useProviderStyles';
 import i18n from '../../i18n';
 import type { SearchRow } from '../../services/searchModel';
 import { useSearchPanelStore } from '../../stores/searchPanelStore';
+import { useSportsStreamFilterStore } from '../../stores/sportsStreamFilterStore';
 import { SearchProbePanel } from './SearchProbePanel';
 
 vi.mock('../../stores/persistToKv', () => ({ bindStoreToKv: vi.fn() }));
@@ -16,6 +17,15 @@ vi.mock('../../stores/searchPanelStore', async (importOriginal) => {
   return {
     ...original,
     useSearchPanelStore: Object.assign((select: (state: State) => unknown = (state) => state) => select(store.getState()), store),
+  };
+});
+vi.mock('../../stores/sportsStreamFilterStore', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../stores/sportsStreamFilterStore')>();
+  const store = original.useSportsStreamFilterStore;
+  type State = ReturnType<typeof store.getState>;
+  return {
+    ...original,
+    useSportsStreamFilterStore: Object.assign((select: (state: State) => unknown = (state) => state) => select(store.getState()), store),
   };
 });
 vi.mock('../../hooks/useProviderConnections', () => ({
@@ -48,6 +58,39 @@ function render(results = rows) {
 }
 
 beforeEach(() => useSearchPanelStore.setState(useSearchPanelStore.getInitialState()));
+
+it('lists a match search in the showing and might groups, with reasons, above the other results', () => {
+  const showing = { ...row('a', 'Strong'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV GB: Sky Sports Cricket', name: 'UK: Sky Sports Cricket', language: 'en' };
+  const first = { ...row('c', 'Strong'), matchGroup: 'showing' as const, matchRank: 1, matchReason: 'EPG: Arsenal v Brighton', language: 'en' };
+  const might = { ...row('b', 'Trex'), matchGroup: 'might' as const, matchRank: 6, matchReason: 'Rights NO: Viaplay', language: 'no' };
+  // Before probing the evidence order holds: the guide naming the match above the listing.
+  const html = render([showing, might, first, row('d', 'Trex')].map((r) => ({ ...r, probe: undefined })));
+  expect(html).toMatch(/Showing this match[^]*EPG: Arsenal v Brighton[^]*TV GB: Sky Sports Cricket[^]*Might show it[^]*Rights NO: Viaplay[^]*Other search results[^]*Channel d/);
+  expect(html).toContain('aria-label="Stream language"');
+  expect(render()).not.toContain('Showing this match');
+});
+
+it('applies the stream language filter to both match groups and the other results', () => {
+  useSportsStreamFilterStore.setState({ languageGroups: ['no'] });
+  try {
+    const html = render([
+      { ...row('a', 'Strong'), matchGroup: 'showing' as const, matchRank: 1, matchReason: 'TV GB: Sky', language: 'en' },
+      { ...row('b', 'Trex'), matchGroup: 'might' as const, matchRank: 6, matchReason: 'Rights NO: Viaplay', language: 'no' },
+      { ...row('c', 'Trex'), name: 'NO: TV 2 Sport 1', channel: { ...row('c', 'Trex').channel, name: 'NO: TV 2 Sport 1' } },
+    ]);
+    expect(html).not.toContain('TV GB: Sky');
+    expect(html).toContain('Rights NO: Viaplay');
+    expect(html).toContain('NO: TV 2 Sport 1');
+  } finally {
+    useSportsStreamFilterStore.setState({ languageGroups: [] });
+  }
+});
+
+it('keeps probe order inside a match group once rows are probed', () => {
+  const dead = { ...row('a', 'Strong'), matchGroup: 'showing' as const, matchRank: 1, probe: { ...row('a', 'S').probe!, status: 'dead' as const, height: undefined } };
+  const alive = { ...row('b', 'Trex'), matchGroup: 'showing' as const, matchRank: 2 };
+  expect(render([dead, alive])).toMatch(/Channel b[^]*Channel a/);
+});
 
 it('renders a header and an independent scroll region for each provider', () => {
   useSearchPanelStore.getState().setGroup('provider');
