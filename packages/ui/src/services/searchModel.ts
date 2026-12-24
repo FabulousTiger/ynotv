@@ -162,7 +162,8 @@ export function moveManualRow(saved: string[], visible: string[], key: string, t
 export function stationKey(row: SearchRow): string {
   const label = parseChannelLabel(row.channel.name || row.name, row.categoryLabel || undefined, row.channel.epg_channel_id);
   let country = row.region || label.regions[0] || '';
-  let base = label.base || duplicateMergeKey(row);
+  // "4K & 3840P": the parser drops the last tag, so "4k and" is left at the end.
+  let base = (label.base || duplicateMergeKey(row)).replace(/(?: (?:4k|8k|uhd|fhd|hd|sd|raw|\d{3,4}p))+ (?:and|&)$/, '');
   // Provider spellings of one station. "NO V SPORT" keeps its prefix when the category does not name Norway.
   if (/^no (viaplay )?v sport\b/.test(base) && (!country || country === 'no')) {
     base = base.slice(3);

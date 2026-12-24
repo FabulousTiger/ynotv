@@ -33,6 +33,7 @@
 ### Fixed
 
 - **Search & probe panel clean-ups** - Copies of one channel (HD, FHD, RAW) show as one row with the best working copy and a `+N` button for the others; Norwegian, Swedish, Danish and UK channels of the same name stay apart. `Probe & rank` probes the rows on screen first, one copy per channel, keeps your own order when you sorted by hand, and its progress counts only the streams it actually probes. Filters kept from an earlier search say `N hidden by filters - Clear` instead of leaving the list empty, and opening them in a narrow panel no longer hides the results. Each row shows the programme that matched, and provider list headings (`#####`, `=====`) never appear as results.
+- **Search & probe: a copy named like `4K & 3840P` joins its channel** - It no longer shows as a separate row next to the other copies.
 - **Stop really stops probing** - Results that arrive after Stop no longer touch the probe cache or the channel badges, and starting again waits for probes still running.
 - **A one-off failure no longer marks a stream dead for 30 minutes** - Timeouts, refused connections and `provider in use` results are remembered for 2 minutes; other results keep the 30 minute cache.
 - **Streams with no video information no longer rank as alive.**

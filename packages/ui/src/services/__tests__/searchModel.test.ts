@@ -166,6 +166,15 @@ it('merges the provider spellings of one station', () => {
   }
 });
 
+// A leftover "&" from "4K & 3840P" kept this copy as its own row.
+it('groups a copy whose quality tags are joined by "&"', () => {
+  const vip = { ...named('v', 'VIP: SKY SPORTS MAIN EVENT 4K & 3840P'), categoryLabel: 'UK| SPORTS' };
+  const uk = { ...named('u', 'UK: SKY SPORTS MAIN EVENT FHD'), categoryLabel: 'UK| SPORTS' };
+  expect(stationKey(vip)).toBe(stationKey(uk));
+  expect(collapseStations([uk, vip])).toHaveLength(1);
+  expect(stationKey(named('a', 'UK: SPORT & NEWS'))).not.toBe(stationKey(named('b', 'UK: SPORT NEWS')));
+});
+
 it('keeps different stations apart under the spelling rules', () => {
   const pairs: [string, string][] = [
     ['NO: V SPORT PREMIER LEAGUE', 'SE: V SPORT PREMIER LEAGUE'],
