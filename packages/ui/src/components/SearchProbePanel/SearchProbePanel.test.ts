@@ -2,6 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nextProvider } from 'react-i18next';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { buildProviderStyles } from '../../hooks/useProviderStyles';
 import i18n from '../../i18n';
 import type { SearchRow } from '../../services/searchModel';
@@ -152,4 +154,12 @@ it('says how many rows the filters hide, with a Clear button', () => {
   expect(html).toMatch(/class="spp-hidden-note"[^>]*>2 hidden by filters -<button[^>]*>Clear</);
   state.setFilters({ ...state.filters, status: [] });
   expect(render()).not.toContain('hidden by filters');
+});
+
+// Opening the filters in a narrow panel covered the panel and hid every other child, results included.
+it('open filters never cover or hide the results', () => {
+  const css = readFileSync(join(__dirname, 'SearchProbePanel.css'), 'utf-8');
+  const open = /\.spp-filter-dropdown\[open\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(open).not.toMatch(/position:\s*absolute|inset:/);
+  expect(css).not.toMatch(/:has\(>\s*\.spp-filter-dropdown\[open\]\)[^{]*\{[^}]*visibility:\s*hidden/);
 });

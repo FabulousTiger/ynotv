@@ -123,16 +123,12 @@
   margin: 0.4rem 0.5rem;
 }
 
+/* Open filters take at most 40% of the window and scroll; the results stay visible below them. */
 .spp-filter-dropdown[open] {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
+  max-height: 40vh;
   overflow-y: auto;
+  border-bottom: 1px solid var(--surface-border, #334155);
   background: var(--bg-secondary, #141721);
-}
-
-.search-probe-panel:has(> .spp-filter-dropdown[open]) > :not(.spp-filter-dropdown) {
-  visibility: hidden;
 }
 
 .spp-filter-dropdown[open] > summary {
