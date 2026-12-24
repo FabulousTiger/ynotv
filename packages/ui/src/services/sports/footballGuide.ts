@@ -77,11 +77,11 @@ export const GUIDE_CHANNELS: GuideChannelDef[] = [
   C('virgin', '1761', 'gb', ['PremierSports1.uk', 'PremierSports1.ie'], ['premier sports 1']),
   C('virgin', '1961', 'gb', ['PremierSports2.uk', 'PremierSports2.ie'], ['premier sports 2']),
 
-  C('allente-no', '10106', 'no', ['VsportPremierLeague.no'], ['v sport premier league']),
-  C('allente-no', '10107', 'no', ['VsportPremierLeague1.no'], ['v sport premier league 1']),
-  C('allente-no', '10108', 'no', ['VsportPremierLeague2.no'], ['v sport premier league 2']),
-  C('allente-no', '10109', 'no', ['VsportPremierLeague3.no'], ['v sport premier league 3']),
-  C('allente-no', '10110', 'no', ['VsportPremierLeague4.no'], ['v sport premier league 4']),
+  C('allente-no', '10106', 'no', ['VsportPremierLeague.no'], ['v sport premier league', 'v sport pl']),
+  C('allente-no', '10107', 'no', ['VsportPremierLeague1.no'], ['v sport premier league 1', 'v sport pl 1']),
+  C('allente-no', '10108', 'no', ['VsportPremierLeague2.no'], ['v sport premier league 2', 'v sport pl 2']),
+  C('allente-no', '10109', 'no', ['VsportPremierLeague3.no'], ['v sport premier league 3', 'v sport pl 3']),
+  C('allente-no', '10110', 'no', ['VsportPremierLeague4.no'], ['v sport premier league 4', 'v sport pl 4']),
   C('allente-no', '50047', 'no', ['Vsport1.no'], ['v sport 1']),
   C('allente-no', '50080', 'no', ['Vsport2.no'], ['v sport 2']),
   C('allente-no', '50081', 'no', ['Vsport3.no'], ['v sport 3']),
@@ -94,13 +94,13 @@ export const GUIDE_CHANNELS: GuideChannelDef[] = [
   C('allente-no', '50129', 'no', ['VsportLive5.no'], ['v sport live 5']),
   C('allente-no', '10099', 'no', ['TV2Sport1.no'], ['tv 2 sport 1', 'tv2 sport 1']),
   C('allente-no', '10021', 'no', ['TV2Sport2.no'], ['tv 2 sport 2', 'tv2 sport 2']),
-  C('allente-no', '10029', 'no', ['TV2SportPremium.no'], ['tv 2 sport premium', 'tv2 sport premium']),
+  C('allente-no', '10029', 'no', ['TV2SportPremium.no', 'TV2SportPremium1.no'], ['tv 2 sport premium', 'tv 2 sport premium 1']),
   C('allente-no', '10030', 'no', ['TV2SportPremium2.no'], ['tv 2 sport premium 2', 'tv2 sport premium 2']),
   C('allente-no', '10022', 'no', ['EurosportNorge.no'], ['eurosport norge']),
   // "Eurosport 1" exists in every country, so only the guide id maps it.
   C('allente-no', '10091', 'no', ['Eurosport1.no'], []),
 
-  C('allente-se', '50056', 'se', ['VsportFotboll.se', 'VsportFootball.se'], ['v sport fotboll', 'v sport football']),
+  C('allente-se', '50056', 'se', ['VsportFotboll.se', 'VsportFootball.se', 'ViasatFotboll.se'], ['v sport fotboll', 'v sport football', 'v fotboll']),
   C('allente-se', '50079', 'se', ['Vsport1.se'], ['v sport 1']),
   C('allente-se', '50078', 'se', ['VsportPremium.se'], ['v sport premium']),
   C('allente-se', '20092', 'se', ['VsportExtra.se'], ['v sport extra']),
@@ -149,14 +149,21 @@ const BY_NAME = new Map<string, GuideChannelDef[]>();
 for (const d of GUIDE_CHANNELS) {
   for (const n of d.names) {
     const key = normaliseBase(n);
-    BY_NAME.set(key, [...(BY_NAME.get(key) || []), d]);
+    const defs = BY_NAME.get(key) || [];
+    if (!defs.includes(d)) BY_NAME.set(key, [...defs, d]); // "tv 2" and "tv2" spellings fold together
   }
 }
 
 /** The guide channel an owner channel is, by guide id first, then by name and country. */
 export function guideChannelFor(ch: OwnerChannel): { def: GuideChannelDef; by: 'guide-id' | 'name' } | null {
   const byId = BY_GUIDE_ID.get(normaliseGuideId(ch.epg_channel_id));
-  if (byId) return { def: byId, by: 'guide-id' };
+  const byName = guideChannelByName(ch);
+  // A name naming another guide channel than the id wins ("TV2 SPORT PREMIUM" with id tv2sport1.no).
+  if (byName && byName !== byId) return { def: byName, by: 'name' };
+  return byId ? { def: byId, by: 'guide-id' } : null;
+}
+
+function guideChannelByName(ch: OwnerChannel): GuideChannelDef | null {
   const label = parseChannelLabel(ch.name, ch.categoryName, ch.epg_channel_id);
   if (label.kind !== 'live' && label.kind !== 'event') return null;
   const defs = BY_NAME.get(normaliseBase(label.base)) || [];
@@ -167,7 +174,7 @@ export function guideChannelFor(ch: OwnerChannel): { def: GuideChannelDef; by: '
   const fit = defs.filter((d) => label.regions.length > 0
     ? label.regions[0] === d.country
     : defs.length === 1 && (!tldCountry || tldCountry === d.country));
-  return fit.length === 1 ? { def: fit[0], by: 'name' } : null;
+  return fit.length === 1 ? fit[0] : null;
 }
 
 // Programmes that name the teams but are not the match itself (folded words).

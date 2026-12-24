@@ -67,6 +67,26 @@ describe('guideChannelFor', () => {
     expect(guideChannelFor({ stream_id: '11', name: '4K: V SPORT+ ᵁᴴᴰ ³⁸⁴⁰ᴾ' })?.def.source).toBe('allente-no');
     expect(guideChannelFor({ stream_id: '9', name: '4K: SKY SPORTS MAIN EVENTS ᵁᴴᴰ ³⁸⁴⁰ᴾ', categoryName: '4K| ᵁᴴᴰ ³⁸⁴⁰ᴾ' })?.def.siteId).toBe('1520');
   });
+
+  it('reads the provider spellings V SPORT PL, V FOTBOLL, TV2 and TV2 SPORT PREMIUM 1', () => {
+    expect(guideChannelFor({ stream_id: 'a', name: 'NOR| V SPORT PL FHD' })?.def.siteId).toBe('10106');
+    expect(guideChannelFor({ stream_id: 'b', name: 'NOR| V SPORT PL 1 FHD' })?.def.siteId).toBe('10107');
+    expect(guideChannelFor({ stream_id: 'c', name: 'SWE| V FOTBOLL HD', epg_channel_id: 'ViasatFotboll.se' })?.def.siteId).toBe('50056');
+    expect(guideChannelFor({ stream_id: 'd', name: 'SE: V Fotboll ᴴᴰ' })?.def.siteId).toBe('50056');
+    expect(guideChannelFor({ stream_id: 'e', name: 'NO: TV2 SPORT PREMIUM 1' })?.def.siteId).toBe('10029');
+    expect(guideChannelFor({ stream_id: 'f', name: 'NO: TV2 SPORT 1' })?.def.siteId).toBe('10099');
+  });
+
+  it('keeps V SPORT 1 LIVE apart from V SPORT 1', () => {
+    expect(guideChannelFor({ stream_id: 'g', name: 'NO: V SPORT 1 LIVE' })?.def.siteId).toBe('50125');
+  });
+
+  it('trusts the name when the guide id names another guide channel', () => {
+    expect(guideChannelFor({ stream_id: 'h', name: 'NO: TV2 SPORT PREMIUM', epg_channel_id: 'tv2sport1.no' })).toMatchObject({ by: 'name', def: { siteId: '10029' } });
+    expect(guideChannelFor({ stream_id: 'i', name: 'NO: V SPORT 1 ᴴᴰ', epg_channel_id: 'vsportlive1.no' })?.def.siteId).toBe('50047');
+    // A name the guide does not know keeps the id.
+    expect(guideChannelFor({ stream_id: 'j', name: 'whatever', epg_channel_id: 'tv2sport1.no' })).toMatchObject({ by: 'guide-id', def: { siteId: '10099' } });
+  });
 });
 
 describe('parsers', () => {
