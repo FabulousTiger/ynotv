@@ -10,7 +10,7 @@ import { create } from 'zustand';
 import { db } from '../db';
 import type { TeamChannelLink } from '../db';
 import { getLeagueTeams } from '../services/sports';
-import { matchTeamsToChannels, type TeamLinkSuggestion } from '../services/sports/teamChannelMatcher';
+import { AUTO_LINK_MIN_SCORE, matchTeamsToChannels, type TeamLinkSuggestion } from '../services/sports/teamChannelMatcher';
 
 export interface TeamLinkInput {
   league_id: string;
@@ -466,9 +466,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     const result = await matchTeamsToChannels(leagueId, unlinkedTeams, config);
 
     if (config.autoApply) {
-      // Auto-apply honors the league's confidence floor and per-team candidate
-      // count (primary + backups), not just the single best match.
-      const minConfidence = config.minConfidence ?? 0;
+      // Auto-apply links primary + backups up to the per-team count, each one confident on its own;
+      // the league floor can only raise the bar.
+      const minConfidence = Math.max(config.minConfidence ?? 0, AUTO_LINK_MIN_SCORE);
       const maxCandidates = config.maxCandidatesPerTeam ?? 1;
       const autoLinkedTeams = result.autoLinked
         .map((s) => ({

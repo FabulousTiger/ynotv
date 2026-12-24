@@ -21,9 +21,11 @@ vi.mock('../../db', () => ({
 // getLeagueTeams / matchTeamsToChannels are only used by autoLinkLeague, which
 // these tests don't exercise — stub them out so the module graph loads.
 vi.mock('../../services/sports', () => ({ getLeagueTeams: vi.fn() }));
-vi.mock('../../services/sports/teamChannelMatcher', () => ({ matchTeamsToChannels: vi.fn() }));
+vi.mock('../../services/sports/teamChannelMatcher', () => ({ matchTeamsToChannels: vi.fn(), AUTO_LINK_MIN_SCORE: 0.95 }));
 
 import { useTeamChannelLinksStore, getTeamLinks, teamIndexKey } from '../teamChannelLinksStore';
+import { getLeagueTeams } from '../../services/sports';
+import { matchTeamsToChannels } from '../../services/sports/teamChannelMatcher';
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -148,6 +150,25 @@ describe('links follow a football team across competitions', () => {
     await useTeamChannelLinksStore.getState().linkTeam({ league_id: 'soccer-eng.fa', team_id: '364', stream_id: 'x', channel_name: 'X' });
     const ordered = getTeamLinks(useTeamChannelLinksStore.getState().links, 'soccer-uefa.champions', '364');
     expect(ordered.map((l) => [l.stream_id, l.priority])).toEqual([['lfc', 0], ['x', 1]]);
+  });
+});
+
+describe('autoLinkLeague', () => {
+  it('auto-applies only confident candidates, even when the league floor is lower', async () => {
+    toArrayMock.mockResolvedValueOnce([]);
+    bulkPutMock.mockResolvedValue(undefined);
+    const team = { id: '364', name: 'Liverpool' };
+    vi.mocked(getLeagueTeams).mockResolvedValue([team] as any);
+    const cand = (id: string, score: number) => ({ channel: { stream_id: id, name: id, source_id: 's' }, score, reason: 'name', matchedTerm: '' });
+    const s = { leagueId: 'soccer-eng.1', team, candidates: [cand('lfc', 0.99), cand('other', 0.8)], autoAssign: true };
+    vi.mocked(matchTeamsToChannels).mockResolvedValue({ leagueId: 'soccer-eng.1', suggestions: [s], autoLinked: [s], reviewable: [] } as any);
+
+    const res = await useTeamChannelLinksStore.getState().autoLinkLeague('soccer-eng.1', {
+      matchMode: 'both', sourceIds: [], categoryIds: [], minConfidence: 0.7, maxCandidatesPerTeam: 3, autoApply: true,
+    });
+    expect(res.autoLinked).toBe(1);
+    expect(bulkPutMock).toHaveBeenCalledTimes(1);
+    expect(bulkPutMock.mock.calls[0][0].map((l: any) => l.stream_id)).toEqual(['lfc']);
   });
 });
 
