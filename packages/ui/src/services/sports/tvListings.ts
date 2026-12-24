@@ -69,6 +69,60 @@ function collectEvents(node: any, out: ListedMatch[]): void {
   for (const v of Object.values(node)) if (v && typeof v === 'object') collectEvents(v, out);
 }
 
+const LFOTV_KEY = 'gb-lfotv';
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+// Last Sunday of a month at 01:00 UTC: where UK summer time starts (March) and ends (October).
+function lastSundayUtc(year: number, month: number): number {
+  const last = new Date(Date.UTC(year, month + 1, 0, 1));
+  return last.getTime() - last.getUTCDay() * 24 * 3_600_000;
+}
+
+/** A UK wall-clock time (the site's times) as epoch ms. */
+export function londonTimeToMs(year: number, month: number, day: number, hour: number, minute: number): number {
+  const utc = Date.UTC(year, month, day, hour, minute);
+  const summer = utc - 3_600_000 >= lastSundayUtc(year, 2) && utc - 3_600_000 < lastSundayUtc(year, 9);
+  return summer ? utc - 3_600_000 : utc;
+}
+
+const decode = (text: string) => text.replace(/&amp;/g, '&').replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').trim();
+
+/** Parses live-footballontv.com's fixture list ("Saturday 26th December 2026", "17:30", "Hull City v Liverpool"). Pure. */
+export function parseLiveFootballOnTv(html: string): ListedMatch[] {
+  const out: ListedMatch[] = [];
+  let date: { y: number; m: number; d: number } | null = null;
+  const re = /class="fixture-date">([^<]+)<|<div class="fixture">([\s\S]*?)<\/div><\/div><\/div>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) {
+    if (m[1]) {
+      const dm = /(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\s+(\d{4})/i.exec(m[1]);
+      const month = dm ? MONTHS.indexOf(dm[2].toLowerCase()) : -1;
+      date = dm && month >= 0 ? { y: Number(dm[3]), m: month, d: Number(dm[1]) } : null;
+      continue;
+    }
+    const time = /fixture__time">\s*(\d{1,2}):(\d{2})\s*</.exec(m[2]);
+    const teams = /fixture__teams">([^<]*)</.exec(m[2]);
+    const sides = teams ? decode(teams[1]).split(/\s+v\s+/) : [];
+    const broadcasters = [...m[2].matchAll(/class="channel-pill"[^>]*>([^<]*)</g)].map((c) => decode(c[1])).filter(Boolean);
+    if (!date || !time || sides.length !== 2 || !sides[0] || !sides[1] || broadcasters.length === 0) continue;
+    out.push({ start: londonTimeToMs(date.y, date.m, date.d, Number(time[1]), Number(time[2])), home: sides[0], away: sides[1], broadcasters });
+  }
+  return out;
+}
+
+/** Listing names of both sources, FotMob's first, each once (case and spacing ignored). */
+export function mergeBroadcasterNames(...lists: string[][]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const name of lists.flat()) {
+    const key = name.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name.trim());
+  }
+  return out;
+}
+
 /** Finds the listing for an ESPN fixture: kick-off within 20 min and both teams the same (either order). */
 export function findListedMatch(
   matches: ListedMatch[],
@@ -119,37 +173,53 @@ function readStored(country: string): CountryListing | null {
   }
 }
 
-function writeStored(listing: CountryListing): void {
+function writeStored(key: string, listing: CountryListing): void {
   try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(CACHE_PREFIX + listing.country, JSON.stringify(listing));
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(listing));
   } catch {
     // Storage full or unavailable: the in-memory copy still works.
   }
 }
 
-/** One country's listings, cached for six hours (a failed fetch is retried after 20 minutes). */
-export async function getCountryListing(country: string, fetcher: Fetcher = defaultFetcher, now = Date.now()): Promise<CountryListing> {
+/** One country's FotMob listings, cached for six hours (a failed fetch is retried after 20 minutes). */
+export function getCountryListing(country: string, fetcher: Fetcher = defaultFetcher, now = Date.now()): Promise<CountryListing> {
   const code = country.trim().toLowerCase();
-  const cached = memory.get(code) || readStored(code);
+  return getListing(code, code, `https://www.fotmob.com/tv-guide/${encodeURIComponent(PAGE_SLUG[code] || code)}`, parseFotmobTvGuide, fetcher, now);
+}
+
+/** live-footballontv.com's UK guide (robots.txt allows everything), cached like a FotMob country. */
+export function getLiveFootballOnTvListing(fetcher: Fetcher = defaultFetcher, now = Date.now()): Promise<CountryListing> {
+  return getListing(LFOTV_KEY, 'gb', 'https://www.live-footballontv.com/', parseLiveFootballOnTv, fetcher, now);
+}
+
+async function getListing(
+  key: string,
+  code: string,
+  url: string,
+  parse: (html: string) => ListedMatch[],
+  fetcher: Fetcher,
+  now: number
+): Promise<CountryListing> {
+  const cached = memory.get(key) || readStored(key);
   if (cached) {
     const ttl = cached.matches.length > 0 ? LISTINGS_TTL_MS : FAILURE_TTL_MS;
     if (now - cached.fetchedAt < ttl) {
-      memory.set(code, cached);
+      memory.set(key, cached);
       return cached;
     }
   }
-  const pending = inFlight.get(code);
+  const pending = inFlight.get(key);
   if (pending) return pending;
 
   const p = (async () => {
     // A slow page counts as a failed fetch, so one country cannot stall the stream search.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), FETCH_TIMEOUT_MS); });
-    const page = fetcher(`https://www.fotmob.com/tv-guide/${encodeURIComponent(PAGE_SLUG[code] || code)}`).catch(() => null);
+    const page = fetcher(url).catch(() => null);
     const html = await Promise.race([page, timeout]).finally(() => clearTimeout(timer));
     let matches: ListedMatch[] = [];
     try {
-      matches = html ? parseFotmobTvGuide(html) : [];
+      matches = html ? parse(html) : [];
     } catch {
       matches = [];
     }
@@ -157,11 +227,11 @@ export async function getCountryListing(country: string, fetcher: Fetcher = defa
     const listing: CountryListing = matches.length === 0 && cached?.matches.length
       ? { ...cached, fetchedAt: now - LISTINGS_TTL_MS + FAILURE_TTL_MS }
       : { country: code, fetchedAt: now, matches };
-    memory.set(code, listing);
-    writeStored(listing);
+    memory.set(key, listing);
+    writeStored(key, listing);
     return listing;
-  })().finally(() => inFlight.delete(code));
-  inFlight.set(code, p);
+  })().finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
   return p;
 }
 
@@ -175,9 +245,16 @@ export async function getEventListings(
   const found = await Promise.all(
     countries.map(async (country): Promise<EventListing | null> => {
       try {
-        const listing = await getCountryListing(country, fetcher);
-        const match = findListedMatch(listing.matches, event);
-        return match ? { country: listing.country, broadcasters: match.broadcasters } : null;
+        // The UK has a second guide; when the two disagree both channels are kept.
+        const [listing, second] = await Promise.all([
+          getCountryListing(country, fetcher),
+          country.trim().toLowerCase() === 'gb' ? getLiveFootballOnTvListing(fetcher).catch(() => null) : null,
+        ]);
+        const names = mergeBroadcasterNames(
+          findListedMatch(listing.matches, event)?.broadcasters ?? [],
+          second ? findListedMatch(second.matches, event)?.broadcasters ?? [] : []
+        );
+        return names.length > 0 ? { country: listing.country, broadcasters: names } : null;
       } catch {
         // Listings are optional: the search falls back to the default table and EPG.
         return null;
@@ -208,7 +285,10 @@ export function clearTvListingsMemory(countries: string[] = []): void {
   memory.clear();
   inFlight.clear();
   try {
-    for (const c of countries) localStorage.removeItem(CACHE_PREFIX + c.toLowerCase());
+    for (const c of countries) {
+      localStorage.removeItem(CACHE_PREFIX + c.toLowerCase());
+      if (c.toLowerCase() === 'gb') localStorage.removeItem(CACHE_PREFIX + LFOTV_KEY);
+    }
   } catch {
     // No storage: nothing stored.
   }
