@@ -192,6 +192,20 @@ export function collapseStations(rows: SearchRow[]): StationRow[] {
   });
 }
 
+/** Probe order: one copy per station of the visible rows (in their shown order), then their other copies, then the hidden rows. */
+export function probeOrder(visible: SearchRow[], all: SearchRow[]): SearchRow[] {
+  const stations = collapseStations(visible);
+  const out = [...stations.map((s) => s.row), ...stations.flatMap((s) => s.variants)];
+  const seen = new Set(out.map((row) => row.key));
+  for (const row of all) {
+    if (!seen.has(row.key)) {
+      seen.add(row.key);
+      out.push(row);
+    }
+  }
+  return out;
+}
+
 export function duplicateMergeKey(row: SearchRow): string {
   const name = normalize(row.name)
     .replace(/^[a-z]{2}\s*[:|\-]\s+/, '')

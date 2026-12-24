@@ -4,7 +4,7 @@ import type { StoredChannel } from '../../db';
 import type { useProbeRun } from '../../hooks/useProbeRun';
 import type { ProviderStyles } from '../../hooks/useProviderStyles';
 import { estimateRemainingSeconds, formatDuration } from '../../services/probeRank';
-import { collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderAfterRank, orderRows, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
+import { collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderAfterRank, orderRows, probeOrder, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
 import { panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
 import { languageGroup } from '../../services/sports/channelLabels';
 import { rowLanguage } from '../../services/sports/matchPanel';
@@ -169,7 +169,9 @@ export function SearchProbePanel({
             if (running) probe.stop();
             else {
               setOrder(orderAfterRank(order));
-              void probe.start();
+              // Rows on screen first, one copy per station; the provider queues keep their connection limits.
+              const shown = bucketSections.flatMap(({ sections }) => sections.flatMap((section) => section.ordered));
+              void probe.start(probeOrder(shown, currentRows).map((row) => row.channel));
             }
           }}>
             {running ? t('rankStopProbing') : t('rankButton')}

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { sortByProbe } from '../probeRank';
 import {
-  collapseStations, duplicateMergeKey, filterRows, orderAfterRank, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
+  collapseStations, duplicateMergeKey, filterRows, orderAfterRank, probeOrder, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
   type SearchRow,
 } from '../searchModel';
 
@@ -144,4 +144,11 @@ it('collapses copies of one station into the best probed copy, by EPG id or name
 it('Probe & rank keeps a manual order and switches the others to quality', () => {
   expect(orderAfterRank('manual')).toBe('manual');
   expect(orderAfterRank('name')).toBe('quality');
+});
+
+// Probe & rank probed the list in its stored order, so the filtered rows on screen waited behind hidden ones.
+it('probes the visible rows first, one copy per station, then their other copies, then hidden rows', () => {
+  const visible = [named('a1', 'UK: TNT Sports 1 HD'), named('a2', 'UK: TNT Sports 1 FHD'), named('b', 'UK: Sky Sports F1')];
+  const hidden = named('h', 'NO: TV 2 Sport 1');
+  expect(probeOrder(visible, [hidden, ...visible]).map((r) => r.channel.stream_id)).toEqual(['a1', 'b', 'a2', 'h']);
 });
