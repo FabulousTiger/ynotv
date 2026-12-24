@@ -18,6 +18,7 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import {
   useTeamChannelLinksStore,
   getTeamLinks,
+  rosterForUnlinkAll,
 } from '../../stores/teamChannelLinksStore';
 import {
   AutoLinkSettingsModal,
@@ -798,6 +799,7 @@ export function TeamChannelSettings() {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [teams, setTeams] = useState<SportsTeam[]>([]);
   const [teamsLoading, setTeamsLoading] = useState(false);
+  const [teamsLeagueId, setTeamsLeagueId] = useState<string | null>(null);
   const [autoLinking, setAutoLinking] = useState(false);
   const [suggestions, setSuggestions] = useState<TeamLinkSuggestion[]>([]);
   const [suggestionsOpen, setSuggestionsOpen] = useState(true);
@@ -909,11 +911,17 @@ export function TeamChannelSettings() {
     setAcceptedCandidates(new Set());
     getLeagueTeams(selectedLeagueId)
       .then((res) => {
-        if (!cancelled) setTeams(res);
+        if (!cancelled) {
+          setTeams(res);
+          setTeamsLeagueId(selectedLeagueId);
+        }
       })
       .catch((err) => {
         console.error('[TeamChannelSettings] Failed to load teams:', err);
-        if (!cancelled) setTeams([]);
+        if (!cancelled) {
+          setTeams([]);
+          setTeamsLeagueId(selectedLeagueId);
+        }
       })
       .finally(() => {
         if (!cancelled) setTeamsLoading(false);
@@ -1088,11 +1096,16 @@ export function TeamChannelSettings() {
     [selectedLeagueId, unlinkTeam, showToast, t]
   );
 
+  const unlinkAllRoster = useMemo(
+    () => rosterForUnlinkAll(selectedLeagueId, teamsLoading ? null : teamsLeagueId, teams),
+    [selectedLeagueId, teamsLoading, teamsLeagueId, teams]
+  );
   const handleUnlinkAllInLeague = useCallback(async () => {
-    await unlinkLeague(selectedLeagueId, teams.map((team) => team.id));
+    if (!unlinkAllRoster) return; // the shown roster still belongs to the previous league
+    await unlinkLeague(selectedLeagueId, unlinkAllRoster);
     setConfirmUnlinkOpen(false);
     showToast(t('unlinkedAllTeamsForLeague'), 'info');
-  }, [selectedLeagueId, teams, unlinkLeague, showToast, t]);
+  }, [selectedLeagueId, unlinkAllRoster, unlinkLeague, showToast, t]);
 
   const handleToggleAutoSwap = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1324,6 +1337,7 @@ export function TeamChannelSettings() {
             <button
               className="tcs-btn-reset-league"
               onClick={() => setConfirmUnlinkOpen(true)}
+              disabled={!unlinkAllRoster}
               title={t('unlinkAll')}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -1722,6 +1736,7 @@ export function TeamChannelSettings() {
               <button
                 className="tcs-btn-danger"
                 onClick={handleUnlinkAllInLeague}
+                disabled={!unlinkAllRoster}
               >
                 {t('unlinkAll')}
               </button>

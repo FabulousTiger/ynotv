@@ -188,18 +188,48 @@ function withOwnRows(links: TeamChannelLink[], leagueId: string, teamId: string,
 /** Reads every row, moving legacy `${league_id}:${team_id}` ids to the per-stream id. Saved priorities are kept. */
 async function readLinks(): Promise<TeamChannelLink[]> {
   const rawLinks = await db.teamChannelLinks.toArray();
+  const isLegacy = (l: TeamChannelLink) => l.id === `${l.league_id}:${l.team_id}` && !!l.stream_id;
   const byId = new Map<string, TeamChannelLink>();
+  for (const l of rawLinks) if (!isLegacy(l)) byId.set(l.id, { ...l, priority: l.priority ?? 0 });
+  // A canonical row wins over its legacy copy; only missing ones are migrated, saved before the legacy row goes.
   for (const l of rawLinks) {
-    if (l.id === `${l.league_id}:${l.team_id}` && l.stream_id) {
-      const updated: TeamChannelLink = { ...l, id: linkId(l.league_id, l.team_id, l.stream_id), priority: l.priority ?? 0 };
-      if (!byId.has(updated.id)) byId.set(updated.id, updated);
-      db.teamChannelLinks.delete(l.id).catch(() => {});
-      db.teamChannelLinks.put(updated).catch(() => {});
-    } else {
-      byId.set(l.id, { ...l, priority: l.priority ?? 0 });
+    if (!isLegacy(l)) continue;
+    const id = linkId(l.league_id, l.team_id, l.stream_id);
+    if (!byId.has(id)) {
+      const updated: TeamChannelLink = { ...l, id, priority: l.priority ?? 0 };
+      byId.set(id, updated);
+      try {
+        await db.teamChannelLinks.put(updated);
+      } catch {
+        continue; // keep the legacy row when the migrated copy could not be saved
+      }
     }
+    await db.teamChannelLinks.delete(l.id).catch(() => {});
   }
   return [...byId.values()];
+}
+
+/** Runs mutations of one team scope one after another, so concurrent unlinks never rewrite each other's rows. */
+const teamLocks = new Map<string, Promise<unknown>>();
+function withTeamLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = teamLocks.get(key) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => {});
+  teamLocks.set(key, tail);
+  tail.then(() => {
+    if (teamLocks.get(key) === tail) teamLocks.delete(key);
+  });
+  return run;
+}
+
+/** Team ids for "Unlink all": null while the loaded roster still belongs to another league. */
+export function rosterForUnlinkAll(
+  selectedLeagueId: string,
+  rosterLeagueId: string | null,
+  teams: { id: string }[]
+): string[] | null {
+  if (!selectedLeagueId || rosterLeagueId !== selectedLeagueId) return null;
+  return teams.map((t) => t.id);
 }
 
 /**
@@ -327,7 +357,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     });
   },
 
-  unlinkTeamChannel: async (leagueId, teamId, streamId) => {
+  unlinkTeamChannel: (leagueId, teamId, streamId) => withTeamLock(teamIndexKey(leagueId, teamId), async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     const matches = (l: TeamChannelLink) => isSameTeam(l, leagueId, teamId) && l.stream_id === streamId;
@@ -351,9 +381,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       const next = s.links.filter((l) => !removed.has(l.id) && !matches(l)).map((l) => byId.get(l.id) ?? l);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
-  },
+  }),
 
-  unlinkTeam: async (leagueId, teamId) => {
+  unlinkTeam: (leagueId, teamId) => withTeamLock(teamIndexKey(leagueId, teamId), async () => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
     const removed = await deleteEverywhere(get().links, (l) => isSameTeam(l, leagueId, teamId));
@@ -361,15 +391,14 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       const next = s.links.filter((l) => !removed.has(l.id) && !isSameTeam(l, leagueId, teamId));
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
-  },
+  }),
 
   unlinkLeague: async (leagueId, teamIds) => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
-    // The page shows each team's merged list, so clear that list for the page's teams and for teams
-    // with rows saved in this league; teams the page does not show keep their links.
+    // The page shows each listed team's merged list, so clear that list for those teams;
+    // teams with rows here that the page does not list lose only this league's rows.
     const teams = new Set(teamIds ?? []);
-    for (const l of get().links) if (l.league_id === leagueId) teams.add(l.team_id);
     const matches = (l: TeamChannelLink) => l.league_id === leagueId || (teams.has(l.team_id) && isSameTeam(l, leagueId, l.team_id));
     const removed = await deleteEverywhere(get().links, matches);
     set((s) => {

@@ -15,7 +15,7 @@ vi.mock('../../db', () => ({
 vi.mock('../../services/sports', () => ({ getLeagueTeams: vi.fn() }));
 vi.mock('../../services/sports/teamChannelMatcher', () => ({ matchTeamsToChannels: vi.fn(), AUTO_LINK_MIN_SCORE: 0.95 }));
 
-import { useTeamChannelLinksStore, getTeamLinks } from '../teamChannelLinksStore';
+import { useTeamChannelLinksStore, getTeamLinks, rosterForUnlinkAll } from '../teamChannelLinksStore';
 
 const PL = 'soccer-eng.1';
 const CL = 'soccer-uefa.champions';
@@ -139,5 +139,44 @@ describe('unlink all in league', () => {
     expect(view(PL, '359')).toEqual(['S']);
     expect(view('nba')).toEqual(['N']);
     expect(snapshot()).not.toBe(before);
+  });
+
+  it('a team missing from the supplied roster keeps its other competitions\' links', async () => {
+    await state().unlinkLeague(CL, ['86']);
+    await restart();
+    expect(view(PL)).toEqual(['A', 'B']);
+    expect(table.has(`${CL}:364:C`)).toBe(false);
+    expect(view(PL, '359')).toEqual(['S']);
+  });
+
+  it('is disabled until the loaded roster belongs to the selected league', () => {
+    const plRoster = [{ id: '364' }, { id: '359' }];
+    expect(rosterForUnlinkAll(CL, PL, plRoster)).toBeNull();
+    expect(rosterForUnlinkAll(CL, null, plRoster)).toBeNull();
+    expect(rosterForUnlinkAll(CL, CL, [{ id: '86' }])).toEqual(['86']);
+  });
+});
+
+describe('concurrent unlinks', () => {
+  it('unlinking two of three streams at once leaves only the third after a restart', async () => {
+    for (const s of ['A', 'B', 'C']) table.set(`nba:7:${s}`, row('nba', '7', s, 'ABC'.indexOf(s), 100));
+    await restart();
+    await Promise.all([state().unlinkTeamChannel('nba', '7', 'A'), state().unlinkTeamChannel('nba', '7', 'B')]);
+    await restart();
+    expect(view('nba', '7')).toEqual(['C']);
+    expect(table.get('nba:7:C')?.priority).toBe(0);
+  });
+});
+
+describe('legacy row migration', () => {
+  it('keeps the canonical row when a legacy copy of the same stream exists', async () => {
+    table.set('nba:9:A', row('nba', '9', 'A', 0, 100));
+    table.set('nba:9:B', row('nba', '9', 'B', 1, 100));
+    table.set('nba:9', { ...row('nba', '9', 'B', 0, 50), id: 'nba:9' });
+    await restart();
+    await restart();
+    expect(table.has('nba:9')).toBe(false);
+    expect(table.get('nba:9:B')?.priority).toBe(1);
+    expect(getTeamLinks(state().links, 'nba', '9').map((l) => [l.stream_id, l.priority])).toEqual([['A', 0], ['B', 1]]);
   });
 });
