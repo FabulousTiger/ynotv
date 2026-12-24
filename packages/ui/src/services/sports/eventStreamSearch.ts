@@ -285,6 +285,8 @@ export interface RankOptions {
   /** Football guide fetch options, or false to leave the guide out. */
   guide?: GuideOptions | false;
   guideWaitMs?: number;
+  /** Set to true when the guide was still running at the cut-off, so the ranking went out without it. */
+  report?: { guideMissed?: boolean };
 }
 
 export async function rankEventStreams(
@@ -354,6 +356,7 @@ export async function rankEventStreams(
       guideP,
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), options.guideWaitMs ?? GUIDE_WAIT_MS); }),
     ]).finally(() => clearTimeout(timer));
+    if (guide === null && options.report) options.report.guideMissed = true;
     if (guide && guide.hits.size > 0) {
       const added = guide.channels.filter((ch) => !byId.has(ch.stream_id));
       for (const ch of added) byId.set(ch.stream_id, { channel: ch, programs: [] });

@@ -60,6 +60,25 @@ describe('searchGameStreams cache', () => {
     expect(rankEventStreams).toHaveBeenCalledTimes(2);
   });
 
+  // Review 2026-12-24: a listed result ranked before the football guide answered was kept for 3 hours.
+  it('keeps a result ranked without the guide only about a minute', async () => {
+    ranked = [{ stream_id: 'b', name: 'NO: V SPORT PREMIER LEAGUE 2', matchReason: 'TV NO: V sport Premier League' }];
+    rankEventStreams.mockImplementationOnce((async (...args: any[]) => {
+      args[5].report.guideMissed = true;
+      return ranked.map((r) => ({ ...r }));
+    }) as any);
+    const ev = event('2026-12-26T15:00:00Z');
+    await searchGameStreams(['fulham brighton'], 'soccer-eng.1', 15, ev);
+    await searchGameStreams(['fulham brighton'], 'soccer-eng.1', 15, ev);
+    expect(rankEventStreams).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(61_000);
+    await searchGameStreams(['fulham brighton'], 'soccer-eng.1', 15, ev);
+    expect(rankEventStreams).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(2 * 60_000);
+    await searchGameStreams(['fulham brighton'], 'soccer-eng.1', 15, ev);
+    expect(rankEventStreams).toHaveBeenCalledTimes(2);
+  });
+
   it('searches again when the kick-off moves', async () => {
     ranked = [{ stream_id: 'b', name: 'NO: V SPORT PREMIER LEAGUE 2', matchReason: 'TV NO: V sport Premier League' }];
     await searchGameStreams(['fulham brighton'], 'soccer-eng.1', 15, event('2026-12-26T15:00:00Z'));

@@ -48,8 +48,13 @@ export function getCachedGameStreams(cacheKey: string): RankedChannel[] | null {
   return entry.channels;
 }
 
+// Results ranked before the football guide answered: kept a minute, so the next search gets the guide.
+const withoutGuide = new WeakSet<RankedChannel[]>();
+const GUIDE_MISSED_TTL_MS = 60 * 1000;
+
 export function setCachedGameStreams(cacheKey: string, channels: RankedChannel[], event?: SportsEvent): void {
-  streamSearchCache.set(cacheKey, { channels, expiresAt: Date.now() + streamCacheTtl(channels, kickoffOf(event)) });
+  const ttl = withoutGuide.has(channels) ? GUIDE_MISSED_TTL_MS : streamCacheTtl(channels, kickoffOf(event));
+  streamSearchCache.set(cacheKey, { channels, expiresAt: Date.now() + ttl });
 }
 
 export function clearCachedGameStreams(): void {
@@ -287,9 +292,11 @@ export async function searchGameStreams(
     }
 
     // With a fixture, rank by TV listings, EPG around kick-off and default rights holders.
+    const report: { guideMissed?: boolean } = {};
     const results: RankedChannel[] = event
-      ? await rankEventStreams(event, Array.from(mergedMap.values()), { sourceIds: targetSourceIds, categoryIds: targetCategoryIds }, limit)
+      ? await rankEventStreams(event, Array.from(mergedMap.values()), { sourceIds: targetSourceIds, categoryIds: targetCategoryIds }, limit, undefined, { report })
       : Array.from(mergedMap.values()).slice(0, limit);
+    if (report.guideMissed) withoutGuide.add(results);
     setCachedGameStreams(cacheKey, results, event);
     return results;
   } catch (err) {

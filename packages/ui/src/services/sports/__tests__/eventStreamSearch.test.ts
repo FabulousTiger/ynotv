@@ -204,8 +204,17 @@ describe('rankEventStreams with the football guide', () => {
   it('a slow guide does not hold the results back', async () => {
     const t0 = Date.now();
     const legacy = [{ stream_id: 'GEN', name: 'UK: TNT SPORTS 1', source_id: 'uk1', category_ids: '["20"]' } as any];
-    const ranked = await rankEventStreams(event, legacy, scope, 10, [], { guide: { fetcher: () => new Promise(() => {}), now }, guideWaitMs: 50 });
+    const report: { guideMissed?: boolean } = {};
+    const ranked = await rankEventStreams(event, legacy, scope, 10, [], { guide: { fetcher: () => new Promise(() => {}), now }, guideWaitMs: 50, report });
     expect(Date.now() - t0).toBeLessThan(2000);
     expect(ranked.some((c) => c.matchReason?.startsWith('Guide'))).toBe(false);
+    // Review 2026-12-24: the caller must know, or the guide-less result is cached for hours.
+    expect(report.guideMissed).toBe(true);
+  });
+
+  it('does not report a missed guide when the guide answered', async () => {
+    const report: { guideMissed?: boolean } = {};
+    await rankEventStreams(event, [], scope, 10, [], { guide: { fetcher: fixtureFetcher, now }, report });
+    expect(report.guideMissed).toBeUndefined();
   });
 });
