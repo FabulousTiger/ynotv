@@ -37,6 +37,16 @@ it('dedupes name and programme matches and prefers the live match over upcoming'
   });
 });
 
+// Provider list headings matched "sports" searches and showed up as dead rows to probe.
+it('never lists separator rows (#####, =====) as results', () => {
+  const sep = (id: string, name: string): StoredChannel => ({ ...channel, stream_id: id, name, alias: undefined });
+  const rows = buildSearchRows({
+    ...options,
+    nameChannels: [sep('s1', '##### UK SPORTS #####'), sep('s2', '===== NO SPORT ====='), sep('s3', 'NO: ##### SPORTS'), channel],
+  });
+  expect(rows.map((r) => r.channel.stream_id)).toEqual(['one']);
+});
+
 it('uses the earliest upcoming match for the event and start time', () => {
   const rows = buildSearchRows({
     ...options,

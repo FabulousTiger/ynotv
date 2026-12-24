@@ -3,6 +3,7 @@ import { cacheKey } from './probeCache';
 import { mergeAllMatches } from './searchMerge';
 import type { SearchRow } from './searchModel';
 import type { ProbeChannelResult } from './stream-probe';
+import { parseChannelLabel } from './sports/channelLabels';
 
 type Program = Pick<StoredProgram, 'id' | 'title' | 'start' | 'end'>;
 
@@ -16,7 +17,13 @@ interface SearchRowsOptions {
   schedules?: ReadonlyMap<string, readonly Program[]>;
 }
 
-const toMs = (date: Date | string) => date instanceof Date ? date.getTime() : new Date(date).getTime();
+/** Provider list headings ("##### UK SPORTS #####", "===== NO ====="), never a playable channel. */
+export function isSeparatorName(name: string | null | undefined): boolean {
+  if (!name) return false;
+  return /[#=]{4,}/.test(name) || parseChannelLabel(name).kind === 'separator';
+}
+
+const toMs =(date: Date | string) => date instanceof Date ? date.getTime() : new Date(date).getTime();
 const byStart = (a: Program, b: Program) => toMs(a.start) - toMs(b.start);
 
 export function buildSearchRows({
@@ -30,6 +37,7 @@ export function buildSearchRows({
   }
 
   return mergeAllMatches({ nameChannels, programEntries, nowMs, lookup: probeLookup, sort: 'smart' })
+    .filter(({ channel }) => !isSeparatorName(channel.name) && !isSeparatorName(channel.alias))
     .map(({ channel, group, matchedProgramIds }) => {
       const matchedIds = new Set(matchedProgramIds);
       const matched = (matches.get(channel.stream_id) ?? []).filter((p) => matchedIds.has(p.id)).sort(byStart);
