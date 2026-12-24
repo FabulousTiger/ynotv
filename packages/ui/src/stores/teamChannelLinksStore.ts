@@ -167,6 +167,19 @@ function isOwnRow(l: TeamChannelLink, leagueId: string, teamId: string): boolean
   return l.league_id === leagueId && l.team_id === teamId;
 }
 
+/** Deletes every matching row, also saved copies the in-memory list no longer holds; returns the deleted ids. */
+async function deleteEverywhere(links: TeamChannelLink[], matches: (l: TeamChannelLink) => boolean): Promise<Set<string>> {
+  let saved: TeamChannelLink[] = [];
+  try {
+    saved = (await db.teamChannelLinks.toArray()) ?? [];
+  } catch (err) {
+    console.warn('[TeamChannelLinks] Could not read saved links before unlinking:', err);
+  }
+  const ids = new Set([...links, ...saved].filter(matches).map((l) => l.id));
+  for (const id of ids) await db.teamChannelLinks.delete(id).catch(() => {});
+  return ids;
+}
+
 function withOwnRows(links: TeamChannelLink[], leagueId: string, teamId: string, rows: TeamChannelLink[]): TeamChannelLink[] {
   return [...links.filter((l) => !isOwnRow(l, leagueId, teamId)), ...rows];
 }
@@ -316,29 +329,25 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
   unlinkTeamChannel: async (leagueId, teamId, streamId) => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
-    const ids = new Set([linkId(leagueId, teamId, streamId)]);
-    for (const l of get().links) {
-      if (isSameTeam(l, leagueId, teamId) && l.stream_id === streamId) ids.add(l.id);
+    const matches = (l: TeamChannelLink) => isSameTeam(l, leagueId, teamId) && l.stream_id === streamId;
+    const removed = await deleteEverywhere(get().links, matches);
+
+    // Close the gap in each competition's own list; other rows keep their saved order.
+    const remaining = get().links.filter((l) => isSameTeam(l, leagueId, teamId) && !removed.has(l.id));
+    const renumbered: TeamChannelLink[] = [];
+    for (const league of new Set(remaining.map((l) => l.league_id))) {
+      remaining
+        .filter((l) => l.league_id === league)
+        .sort(byPriority)
+        .forEach((l, idx) => {
+          if (l.priority !== idx) renumbered.push({ ...l, priority: idx });
+        });
     }
-    const legacyId = `${leagueId}:${teamId}`;
-
-    for (const id of ids) await db.teamChannelLinks.delete(id).catch(() => {});
-    await db.teamChannelLinks.delete(legacyId).catch(() => {});
-
-    const remainingForTeam = get()
-      .links.filter((l) => isSameTeam(l, leagueId, teamId) && l.stream_id !== streamId)
-      .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
-      .map((l, idx) => ({ ...l, priority: idx }));
-
-    if (remainingForTeam.length > 0) {
-      await db.teamChannelLinks.bulkPut(remainingForTeam).catch(() => {});
-    }
+    if (renumbered.length > 0) await db.teamChannelLinks.bulkPut(renumbered).catch(() => {});
 
     set((s) => {
-      const next = [
-        ...s.links.filter((l) => !(isSameTeam(l, leagueId, teamId))),
-        ...remainingForTeam,
-      ];
+      const byId = new Map(renumbered.map((l) => [l.id, l] as const));
+      const next = s.links.filter((l) => !removed.has(l.id) && !matches(l)).map((l) => byId.get(l.id) ?? l);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
   },
@@ -346,13 +355,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
   unlinkTeam: async (leagueId, teamId) => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
-    const toDelete = get().links.filter((l) => isSameTeam(l, leagueId, teamId));
-    for (const l of toDelete) {
-      await db.teamChannelLinks.delete(l.id).catch(() => {});
-    }
-    await db.teamChannelLinks.delete(`${leagueId}:${teamId}`).catch(() => {});
+    const removed = await deleteEverywhere(get().links, (l) => isSameTeam(l, leagueId, teamId));
     set((s) => {
-      const next = s.links.filter((l) => !(isSameTeam(l, leagueId, teamId)));
+      const next = s.links.filter((l) => !removed.has(l.id) && !isSameTeam(l, leagueId, teamId));
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
   },

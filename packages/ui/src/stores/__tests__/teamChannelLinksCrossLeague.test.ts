@@ -95,3 +95,35 @@ describe('saved order per competition', () => {
     expect(view(PL)).toEqual(['E', 'A', 'B', 'C']);
   });
 });
+
+describe('unlink removes every saved copy', () => {
+  it('unlinking a stream on PL removes it everywhere, also after a restart', async () => {
+    await state().unlinkTeamChannel(PL, '364', 'B');
+    await restart();
+    expect(view(PL)).toEqual(['A', 'C']);
+    expect(view(CL)).toEqual(['C', 'A']);
+  });
+
+  it('unlinking on the CL page after an edit there keeps the stream gone after a restart', async () => {
+    await state().linkTeam({ league_id: CL, team_id: '364', stream_id: 'D', channel_name: 'D' });
+    await state().unlinkTeamChannel(CL, '364', 'B');
+    await restart();
+    expect(view(PL)).not.toContain('B');
+    expect(view(CL)).not.toContain('B');
+  });
+
+  it('unlinking a team after an edit leaves nothing behind', async () => {
+    await state().setPrimaryChannel(CL, '364', 'A');
+    await state().unlinkTeam(CL, '364');
+    await restart();
+    expect(view(PL)).toEqual([]);
+    expect(view('nba')).toEqual(['N']);
+  });
+
+  it('unlink deletes a copy the in-memory list no longer holds', async () => {
+    table.set(`soccer-eng.fa:364:B`, row('soccer-eng.fa', '364', 'B', 0, 3000));
+    await state().unlinkTeamChannel(PL, '364', 'B');
+    await restart();
+    expect(view('soccer-eng.fa')).not.toContain('B');
+  });
+});
