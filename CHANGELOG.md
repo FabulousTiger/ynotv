@@ -29,6 +29,7 @@
 - **Categories show up for probed channels** - Category ids stored as text are read correctly.
 - **Sports: team names match better** - Accents (Bodø/Glimt, Vålerenga), "/" separators, short forms (Man City, Spurs, Wolves) and abbreviations match; "Newcastle Jets" no longer matches "Newcastle United".
 - **Sports: linking teams to channels finds the right channel** - Liverpool, Arsenal, Chelsea, Everton, Fulham, Brentford, Aston Villa, Crystal Palace and Bournemouth get their own channels again (their names were treated as rival cities). "City" or "United" alone no longer matches cartoon, foreign or other clubs' channels, and separator rows (`##### UNITED KINGDOM #####`), 24/7, film, series and radio channels and channels for a single match (`Hull City v Leeds United`, `PSF03 | 16:00 ...`) are never offered. Club channels such as LFC TV, MUTV and Chelsea TV come first, then the team's own league channel (`UK: EPL LEEDS`, `UK: EPL NEWCASTLE UTD`). Auto-link only links a match scoring 95% or more.
+- **Sports: a team's linked channel shows in every competition** - A channel linked to Liverpool in the Premier League now also shows on its FA Cup, Carabao Cup and Champions League cards (and the other way round). Existing links are kept as they are; a team with links in several competitions gets them as one ordered list.
 
 ## v2.5.8-beta.1 (fork build)
 

@@ -23,7 +23,7 @@ vi.mock('../../db', () => ({
 vi.mock('../../services/sports', () => ({ getLeagueTeams: vi.fn() }));
 vi.mock('../../services/sports/teamChannelMatcher', () => ({ matchTeamsToChannels: vi.fn() }));
 
-import { useTeamChannelLinksStore } from '../teamChannelLinksStore';
+import { useTeamChannelLinksStore, getTeamLinks, teamIndexKey } from '../teamChannelLinksStore';
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -98,6 +98,56 @@ describe('ensureLoaded', () => {
     expect(useTeamChannelLinksStore.getState().loaded).toBe(true);
     expect(useTeamChannelLinksStore.getState().links).toHaveLength(1);
     expect(toArrayMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('links follow a football team across competitions', () => {
+  const pl = { id: 'soccer-eng.1:364:lfc', league_id: 'soccer-eng.1', team_id: '364', stream_id: 'lfc', channel_name: 'LFC TV', priority: 0, updated_at: 1 };
+  const cl = { id: 'soccer-uefa.champions:364:epl', league_id: 'soccer-uefa.champions', team_id: '364', stream_id: 'epl', channel_name: 'EPL LIVERPOOL', priority: 0, updated_at: 2 };
+  const nfl = { id: 'nfl:1:a', league_id: 'nfl', team_id: '1', stream_id: 'a', channel_name: 'NFL A', priority: 0, updated_at: 1 };
+  const nba = { id: 'nba:1:b', league_id: 'nba', team_id: '1', stream_id: 'b', channel_name: 'NBA B', priority: 0, updated_at: 1 };
+
+  it('shows a Premier League link on FA Cup and Champions League cards, keeping every saved row', async () => {
+    toArrayMock.mockResolvedValueOnce([pl, cl, nfl, nba]);
+    bulkPutMock.mockResolvedValue(undefined);
+    await useTeamChannelLinksStore.getState().ensureLoaded();
+    const { teamIndex, links } = useTeamChannelLinksStore.getState();
+
+    for (const league of ['soccer-eng.1', 'soccer-eng.fa', 'soccer-uefa.champions']) {
+      expect(teamIndex.get(teamIndexKey(league, '364'))!.map((l) => l.stream_id)).toEqual(['lfc', 'epl']);
+      expect(getTeamLinks(links, league, '364').map((l) => l.priority)).toEqual([0, 1]);
+    }
+    // Same team id in another sport is a different team.
+    expect(getTeamLinks(links, 'nfl', '1').map((l) => l.stream_id)).toEqual(['a']);
+    expect(getTeamLinks(links, 'nba', '1').map((l) => l.stream_id)).toEqual(['b']);
+
+    // No saved link is deleted or moved to another id; only the CL row's priority is renumbered.
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(links.map((l) => l.id).sort()).toEqual([pl.id, cl.id, nfl.id, nba.id].sort());
+    expect(bulkPutMock).toHaveBeenCalledWith([{ ...cl, priority: 1 }]);
+  });
+
+  it('shows a stream saved under two competitions once, and unlinking removes both rows', async () => {
+    const dup = { ...pl, id: 'soccer-eng.fa:364:lfc', league_id: 'soccer-eng.fa', updated_at: 3 };
+    toArrayMock.mockResolvedValueOnce([pl, dup]);
+    bulkPutMock.mockResolvedValue(undefined);
+    deleteMock.mockResolvedValue(undefined);
+    await useTeamChannelLinksStore.getState().ensureLoaded();
+    expect(getTeamLinks(useTeamChannelLinksStore.getState().links, 'soccer-eng.1', '364')).toHaveLength(1);
+
+    await useTeamChannelLinksStore.getState().unlinkTeamChannel('soccer-uefa.champions', '364', 'lfc');
+    const deleted = deleteMock.mock.calls.map((c) => c[0]);
+    expect(deleted).toEqual(expect.arrayContaining([pl.id, dup.id]));
+    expect(useTeamChannelLinksStore.getState().links).toEqual([]);
+  });
+
+  it('adds a cup-card link as a backup to the league link instead of a second primary', async () => {
+    toArrayMock.mockResolvedValueOnce([pl]);
+    bulkPutMock.mockResolvedValue(undefined);
+    await useTeamChannelLinksStore.getState().ensureLoaded();
+    await useTeamChannelLinksStore.getState().linkTeam({ league_id: 'soccer-eng.fa', team_id: '364', stream_id: 'x', channel_name: 'X' });
+    const ordered = getTeamLinks(useTeamChannelLinksStore.getState().links, 'soccer-uefa.champions', '364');
+    expect(ordered.map((l) => [l.stream_id, l.priority])).toEqual([['lfc', 0], ['x', 1]]);
   });
 });
 

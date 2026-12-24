@@ -57,8 +57,51 @@ export function linkId(leagueId: string, teamId: string, streamId?: string): str
 /** Stable empty array so selectors for teams without links keep a constant reference. */
 const EMPTY_TEAM_LINKS: TeamChannelLink[] = [];
 
+/** Football team ids are shared by every competition (Liverpool is 364 in the league, cups and CL). */
+export function teamScope(leagueId: string): string {
+  return leagueId.startsWith('soccer-') ? 'soccer' : leagueId;
+}
+
+/** A team's links follow it across competitions, so a Premier League link also shows on cup cards. */
 export function teamIndexKey(leagueId: string, teamId: string): string {
-  return `${leagueId}:${teamId}`;
+  return `${teamScope(leagueId)}:${teamId}`;
+}
+
+export function isSameTeam(l: TeamChannelLink, leagueId: string, teamId: string): boolean {
+  return l.team_id === teamId && teamScope(l.league_id) === teamScope(leagueId);
+}
+
+function byPriority(a: TeamChannelLink, b: TeamChannelLink): number {
+  return (a.priority ?? 0) - (b.priority ?? 0) || (a.updated_at ?? 0) - (b.updated_at ?? 0);
+}
+
+/** Sorted by priority; a stream saved under two competitions shows once. */
+function orderTeamLinks(arr: TeamChannelLink[]): TeamChannelLink[] {
+  const seen = new Set<string>();
+  return [...arr].sort(byPriority).filter((l) => !seen.has(l.stream_id) && !!seen.add(l.stream_id));
+}
+
+/** Renumbers each team's priorities 0..n across competitions; returns the rows whose priority changed. */
+export function normalizeTeamPriorities(links: TeamChannelLink[]): { links: TeamChannelLink[]; changed: TeamChannelLink[] } {
+  const groups = new Map<string, TeamChannelLink[]>();
+  for (const l of links) {
+    const key = teamIndexKey(l.league_id, l.team_id);
+    const arr = groups.get(key);
+    if (arr) arr.push(l);
+    else groups.set(key, [l]);
+  }
+  const out: TeamChannelLink[] = [];
+  const changed: TeamChannelLink[] = [];
+  for (const arr of groups.values()) {
+    const unique = orderTeamLinks(arr);
+    const dupes = [...arr].sort(byPriority).filter((l) => !unique.includes(l));
+    [...unique, ...dupes].forEach((l, idx) => {
+      const next = l.priority === idx ? l : { ...l, priority: idx };
+      if (next !== l) changed.push(next);
+      out.push(next);
+    });
+  }
+  return { links: out, changed };
 }
 
 /**
@@ -80,7 +123,7 @@ function buildTeamIndex(
 
   const index = new Map<string, TeamChannelLink[]>();
   for (const [key, arr] of byTeam) {
-    const sorted = [...arr].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+    const sorted = orderTeamLinks(arr);
     const prevArr = prev?.get(key);
     if (prevArr && prevArr.length === sorted.length && prevArr.every((l, i) => l === sorted[i])) {
       index.set(key, prevArr);
@@ -95,9 +138,7 @@ function buildTeamIndex(
  * Returns all links for a specific team, sorted by priority (0 = primary, 1+ = backups).
  */
 export function getTeamLinks(links: TeamChannelLink[], leagueId: string, teamId: string): TeamChannelLink[] {
-  return links
-    .filter((l) => l.league_id === leagueId && l.team_id === teamId)
-    .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+  return orderTeamLinks(links.filter((l) => isSameTeam(l, leagueId, teamId)));
 }
 
 /**
@@ -136,9 +177,14 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
           }
         }
 
+        const normalized = normalizeTeamPriorities(migrated);
+        if (normalized.changed.length > 0) {
+          db.teamChannelLinks.bulkPut(normalized.changed).catch(() => {});
+        }
+
         set((s) => ({
-          links: migrated,
-          teamIndex: buildTeamIndex(migrated, s.teamIndex),
+          links: normalized.links,
+          teamIndex: buildTeamIndex(normalized.links, s.teamIndex),
           loaded: true,
           loading: false,
         }));
@@ -182,10 +228,10 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       priority = existingTeamLinks.length;
     }
 
-    const id = linkId(input.league_id, input.team_id, input.stream_id);
+    const prior = existingIdx !== -1 ? existingTeamLinks[existingIdx] : undefined;
     const link: TeamChannelLink = {
-      id,
-      league_id: input.league_id,
+      id: prior?.id ?? linkId(input.league_id, input.team_id, input.stream_id),
+      league_id: prior?.league_id ?? input.league_id,
       team_id: input.team_id,
       stream_id: input.stream_id,
       channel_name: input.channel_name,
@@ -212,7 +258,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
 
     set((s) => {
       const next = [
-        ...s.links.filter((l) => !(l.league_id === input.league_id && l.team_id === input.team_id)),
+        ...s.links.filter((l) => !(isSameTeam(l, input.league_id, input.team_id))),
         ...normalized,
       ];
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
@@ -226,10 +272,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     const existingLink = existingTeamLinks.find((l) => l.stream_id === input.stream_id);
     const others = existingTeamLinks.filter((l) => l.stream_id !== input.stream_id);
 
-    const id = linkId(input.league_id, input.team_id, input.stream_id);
     const link: TeamChannelLink = {
-      id,
-      league_id: input.league_id,
+      id: existingLink?.id ?? linkId(input.league_id, input.team_id, input.stream_id),
+      league_id: existingLink?.league_id ?? input.league_id,
       team_id: input.team_id,
       stream_id: input.stream_id,
       channel_name: input.channel_name,
@@ -262,7 +307,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
 
     set((s) => {
       const next = [
-        ...s.links.filter((l) => !(l.league_id === input.league_id && l.team_id === input.team_id)),
+        ...s.links.filter((l) => !(isSameTeam(l, input.league_id, input.team_id))),
         ...normalized,
       ];
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
@@ -272,14 +317,17 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
   unlinkTeamChannel: async (leagueId, teamId, streamId) => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
-    const id = linkId(leagueId, teamId, streamId);
+    const ids = new Set([linkId(leagueId, teamId, streamId)]);
+    for (const l of get().links) {
+      if (isSameTeam(l, leagueId, teamId) && l.stream_id === streamId) ids.add(l.id);
+    }
     const legacyId = `${leagueId}:${teamId}`;
 
-    await db.teamChannelLinks.delete(id).catch(() => {});
+    for (const id of ids) await db.teamChannelLinks.delete(id).catch(() => {});
     await db.teamChannelLinks.delete(legacyId).catch(() => {});
 
     const remainingForTeam = get()
-      .links.filter((l) => l.league_id === leagueId && l.team_id === teamId && l.stream_id !== streamId)
+      .links.filter((l) => isSameTeam(l, leagueId, teamId) && l.stream_id !== streamId)
       .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
       .map((l, idx) => ({ ...l, priority: idx }));
 
@@ -289,7 +337,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
 
     set((s) => {
       const next = [
-        ...s.links.filter((l) => !(l.league_id === leagueId && l.team_id === teamId)),
+        ...s.links.filter((l) => !(isSameTeam(l, leagueId, teamId))),
         ...remainingForTeam,
       ];
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
@@ -299,13 +347,13 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
   unlinkTeam: async (leagueId, teamId) => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
-    const toDelete = get().links.filter((l) => l.league_id === leagueId && l.team_id === teamId);
+    const toDelete = get().links.filter((l) => isSameTeam(l, leagueId, teamId));
     for (const l of toDelete) {
       await db.teamChannelLinks.delete(l.id).catch(() => {});
     }
     await db.teamChannelLinks.delete(`${leagueId}:${teamId}`).catch(() => {});
     set((s) => {
-      const next = s.links.filter((l) => !(l.league_id === leagueId && l.team_id === teamId));
+      const next = s.links.filter((l) => !(isSameTeam(l, leagueId, teamId)));
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
   },
@@ -342,7 +390,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
 
     set((s) => {
       const next = [
-        ...s.links.filter((l) => !(l.league_id === leagueId && l.team_id === teamId)),
+        ...s.links.filter((l) => !(isSameTeam(l, leagueId, teamId))),
         ...reordered,
       ];
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
@@ -375,7 +423,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
 
     set((s) => {
       const next = [
-        ...s.links.filter((l) => !(l.league_id === leagueId && l.team_id === teamId)),
+        ...s.links.filter((l) => !(isSameTeam(l, leagueId, teamId))),
         ...reordered,
       ];
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
@@ -404,7 +452,7 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     // Never auto-link teams that already have a link — re-running auto-link must
     // not create a duplicate "primary" alongside an existing one.
     const alreadyLinked = new Set(
-      get().links.filter((l) => l.league_id === leagueId).map((l) => l.team_id)
+      get().links.filter((l) => teamScope(l.league_id) === teamScope(leagueId)).map((l) => l.team_id)
     );
     const unlinkedTeams = teams.filter((t) => !alreadyLinked.has(t.id));
 
