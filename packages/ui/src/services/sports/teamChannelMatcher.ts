@@ -1,10 +1,4 @@
-/**
- * Team → Channel matcher.
- *
- * Maps sports teams to provider channels so a game can be watched with one tap.
- * Supports configurable matching strategy (Full City + Team, Smart Match, Nicknames)
- * and source / category scoping per league.
- */
+/* moved to COMMENTS.md (was line 1) */
 
 import { db } from '../../db';
 import type { StoredChannel } from '../../db';
@@ -27,10 +21,7 @@ export function parseCategoryIds(raw: string | string[] | number[] | undefined):
 
 export { normalizeText };
 
-/**
- * Known city/location prefixes used in major sports team names.
- * Multi-word prefixes must be listed before single-word ones so they match greedily.
- */
+/* moved to COMMENTS.md (was line 30) */
 export const TEAM_CITY_PREFIXES: string[] = [
   'San Francisco', 'Golden State', 'New England', 'Tampa Bay', 'Green Bay',
   'Kansas City', 'Oklahoma City', 'New York City', 'New York', 'New Orleans', 'Los Angeles',
@@ -309,6 +300,8 @@ export interface TeamChannelCandidate {
   score: number; // 0..1
   reason: 'name' | 'alias' | 'nickname';
   matchedTerm: string;
+  /** The club's own TV channel (LFC TV, MUTV, Chelsea TV): the best fixed link for a team. */
+  clubChannel?: boolean;
 }
 
 export interface TeamLinkSuggestion {
@@ -326,162 +319,240 @@ export interface LeagueMatchResult {
   reviewable: TeamLinkSuggestion[];
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/* moved to COMMENTS.md (was line 331) */
+export function channelTokens(text: string | null | undefined): string[] {
+  if (!text) return [];
+  return text
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .split(/[^\p{L}\p{N}+]+/u)
+    .filter(Boolean);
 }
 
-/** Whole-word match so "Knicks" never matches "Knicksborough". */
-function containsWholeWord(haystack: string, word: string): boolean {
-  if (!haystack || !word) return false;
-  const re = new RegExp(`(^|[^a-z0-9])${escapeRegExp(word)}([^a-z0-9]|$)`, 'i');
-  return re.test(haystack);
+/** Drops a short provider/country tag such as "UK:", "VIP:", "AT&T:" or "NO|". */
+function stripProviderPrefix(name: string): string {
+  return name.replace(/^[^:|]{1,12}[:|]\s*/, '');
 }
 
-function tokensMatch(haystack: string, tokens: string[]): boolean {
-  return tokens.length > 0 && tokens.every((t) => containsWholeWord(haystack, t));
-}
-
-function nicknameTokens(team: SportsTeam): string[] {
-  const nick = normalizeText(stripCityPrefix(team.name)) || normalizeText(team.name);
-  const tokens = nick.split(/\s+/).filter((t) => t.length >= 3);
-  if (tokens.length === 1 && tokens[0].length < 4) return [];
-  return tokens;
-}
-
-function cityTokens(team: SportsTeam): string[] {
-  const { city } = splitTeamName(team.name);
-  if (!city) return [];
-  return normalizeText(city).split(/\s+/).filter((t) => t.length >= 2);
-}
-
-const GENERIC_CHANNEL_WORDS = new Set([
-  'hd', 'fhd', 'uhd', '4k', '8k', 'sd', 'tv', 'ch', 'channel', 'net', 'network',
-  'us', 'usa', 'uk', 'live', 'premium', 'feed', 'stream', 'sports', 'sport',
+/** Words that say nothing about which team a channel is for (quality, feed and league tags). */
+const NEUTRAL_CHANNEL_WORDS = new Set([
+  'hd', 'fhd', 'uhd', 'sd', 'hq', '4k', '8k', 'raw', 'hevc', 'h264', 'h265', 'fps', '50fps', '60fps',
+  'vip', 'plus', 'backup', 'alt', 'multi', 'audio', 'dolby', 'live', 'feed', 'stream', 'official',
+  'channel', 'network', 'tv', 'ppv', 'sport', 'sports', 'football', 'soccer',
+  'epl', 'premier', 'league', 'champ', 'championship', 'spfl', 'efl', 'mls', 'nba', 'nfl', 'nhl', 'mlb', 'wnba', 'ncaa',
 ]);
 
-function countExtraTokens(target: string, tokens: string[]): number {
-  const tokenSet = new Set(tokens);
-  let extra = 0;
-  for (const raw of target.split(/\s+/)) {
-    const word = raw.replace(/[^a-z0-9]/g, '');
-    if (!word) continue;
-    if (tokenSet.has(word)) continue;
-    if (GENERIC_CHANNEL_WORDS.has(word)) continue;
-    extra++;
-  }
-  return extra;
+/** League tags in a channel name that mark it as a team/sports channel. */
+const LEAGUE_TAGS = new Set([
+  'epl', 'premier', 'champ', 'championship', 'spfl', 'efl', 'l1', 'l2', 'mls', 'nba', 'nfl', 'nhl', 'mlb', 'wnba', 'ppv',
+]);
+
+const SPORTY_CATEGORY = /sport|football|soccer|futbol|ppv|epl|premier|league|liga|calcio|desporto|nba|nfl|nhl|mlb/i;
+
+/** Categories whose channels are never a team's live channel (24/7 loops, films, series, radio...). */
+const EXCLUDED_CATEGORY = /24\s*\/\s*7|movie|film|cinema|kino|series|serie|netflix|vod|kids|cartoon|reality|radio|music|muzik|documentar|entertainment/i;
+
+function isNeutralWord(word: string): boolean {
+  return word.length <= 2 || /^\d+$/.test(word) || NEUTRAL_CHANNEL_WORDS.has(word);
 }
 
-function hasConflictingCity(target: string, ownCityTokens: string[]): boolean {
-  const ownCityJoined = ownCityTokens.join(' ').toLowerCase();
-  for (const city of TEAM_CITY_PREFIXES) {
-    const cityNorm = normalizeText(city);
-    if (cityNorm === ownCityJoined || ownCityJoined.includes(cityNorm)) continue;
-    const cityWords = cityNorm.split(/\s+/);
-    if (cityWords.length > 0 && tokensMatch(target, cityWords)) {
-      return true;
-    }
+/** "##### UNITED KINGDOM #####" style rows are group separators, not channels. */
+export function isSeparatorChannel(name: string): boolean {
+  return /[#=*~]{3,}/.test(name) || !/\p{L}/u.test(name);
+}
+
+/* moved to COMMENTS.md (was line 378) */
+export function isEventChannel(name: string): boolean {
+  const n = name.normalize('NFKD').toLowerCase();
+  return (
+    /\p{L}\s+(?:v|vs|vs\.|versus|x|@)\s+\p{L}/u.test(n) ||
+    /(^|\D)\d{1,2}[:.]\d{2}(\D|$)/.test(n) ||
+    /\d{4}-\d{2}-\d{2}/.test(n) ||
+    /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/.test(n)
+  );
+}
+
+/** True when the channel can never be a fixed team link (separator, event, 24/7, film/series, radio). */
+export function isExcludedTeamChannel(name: string, categoryText = ''): boolean {
+  if (isSeparatorChannel(name) || isEventChannel(name)) return true;
+  if (/24\s*\/\s*7/.test(name) || /\bradio\b/i.test(name)) return true;
+  return EXCLUDED_CATEGORY.test(categoryText);
+}
+
+/** Club TV channels whose names do not contain the club name. Keys are normalized team names. */
+const CLUB_CHANNEL_ALIASES: Record<string, string[]> = {
+  liverpool: ['lfc tv', 'lfctv'],
+  'manchester united': ['mutv'],
+  'manchester city': ['city+', 'man city tv'],
+  'tottenham hotspur': ['spurs tv'],
+  'wolverhampton wanderers': ['wolves tv'],
+  barcelona: ['barca tv'],
+  internazionale: ['inter tv'],
+  'inter milan': ['inter tv'],
+  'ac milan': ['milan tv'],
+  'paris saint germain': ['psg tv'],
+  'borussia dortmund': ['bvb tv'],
+  'bayern munich': ['fc bayern tv'],
+};
+
+/** Trailing club words that can be dropped to get the short form a provider uses ("EPL LEEDS"). */
+const CLUB_SUFFIXES = new Set(['united', 'utd', 'city', 'town', 'county', 'hotspur', 'albion', 'wanderers', 'rovers', 'athletic', 'fc', 'afc']);
+
+/** Legal-form words before or after a club name ("AFC Bournemouth", "FK Bodø/Glimt", "Molde FK"). */
+const CLUB_FORM_WORDS = new Set(['fc', 'afc', 'cf', 'sc', 'fk', 'bk', 'sk', 'ik', 'il', 'if']);
+
+/** Places with more than one club, so the place alone never identifies a team. */
+const SHARED_CLUB_PLACES = new Set(['manchester', 'sheffield', 'bristol', 'nottingham', 'milan', 'madrid', 'london', 'glasgow', 'seville', 'lisbon', 'rome', 'turin']);
+
+/** Words that are never a team nickname on their own ("City", "United"...). */
+const GENERIC_NICKNAMES = new Set([...CLUB_SUFFIXES, 'real', 'sporting', 'inter', 'club', 'the', 'sc', 'cf']);
+
+type VariantKind = 'club' | 'full' | 'short' | 'core' | 'nickname';
+
+interface TeamVariant {
+  tokens: string[];
+  kind: VariantKind;
+}
+
+function teamTokenSet(team: SportsTeam): Set<string> {
+  return new Set([...channelTokens(team.name), ...channelTokens(team.shortName)]);
+}
+
+/** All the ways a provider may name this team's own channel, strongest first. */
+export function teamNameVariants(team: SportsTeam, config?: LeagueAutoLinkConfig): TeamVariant[] {
+  const mode = config?.matchMode || 'both';
+  const out: TeamVariant[] = [];
+  const seen = new Set<string>();
+  const add = (tokens: string[], kind: VariantKind) => {
+    if (tokens.length === 0) return;
+    const key = tokens.join(' ');
+    if (seen.has(key) || key.replace(/\s/g, '').length < 3) return;
+    seen.add(key);
+    out.push({ tokens, kind });
+  };
+  const withUtd = (tokens: string[]) => tokens.map((t) => (t === 'united' ? 'utd' : t));
+
+  const full = channelTokens(team.name);
+  const fullKey = full.join(' ');
+  for (const alias of CLUB_CHANNEL_ALIASES[fullKey] || []) add(channelTokens(alias), 'club');
+
+  add(full, 'full');
+  add(withUtd(full), 'full');
+  let trimmed = full;
+  while (trimmed.length > 1 && CLUB_FORM_WORDS.has(trimmed[0])) trimmed = trimmed.slice(1);
+  while (trimmed.length > 1 && CLUB_FORM_WORDS.has(trimmed[trimmed.length - 1])) trimmed = trimmed.slice(0, -1);
+  add(trimmed, 'full');
+
+  const short = channelTokens(team.shortName);
+  const shortUsable = short.length > 1 || (short.length === 1 && short[0].length >= 4 && !GENERIC_NICKNAMES.has(short[0]));
+  if (shortUsable && (mode !== 'full' || short.length > 1)) {
+    add(short, 'short');
+    add(withUtd(short), 'short');
   }
-  return false;
+  if (mode === 'full') return out;
+
+  let core = trimmed;
+  while (core.length > 1 && CLUB_SUFFIXES.has(core[core.length - 1])) core = core.slice(0, -1);
+  if (core.length < trimmed.length && !(core.length === 1 && SHARED_CLUB_PLACES.has(core[0]))) add(core, 'core');
+
+  const nick = channelTokens(extractTeamSearchTerms(team.name).nickname);
+  if (nick.length > 0 && nick.join(' ') !== fullKey && nick.every((t) => t.length >= 4 && !GENERIC_NICKNAMES.has(t))) {
+    add(nick, 'nickname');
+  }
+  return out;
+}
+
+/** City/club words of other teams; seeing one next to our name means the channel is someone else's. */
+const RIVAL_WORDS: string[][] = TEAM_CITY_PREFIXES.map((c) => channelTokens(c));
+
+function namesRival(extras: string[], own: Set<string>): boolean {
+  const extraSet = new Set(extras);
+  return RIVAL_WORDS.some((words) => words.every((w) => extraSet.has(w) && !own.has(w)));
+}
+
+function indexOfTokens(hay: string[], needle: string[]): number {
+  outer: for (let i = 0; i + needle.length <= hay.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+const KIND_SCORE: Record<VariantKind, number> = { club: 0.99, full: 0.97, short: 0.96, core: 0.95, nickname: 0.85 };
+
+function scoreText(text: string, team: SportsTeam, variants: TeamVariant[], sporty: boolean): { score: number; variant: TeamVariant } | null {
+  const tokens = channelTokens(stripProviderPrefix(text));
+  if (tokens.length === 0) return null;
+  const own = teamTokenSet(team);
+  const leagueTagged = sporty || tokens.some((t) => LEAGUE_TAGS.has(t));
+  let best: { score: number; variant: TeamVariant } | null = null;
+
+  for (const v of variants) {
+    const at = indexOfTokens(tokens, v.tokens);
+    if (at === -1) continue;
+    const rest = [...tokens.slice(0, at), ...tokens.slice(at + v.tokens.length)];
+    const extras = rest.filter((t) => !isNeutralWord(t));
+    if (namesRival(extras, own)) continue;
+
+    const followedByTv = tokens[at + v.tokens.length] === 'tv' || tokens[at + v.tokens.length] === 'tv+';
+    let kind = v.kind;
+    if (followedByTv && kind !== 'nickname') kind = 'club';
+    let score = KIND_SCORE[kind];
+    // A lone place or nickname ("LEEDS", "CHIEFS") only counts as the team's channel in a sports context.
+    const single = v.tokens.length === 1;
+    if ((kind === 'core' || (single && kind !== 'club')) && !leagueTagged) score -= 0.1;
+
+    if (single && extras.length > 0 && !leagueTagged) continue;
+    if (extras.length === 1) score -= 0.15;
+    else if (extras.length === 2) {
+      if (single) continue;
+      score -= 0.3;
+    } else if (extras.length > 2) continue;
+
+    if (!best || score > best.score) best = { score, variant: { ...v, kind } };
+  }
+  return best;
 }
 
 export function scoreChannelForTeam(
   channel: StoredChannel,
   team: SportsTeam,
-  config?: LeagueAutoLinkConfig
+  config?: LeagueAutoLinkConfig,
+  categoryText = ''
 ): TeamChannelCandidate | null {
-  const mode = config?.matchMode || 'both';
-  const full = normalizeText(team.name);
-  const short = normalizeText(team.shortName || '');
-  const name = normalizeText(channel.name);
-  const alias = normalizeText(channel.alias);
-  const nTokens = nicknameTokens(team);
-  const cTokens = cityTokens(team);
-  const allTokens = [...cTokens, ...nTokens];
+  if (isExcludedTeamChannel(channel.name || '', categoryText)) return null;
+  const variants = teamNameVariants(team, config);
+  if (variants.length === 0) return null;
+  const sporty = SPORTY_CATEGORY.test(categoryText);
 
-  // Exact name matches are near-certain.
-  if (full && name === full) return { channel, score: 1, reason: 'name', matchedTerm: team.name };
-  if (full && alias && alias === full) return { channel, score: 0.98, reason: 'alias', matchedTerm: team.name };
-  if (short && (name === short || (alias && alias === short))) {
-    return { channel, score: 0.95, reason: 'name', matchedTerm: team.shortName || '' };
-  }
+  const byName = scoreText(channel.name || '', team, variants, sporty);
+  const byAlias = channel.alias ? scoreText(channel.alias, team, variants, sporty) : null;
+  const hit = byAlias && (!byName || byAlias.score > byName.score) ? byAlias : byName;
+  if (!hit) return null;
 
-  let target: string | null = null;
-  let isFullMatch = false;
-
-  // 1. Check for full City + Nickname match
-  if (allTokens.length > 0 && tokensMatch(name, allTokens)) {
-    target = name;
-    isFullMatch = true;
-  } else if (allTokens.length > 0 && alias && tokensMatch(alias, allTokens)) {
-    target = alias;
-    isFullMatch = true;
-  }
-
-  // 2. Strict Full-Name Mode ('full'): MUST contain both city and nickname tokens (if city exists)
-  if (mode === 'full') {
-    if (cTokens.length > 0 && !isFullMatch) {
-      return null;
-    }
-    if (!target) {
-      if (nTokens.length > 0 && tokensMatch(name, nTokens)) target = name;
-      else if (nTokens.length > 0 && alias && tokensMatch(alias, nTokens)) target = alias;
-    }
-    if (!target) return null;
-
-    if (hasConflictingCity(target, cTokens)) return null;
-
-    const extra = countExtraTokens(target, allTokens);
-    let score = isFullMatch ? 0.95 : 0.88;
-    if (extra <= 1) score = Math.min(0.98, score + 0.03);
-    else if (extra === 2) score = Math.max(0.75, score - 0.1);
-    else score = Math.max(0.55, score - 0.25);
-
-    return { channel, score, reason: isFullMatch ? 'name' : 'nickname', matchedTerm: team.name };
-  }
-
-  // 3. Smart Match ('both'): Prioritizes full name, allows distinct nicknames if no city conflict
-  if (isFullMatch && target) {
-    if (hasConflictingCity(target, cTokens)) return null;
-    const extra = countExtraTokens(target, allTokens);
-    let score = 0.94;
-    if (extra <= 1) score = 0.98;
-    else if (extra === 2) score = 0.88;
-    else score = 0.75;
-    return { channel, score, reason: 'name', matchedTerm: team.name };
-  }
-
-  // Fallback to Nickname match
-  if (nTokens.length > 0 && tokensMatch(name, nTokens)) target = name;
-  else if (nTokens.length > 0 && alias && tokensMatch(alias, nTokens)) target = alias;
-  if (!target) return null;
-
-  if (mode === 'both' && cTokens.length > 0 && hasConflictingCity(target, cTokens)) {
-    return null;
-  }
-
-  const distinct = nTokens.length === 1 && nTokens[0].length >= 4;
-  let score = distinct ? 0.85 : 0.72;
-
-  const lowered = target.toLowerCase();
-  if (/\bvs\b|\bversus\b|@|\bat\b/.test(lowered)) {
-    score = 0.3;
-  } else {
-    const extra = countExtraTokens(target, nTokens);
-    if (extra <= 1) score = Math.min(0.92, score + 0.04);
-    else if (extra === 2) score = Math.max(0.58, score - 0.16);
-    else score = Math.max(0.4, score - 0.32);
-  }
-
-  return { channel, score, reason: 'nickname', matchedTerm: nTokens.join(' ') };
+  const reason: TeamChannelCandidate['reason'] =
+    hit.variant.kind === 'nickname' ? 'nickname' : hit === byAlias ? 'alias' : 'name';
+  return {
+    channel,
+    score: Math.round(hit.score * 100) / 100,
+    reason,
+    matchedTerm: hit.variant.tokens.join(' '),
+    clubChannel: hit.variant.kind === 'club',
+  };
 }
+
+/** Only a near-certain team channel is linked without review. */
+export const AUTO_LINK_MIN_SCORE = 0.95;
 
 export function shouldAutoAssign(candidates: TeamChannelCandidate[]): boolean {
   const best = candidates[0];
-  if (!best) return false;
-  if (best.score >= 0.95) return true;
-  const second = candidates[1];
-  return best.score >= 0.82 && (!second || best.score - second.score >= 0.2);
+  return !!best && best.score >= AUTO_LINK_MIN_SCORE;
+}
+
+function compareCandidates(a: TeamChannelCandidate, b: TeamChannelCandidate): number {
+  return b.score - a.score || Number(!!b.clubChannel) - Number(!!a.clubChannel);
 }
 
 async function getEnabledSourceIds(): Promise<string[]> {
@@ -515,80 +586,18 @@ export async function getTeamChannelSuggestions(
 ): Promise<TeamChannelCandidate[]> {
   const enabledSourceIds = await getEnabledSourceIds();
   if (enabledSourceIds.length === 0) return [];
-  return findCandidatesForTeam(team, enabledSourceIds, config);
+  const byTeam = await findCandidatesForTeams([team], enabledSourceIds, config, 50);
+  return byTeam.get(team.id) || [];
 }
 
-/** The normalized term used to pre-filter channels for a team. */
-function teamSearchTerm(team: SportsTeam, config?: LeagueAutoLinkConfig): string {
-  const mode = config?.matchMode || 'both';
-  if (mode === 'full') return normalizeText(team.name);
-  return normalizeText(stripCityPrefix(team.name)) || normalizeText(team.name);
-}
-
-async function findCandidatesForTeam(
-  team: SportsTeam,
-  enabledSourceIds: string[],
-  config?: LeagueAutoLinkConfig
-): Promise<TeamChannelCandidate[]> {
-  let targetSourceIds = enabledSourceIds;
-  if (config?.sourceIds && config.sourceIds.length > 0) {
-    targetSourceIds = enabledSourceIds.filter((id) => config.sourceIds!.includes(id));
-    if (targetSourceIds.length === 0) return [];
+/** LIKE terms that pre-filter channels for a team: the longest word of every name variant. */
+function teamPrefilterTerms(team: SportsTeam, config?: LeagueAutoLinkConfig): string[] {
+  const terms = new Set<string>();
+  for (const v of teamNameVariants(team, config)) {
+    const longest = [...v.tokens].sort((a, b) => b.length - a.length)[0];
+    if (longest && longest.length >= 3) terms.add(longest);
   }
-
-  const words = teamSearchTerm(team, config).split(/\s+/).filter((w) => w.length >= 2);
-  if (words.length === 0) return [];
-
-  const sourcePlaceholders = targetSourceIds.map(() => '?').join(',');
-  const nameClause = buildSearchQueryClauses('c.name', words.join(' '));
-  const aliasClause = buildSearchQueryClauses('c.alias', words.join(' '));
-
-  let rows: StoredChannel[] = [];
-
-  if (config?.categoryIds && config.categoryIds.length > 0) {
-    const catPlaceholders = config.categoryIds.map(() => '?').join(',');
-    const sql = `SELECT DISTINCT c.* FROM channels c CROSS JOIN json_each(c.category_ids) AS cat
-                 WHERE (c.enabled IS NULL OR c.enabled != 0)
-                   AND c.source_id IN (${sourcePlaceholders})
-                   AND cat.value IN (${catPlaceholders})
-                   AND (( ${nameClause.sql} ) OR ( ${aliasClause.sql} ))
-                 LIMIT 500`;
-    rows = await db.query<StoredChannel>(sql, [
-      ...targetSourceIds,
-      ...config.categoryIds,
-      ...nameClause.params,
-      ...aliasClause.params,
-    ]);
-  } else {
-    const sql = `SELECT c.* FROM channels c
-                 WHERE (c.enabled IS NULL OR c.enabled != 0)
-                   AND c.source_id IN (${sourcePlaceholders})
-                   AND (( ${nameClause.sql} ) OR ( ${aliasClause.sql} ))
-                 LIMIT 500`;
-    rows = await db.query<StoredChannel>(sql, [
-      ...targetSourceIds,
-      ...nameClause.params,
-      ...aliasClause.params,
-    ]);
-  }
-
-  if (rows.length === 0) return [];
-
-  const candidates: TeamChannelCandidate[] = [];
-  for (const ch of rows) {
-    if (config?.categoryIds && config.categoryIds.length > 0) {
-      const chCatIds = parseCategoryIds(ch.category_ids);
-      if (!chCatIds.some((id: string) => config.categoryIds!.includes(id))) {
-        continue;
-      }
-    }
-
-    const c = scoreChannelForTeam(ch, team, config);
-    if (c) candidates.push(c);
-  }
-
-  candidates.sort((a, b) => b.score - a.score);
-  return candidates;
+  return [...terms];
 }
 
 /** Build one OR-of-all-teams LIKE clause so a whole league can be matched in a single query. */
@@ -598,9 +607,7 @@ function buildUnionMatchClause(
 ): { sql: string; params: string[] } {
   const uniqueWords = new Set<string>();
   for (const team of teams) {
-    for (const w of teamSearchTerm(team, config).split(/\s+/)) {
-      if (w.length >= 2) uniqueWords.add(w);
-    }
+    for (const w of teamPrefilterTerms(team, config)) uniqueWords.add(w);
   }
 
   const clauses: string[] = [];
@@ -617,11 +624,25 @@ function buildUnionMatchClause(
   return { sql: clauses.join(' OR '), params };
 }
 
-/** Fetch candidate channels for an entire league in a single query, then score per team in JS. */
+/** Category names by id for the given sources, so 24/7, film and radio groups can be skipped. */
+async function loadCategoryNames(sourceIds: string[]): Promise<Map<string, string>> {
+  try {
+    const rows = await db.query<{ category_id: string | number; category_name: string }>(
+      `SELECT category_id, category_name FROM categories WHERE source_id IN (${sourceIds.map(() => '?').join(',')})`,
+      sourceIds
+    );
+    return new Map(rows.map((r) => [String(r.category_id), r.category_name || '']));
+  } catch {
+    return new Map();
+  }
+}
+
+/** Fetch candidate channels for a set of teams in a single query, then score per team in JS. */
 async function findCandidatesForTeams(
   teams: SportsTeam[],
   enabledSourceIds: string[],
-  config?: LeagueAutoLinkConfig
+  config?: LeagueAutoLinkConfig,
+  perTeam = 8
 ): Promise<Map<string, TeamChannelCandidate[]>> {
   const result = new Map<string, TeamChannelCandidate[]>();
 
@@ -650,7 +671,7 @@ async function findCandidatesForTeams(
          AND c.source_id IN (${sourcePlaceholders})
          AND cat.value IN (${catPlaceholders})
          AND (${union.sql})
-       LIMIT 1000`,
+       LIMIT 5000`,
       [...targetSourceIds, ...config.categoryIds, ...union.params]
     );
   } else {
@@ -659,23 +680,30 @@ async function findCandidatesForTeams(
        WHERE (c.enabled IS NULL OR c.enabled != 0)
          AND c.source_id IN (${sourcePlaceholders})
          AND (${union.sql})
-       LIMIT 1000`,
+       LIMIT 5000`,
       [...targetSourceIds, ...union.params]
     );
   }
 
+  const categoryNames = rows.length > 0 ? await loadCategoryNames(targetSourceIds) : new Map<string, string>();
+  const scored = rows
+    .filter((ch) => {
+      if (!config?.categoryIds || config.categoryIds.length === 0) return true;
+      return parseCategoryIds(ch.category_ids).some((id: string) => config.categoryIds!.includes(id));
+    })
+    .map((ch) => ({
+      ch,
+      categoryText: parseCategoryIds(ch.category_ids).map((id) => categoryNames.get(id) || '').join(' | '),
+    }));
+
   for (const team of teams) {
     const candidates: TeamChannelCandidate[] = [];
-    for (const ch of rows) {
-      if (config?.categoryIds && config.categoryIds.length > 0) {
-        const chCatIds = parseCategoryIds(ch.category_ids);
-        if (!chCatIds.some((id: string) => config.categoryIds!.includes(id))) continue;
-      }
-      const c = scoreChannelForTeam(ch, team, config);
+    for (const { ch, categoryText } of scored) {
+      const c = scoreChannelForTeam(ch, team, config, categoryText);
       if (c) candidates.push(c);
     }
-    candidates.sort((a, b) => b.score - a.score);
-    result.set(team.id, candidates.slice(0, 8));
+    candidates.sort(compareCandidates);
+    result.set(team.id, candidates.slice(0, perTeam));
   }
 
   return result;

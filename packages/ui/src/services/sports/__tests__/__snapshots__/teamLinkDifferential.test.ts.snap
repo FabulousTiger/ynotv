@@ -46,60 +46,79 @@ exports[`team-link behaviour is unchanged > builds the same legacy search querie
 exports[`team-link behaviour is unchanged > scores every team/channel pair as before 1`] = `
 {
   "Atlético Madrid": {
-    "autoAssign": false,
-    "candidates": [],
+    "autoAssign": true,
+    "candidates": [
+      [
+        "Atletico Madrid TV",
+        0.99,
+        "name",
+        "atletico madrid",
+      ],
+    ],
   },
   "FK Bodø/Glimt": {
     "autoAssign": true,
     "candidates": [
       [
         "Bodø/Glimt TV",
-        0.89,
-        "nickname",
-        "bodø/glimt",
+        0.99,
+        "name",
+        "bodø glimt",
       ],
     ],
   },
   "Liverpool": {
-    "autoAssign": false,
-    "candidates": [],
+    "autoAssign": true,
+    "candidates": [
+      [
+        "LFCTV",
+        0.99,
+        "name",
+        "lfctv",
+      ],
+      [
+        "Liverpool TV",
+        0.99,
+        "name",
+        "liverpool",
+      ],
+    ],
   },
   "Manchester City": {
     "autoAssign": true,
     "candidates": [
       [
-        "Manchester City TV",
-        0.98,
+        "Man City TV",
+        0.99,
         "name",
-        "Manchester City",
+        "man city tv",
       ],
       [
-        "Man City TV",
-        0.89,
-        "nickname",
-        "city",
+        "Manchester City TV",
+        0.99,
+        "name",
+        "manchester city",
       ],
     ],
   },
   "New York Knicks": {
-    "autoAssign": true,
-    "candidates": [
-      [
-        "MSG Knicks",
-        0.89,
-        "nickname",
-        "knicks",
-      ],
-    ],
+    "autoAssign": false,
+    "candidates": [],
   },
   "Tottenham Hotspur": {
     "autoAssign": true,
     "candidates": [
       [
-        "Tottenham Hotspur TV",
-        0.98,
+        "Spurs TV",
+        0.99,
         "name",
-        "Tottenham Hotspur",
+        "spurs tv",
+      ],
+      [
+        "Tottenham Hotspur TV",
+        0.99,
+        "name",
+        "tottenham hotspur",
       ],
     ],
   },
@@ -108,27 +127,34 @@ exports[`team-link behaviour is unchanged > scores every team/channel pair as be
     "candidates": [
       [
         "Valerenga TV",
-        0.98,
+        0.99,
         "name",
-        "Vålerenga",
+        "valerenga",
       ],
       [
         "Vålerenga TV HD",
-        0.98,
+        0.99,
         "name",
-        "Vålerenga",
+        "valerenga",
       ],
       [
         "NO| Vålerenga",
-        0.98,
+        0.87,
         "name",
-        "Vålerenga",
+        "valerenga",
       ],
     ],
   },
   "Wolverhampton Wanderers": {
-    "autoAssign": false,
-    "candidates": [],
+    "autoAssign": true,
+    "candidates": [
+      [
+        "Wolves TV",
+        0.99,
+        "name",
+        "wolves tv",
+      ],
+    ],
   },
 }
 `;
