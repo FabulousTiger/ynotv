@@ -173,7 +173,7 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   if (!head && !canadaEnglish && bare && catRegion && code(bare[1]) === catRegion) raw = raw.slice(bare[0].length);
 
   // "V SPORT 1 LIVE" is V Sport Live 1, another channel than V Sport 1.
-  const words = foldName(raw).replace(/\bsport (\d+) live\b/, 'sport live $1').split(' ').filter(Boolean);
+  const words = foldName(raw).replace(/^v sport (\d+) live\b/, 'v sport live $1').split(' ').filter(Boolean);
   const tail: string[] = [];
   const popTail = () => {
     while (words.length > 1 && TAIL_WORDS.has(words[words.length - 1])) tail.push(words.pop()!);

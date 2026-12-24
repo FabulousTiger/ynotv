@@ -197,6 +197,11 @@ describe('provider prefixes and spellings', () => {
     expect(p('NO: V SPORT 1 HD').base).toBe('v sport 1');
   });
 
+  it('keeps "TV 2 SPORT 1 LIVE" and "TNT SPORT 1 LIVE" as their numbered channel', () => {
+    expect(p('NO: TV 2 SPORT 1 LIVE').base).toBe(p('NO: TV 2 SPORT 1').base);
+    expect(p('UK: TNT SPORT 1 LIVE').base).toBe(p('UK: TNT SPORT 1').base);
+  });
+
   it('lets an "AT|" category win over an "AUS|" name prefix', () => {
     const l = p('AUS| ORF 1 FHD', 'AT| AUSTRIA');
     expect([l.regions, channelLanguage(l, 'AT| AUSTRIA')]).toEqual([['at'], 'at']);

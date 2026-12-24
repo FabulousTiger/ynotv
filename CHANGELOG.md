@@ -56,6 +56,7 @@
 - **Sports: language tags follow a provider sync** - A channel renamed from `DE: Eurosport 1` to `UK: Eurosport 1`, or a renamed category, gets its new country right away instead of keeping the old one until the channel count changes.
 - **Search & probe panel: English only hides other languages** - French, Spanish, German and other foreign match rows no longer stay under the English (or Norwegian, Scandinavian) chip; only rows whose language is unknown stay.
 - **Sports: `SKY-SPORTS: 1` and `TNT-SPORTS: 1` stay apart** - A brand written with a hyphen is read as the channel name instead of a provider prefix, so the two are no longer grouped as one station called `1`.
+- **Sports: `TV 2 SPORT 1 LIVE` and `TNT SPORT 1 LIVE` keep their guide and listing** - Only V Sport has a separate `Live` channel; other channels ending in `LIVE` are the numbered channel.
 
 ## v2.5.8-beta.1 (fork build)
 
