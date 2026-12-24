@@ -2,14 +2,27 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Map-backed fake of the team_channel_links table, seeded with rows saved before cross-competition merging.
 const table = new Map<string, any>();
+const hooks: { afterRead?: () => void; beforeDelete?: (id: string) => Promise<void> } = {};
 vi.mock('../../db', () => ({
   db: {
     teamChannelLinks: {
-      toArray: async () => [...table.values()].map((r) => ({ ...r })),
+      toArray: async () => {
+        const rows = [...table.values()].map((r) => ({ ...r }));
+        const after = hooks.afterRead;
+        hooks.afterRead = undefined;
+        after?.();
+        return rows;
+      },
       bulkPut: async (rows: any[]) => { for (const r of rows) table.set(r.id, { ...r }); },
       put: async (r: any) => { table.set(r.id, { ...r }); },
-      delete: async (id: string) => { table.delete(id); },
+      delete: async (id: string) => { await hooks.beforeDelete?.(id); table.delete(id); },
     },
+  },
+  // Same effect as the two SQL statements: move only a row that still exists, never over a canonical one.
+  migrateLegacyTeamLink: async (legacyId: string, canonicalId: string) => {
+    const r = table.get(legacyId);
+    if (r && !table.has(canonicalId)) table.set(canonicalId, { ...r, id: canonicalId });
+    table.delete(legacyId);
   },
 }));
 vi.mock('../../services/sports', () => ({ getLeagueTeams: vi.fn() }));
@@ -178,5 +191,15 @@ describe('legacy row migration', () => {
     expect(table.has('nba:9')).toBe(false);
     expect(table.get('nba:9:B')?.priority).toBe(1);
     expect(getTeamLinks(state().links, 'nba', '9').map((l) => [l.stream_id, l.priority])).toEqual([['A', 0], ['B', 1]]);
+  });
+
+  it('a playlist removed after the migration read does not bring its legacy link back', async () => {
+    table.set('nba:11', { ...row('nba', '11', 'P', 0, 50), id: 'nba:11', source_id: 'gone' });
+    hooks.afterRead = () => table.delete('nba:11'); // playlist removal lands right after the read
+    await restart();
+    expect(table.has('nba:11:P')).toBe(false);
+    expect(view('nba', '11')).toEqual([]);
+    await restart();
+    expect(view('nba', '11')).toEqual([]);
   });
 });

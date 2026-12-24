@@ -7,7 +7,7 @@
  */
 
 import { create } from 'zustand';
-import { db } from '../db';
+import { db, migrateLegacyTeamLink } from '../db';
 import type { TeamChannelLink } from '../db';
 import { getLeagueTeams } from '../services/sports';
 import { AUTO_LINK_MIN_SCORE, matchTeamsToChannels, type TeamLinkSuggestion } from '../services/sports/teamChannelMatcher';
@@ -187,24 +187,21 @@ function withOwnRows(links: TeamChannelLink[], leagueId: string, teamId: string,
 
 /** Reads every row, moving legacy `${league_id}:${team_id}` ids to the per-stream id. Saved priorities are kept. */
 async function readLinks(): Promise<TeamChannelLink[]> {
-  const rawLinks = await db.teamChannelLinks.toArray();
   const isLegacy = (l: TeamChannelLink) => l.id === `${l.league_id}:${l.team_id}` && !!l.stream_id;
+  let rawLinks = await db.teamChannelLinks.toArray();
+  const legacy = rawLinks.filter(isLegacy);
+  // The database moves each legacy row only while it still exists; then read what it holds now.
+  for (const l of legacy) {
+    await migrateLegacyTeamLink(l.id, linkId(l.league_id, l.team_id, l.stream_id)).catch((err) =>
+      console.warn('[TeamChannelLinks] Could not migrate legacy link:', err)
+    );
+  }
+  if (legacy.length > 0) rawLinks = await db.teamChannelLinks.toArray();
   const byId = new Map<string, TeamChannelLink>();
   for (const l of rawLinks) if (!isLegacy(l)) byId.set(l.id, { ...l, priority: l.priority ?? 0 });
-  // A canonical row wins over its legacy copy; only missing ones are migrated, saved before the legacy row goes.
   for (const l of rawLinks) {
-    if (!isLegacy(l)) continue;
-    const id = linkId(l.league_id, l.team_id, l.stream_id);
-    if (!byId.has(id)) {
-      const updated: TeamChannelLink = { ...l, id, priority: l.priority ?? 0 };
-      byId.set(id, updated);
-      try {
-        await db.teamChannelLinks.put(updated);
-      } catch {
-        continue; // keep the legacy row when the migrated copy could not be saved
-      }
-    }
-    await db.teamChannelLinks.delete(l.id).catch(() => {});
+    const id = isLegacy(l) ? linkId(l.league_id, l.team_id, l.stream_id) : l.id;
+    if (!byId.has(id)) byId.set(id, { ...l, id, priority: l.priority ?? 0 }); // migration failed
   }
   return [...byId.values()];
 }

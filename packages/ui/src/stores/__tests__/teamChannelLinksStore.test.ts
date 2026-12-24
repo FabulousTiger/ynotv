@@ -16,6 +16,7 @@ vi.mock('../../db', () => ({
       delete: (...args: unknown[]) => deleteMock(...args),
     },
   },
+  migrateLegacyTeamLink: async () => {},
 }));
 
 // getLeagueTeams / matchTeamsToChannels are only used by autoLinkLeague, which

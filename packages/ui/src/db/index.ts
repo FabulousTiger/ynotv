@@ -1951,6 +1951,18 @@ export function buildClearSourceStatements(sourceId: string): { sql: string; arg
   ];
 }
 
+/** Moves a legacy `${league}:${team}` link to `canonicalId` in single statements, so a concurrent delete wins. */
+export async function migrateLegacyTeamLink(legacyId: string, canonicalId: string): Promise<void> {
+  const dbInstance = await (db as any).dbPromise;
+  await dbInstance.execute(
+    `UPDATE team_channel_links SET id = $2
+      WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM team_channel_links WHERE id = $2)`,
+    [legacyId, canonicalId]
+  );
+  // Still there only when a canonical row already existed; that row wins.
+  await dbInstance.execute('DELETE FROM team_channel_links WHERE id = $1', [legacyId]);
+}
+
 // Helper to clear all data for a source (before re-sync or on delete)
 export async function clearSourceData(sourceId: string): Promise<void> {
   // Use raw SQL deletes for better performance and fewer events
