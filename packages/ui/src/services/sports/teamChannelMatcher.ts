@@ -321,6 +321,12 @@ export interface LeagueMatchResult {
 
 /* moved to COMMENTS.md (was line 331) */
 export function channelTokens(text: string | null | undefined): string[] {
+  // ø and æ have no decomposition, so they are folded by hand (Bodø/Brøndby match BODO/BRONDBY).
+  return rawTokens(text).map((t) => t.replace(/ø/g, 'o').replace(/æ/g, 'ae'));
+}
+
+/** channelTokens without the ø/æ folding, for LIKE terms that must still find names written with ø. */
+function rawTokens(text: string | null | undefined): string[] {
   if (!text) return [];
   return text
     .normalize('NFKD')
@@ -596,6 +602,9 @@ function teamPrefilterTerms(team: SportsTeam, config?: LeagueAutoLinkConfig): st
   for (const v of teamNameVariants(team, config)) {
     const longest = [...v.tokens].sort((a, b) => b.length - a.length)[0];
     if (longest && longest.length >= 3) terms.add(longest);
+  }
+  for (const name of [team.name, team.shortName]) {
+    for (const t of rawTokens(name)) if (/[øæ]/.test(t)) terms.add(t);
   }
   return [...terms];
 }
