@@ -21,7 +21,7 @@ export interface BroadcasterDef {
 
 export const BROADCASTERS: BroadcasterDef[] = [
   { id: 'viaplay-no', name: 'Viaplay', country: 'no', channelPatterns: ['v sport', 'vsport', 'viaplay'], listingNames: ['viaplay', 'v sport'] },
-  { id: 'tv2-no', name: 'TV 2', country: 'no', channelPatterns: ['tv 2 sport', 'tv2 sport', 'tv 2 play', 'tv2 play'], listingNames: ['tv 2', 'tv2'] },
+  { id: 'tv2-no', name: 'TV 2', country: 'no', channelPatterns: ['tv 2 sport', 'tv2 sport', 'tv 2 play', 'tv2 play', 'tv 2 direkte', 'tv2 direkte'], listingNames: ['tv 2', 'tv2'] },
   { id: 'dazn-no', name: 'DAZN', country: 'no', channelPatterns: ['dazn'], listingNames: ['dazn'] },
   { id: 'disney-no', name: 'Disney+', country: 'no', channelPatterns: ['disney plus'], listingNames: ['disney'] },
   { id: 'tv3-no', name: 'TV3', country: 'no', channelPatterns: ['tv3'], listingNames: ['tv3'] },
@@ -47,7 +47,7 @@ export const BROADCASTERS: BroadcasterDef[] = [
     exclude: ['news', 'bravo', 'lx', 'comedy', 'vault', 'universo', 'telemundo', 'sports now', 'sports bay area', 'sports boston', 'sports california', 'sports philadelphia', 'sports chicago', 'sports washington'],
   },
   // NBC's cable sports channel; its listings ("NBCSN Extra") never mean the local NBC stations.
-  { id: 'nbcsn-us', name: 'NBCSN', country: 'us', channelPatterns: ['nbcsn', 'nbc sports network'], listingNames: ['nbcsn', 'nbc sports'] },
+  { id: 'nbcsn-us', name: 'NBCSN', country: 'us', channelPatterns: ['nbcsn', 'nbc sn', 'nbc sports network'], listingNames: ['nbcsn', 'nbc sports'] },
   { id: 'usa-us', name: 'USA Network', country: 'us', channelPatterns: ['usa network', 'usa net'], listingNames: ['usa network', 'usa net'] },
   { id: 'peacock-us', name: 'Peacock', country: 'us', channelPatterns: ['peacock'], listingNames: ['peacock'], exclude: ['original', 'espanol'] },
   { id: 'cbs-us', name: 'CBS Sports', country: 'us', channelPatterns: ['cbs sports network', 'cbs sports golazo', 'cbssn'], listingNames: ['cbs sports'] },
@@ -232,6 +232,13 @@ export function channelNameForms(base: string): string[] {
   let short = base;
   for (const [re, rep] of PL_SHORT) short = short.replace(re, rep);
   forms.add(short);
+  // Provider spellings: "TV2 SPORT PREMIUM 1" for TV 2 Sport Premium, "BBC 1" for BBC One, "NBC SN" for NBCSN.
+  for (const f of [...forms]) {
+    forms.add(f.replace(/^(tv ?2 sport premium)$/, '$1 1'));
+    forms.add(f.replace(/^bbc one\b/, 'bbc 1').replace(/^bbc two\b/, 'bbc 2'));
+    forms.add(f.replace(/^bbc 1\b/, 'bbc one').replace(/^bbc 2\b/, 'bbc two'));
+    forms.add(f.replace(/^nbcsn\b/, 'nbc sn'));
+  }
   for (const f of [...forms]) {
     forms.add(f.replace(/^v sport\b/, 'vsport'));
     forms.add(f.replace(/^tv 2\b/, 'tv2'));

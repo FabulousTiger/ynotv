@@ -160,6 +160,8 @@ it('merges the provider spellings of one station', () => {
     ['UK: SKY SPORT MAIN EVENT', 'UK: SKY SPORTS MAIN EVENT'],
     ['UK: SKY SPORTS PL', 'UK: SKY SPORTS PREMIER LEAGUE'],
     ['NO: VIAPLAY V SPORT +', 'NO: V SPORT +'],
+    ['NO: TV2 SPORT 1', 'NO: TV 2 SPORT 1'],
+    ['UK: TNT SPORT 1', 'UK: TNT SPORTS 1'],
   ];
   for (const [a, b] of pairs) {
     expect(collapseStations([named('a', a), named('b', b)]), `${a} / ${b}`).toHaveLength(1);
@@ -187,6 +189,10 @@ it('keeps different stations apart under the spelling rules', () => {
     ['NZ: SKY SPORT PREMIER LEAGUE', 'NZ: SKY SPORTS PREMIER LEAGUE'],
     ['UK: SKY SPORTS PL', 'UK: SKY SPORTS PREMIER LEAGUE 1'],
     ['UK: SKY SPORTS', 'UK: SKY SPORTS PL'],
+    ['NO: TV2 SPORT 1', 'NO: TV 2 SPORT 2'],
+    ['NO: TV2 SPORT 1', 'DK: TV 2 SPORT 1'],
+    ['UK: TNT SPORT 1', 'UK: TNT SPORTS 2'],
+    ['CL: TNT SPORT', 'UK: TNT SPORTS'],
   ];
   for (const [a, b] of pairs) {
     expect(collapseStations([named('a', a), named('b', b)]), `${a} / ${b}`).toHaveLength(2);

@@ -169,7 +169,7 @@ export function stationKey(row: SearchRow): string {
     base = base.slice(3);
     country = 'no';
   }
-  base = base.replace(/^viaplay (?=v sport\b)/, '');
+  base = base.replace(/^viaplay (?=v sport\b)/, '').replace(/^tv2\b/, 'tv 2').replace(/^tnt sport(?= |$)/, 'tnt sports');
   if (country === 'gb') base = base.replace(/^sky sport (?=.)/, 'sky sports ').replace(/^sky sports pl$/, 'sky sports premier league');
   return `name|${base}|${country}`;
 }

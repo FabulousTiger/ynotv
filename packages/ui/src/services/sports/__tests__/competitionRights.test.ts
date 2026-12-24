@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_COMPETITION_BROADCASTERS, mergeBroadcasterTables, broadcasterForChannel, broadcastersForListingName } from '../broadcasters';
+import { DEFAULT_COMPETITION_BROADCASTERS, mergeBroadcasterTables, broadcasterForChannel, broadcastersForListingName, channelNameForms, normaliseListingName } from '../broadcasters';
 import { parseChannelLabel, channelLanguage, filterByLanguage } from '../channelLabels';
 import { rankCandidates, withLanguageReserve } from '../streamRanking';
 
@@ -107,5 +107,18 @@ describe('default rights for every competition', () => {
     const l = parseChannelLabel('CA EN: TSN 1', 'CA| SPORTS EN');
     expect([l.base, l.regions, channelLanguage(l, 'CA| SPORTS EN')]).toEqual(['tsn 1', ['ca'], 'en']);
     expect(channelLanguage(parseChannelLabel('CA EN: UNIVISION HD', 'CA| CANADA'), 'CA| CANADA')).toBe('es');
+  });
+});
+
+describe('provider spellings of listed channels', () => {
+  it('matches TV2 SPORT PREMIUM 1, BBC 1 and NBC SN to their listing names', () => {
+    expect(channelNameForms(normaliseListingName('TV 2 Sport Premium'))).toContain('tv2 sport premium 1');
+    expect(channelNameForms(normaliseListingName('BBC One'))).toContain('bbc 1');
+    expect(channelNameForms(normaliseListingName('NBCSN'))).toContain('nbc sn');
+  });
+
+  it('gives NBC SN to NBCSN, not the local NBC stations, and TV 2 Direkte to TV 2', () => {
+    expect(claim('US: NBC SN HD', 'US| SPORTS')).toBe('nbcsn-us');
+    expect(claim('NO: TV 2 DIREKTE', 'NO| NORWAY')).toBe('tv2-no');
   });
 });
