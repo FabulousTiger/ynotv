@@ -196,6 +196,15 @@
   font-weight: 700;
 }
 
+.spp-row-programme {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary, #94a3b8);
+  font-size: 0.75rem;
+}
+
 .spp-primary,
 .spp-play,
 .spp-chip,

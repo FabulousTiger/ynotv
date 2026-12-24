@@ -17,6 +17,8 @@ export interface MatchPanelRow {
   reason: string;
   language?: string;
   region?: string;
+  /** Guide programme that matched, shown on the row. */
+  programTitle?: string;
 }
 
 // Evidence order: guide naming the match first, then listings (fact even when the guide is generic).
@@ -51,10 +53,10 @@ export function buildMatchPanelRows(linked: LinkedChannel[], ranked: RankedChann
     const order = ORDER[r.evidence];
     if (!order) return;
     seen.add(r.stream_id);
-    const { matchScore, matchReason, language, region, variantCount: _v, languageReserve: _l, evidence: _e, ...channel } = r;
+    const { matchScore, matchReason, language, region, variantCount: _v, languageReserve: _l, evidence: _e, matchTitle, ...channel } = r;
     rest.push({
       channel: channel as StoredChannel, group: order.group, rank: order.rank,
-      reason: matchReason || '', language, region, score: matchScore ?? 0, index,
+      reason: matchReason || '', language, region, score: matchScore ?? 0, index, programTitle: matchTitle,
     });
   });
   rest.sort((a, b) => a.rank - b.rank || b.score - a.score || a.index - b.index);
@@ -85,7 +87,10 @@ export function mergeMatchRows(
     if (used.has(m.channel.stream_id)) continue;
     used.add(m.channel.stream_id);
     const base = byKey.get(m.channel.stream_id) ?? toRow(m.channel);
-    top.push({ ...base, matchGroup: m.group, matchReason: m.reason, matchRank: m.rank, language: m.language ?? base.language, region: m.region ?? base.region });
+    top.push({
+      ...base, matchGroup: m.group, matchReason: m.reason, matchRank: m.rank, language: m.language ?? base.language, region: m.region ?? base.region,
+      matchedProgramTitle: base.matchedProgramTitle ?? m.programTitle,
+    });
   }
   return [...top, ...searchRows.filter((row) => !used.has(row.channel.stream_id))];
 }

@@ -54,6 +54,8 @@ export interface RankedChannel extends StoredChannel {
   languageReserve?: boolean;
   /** Which evidence put the channel in the list (the reason text is for people, this is for code). */
   evidence?: MatchEvidence;
+  /** Full title of the guide programme that matched (the reason text is clipped). */
+  matchTitle?: string;
 }
 
 // listed: a TV listing names the channel (listedGuideDiffers: its guide shows something else); family: another
@@ -287,6 +289,7 @@ export function rankCandidates(
     for (const [re, rep] of PL_SHORT) short = short.replace(re, rep);
     ranked.push({
       ...ch, matchScore: score, matchReason: clip(reason), language, region, evidence,
+      matchTitle: epgBoth ?? epgOne ?? undefined,
       quality: label.quality,
       // A known country outside the user's order (US, AU, DE...) comes after the strong rows of the order,
       // not after its weak name hits (an NHL guide match on ESPN beats "NO: TV 2" name hits).

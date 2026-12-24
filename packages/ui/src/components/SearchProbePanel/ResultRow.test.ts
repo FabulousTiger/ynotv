@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import i18n from '../../i18n';
 import type { SearchRow } from '../../services/searchModel';
 import { ResultRow } from './ResultRow';
+import { buildMatchPanelRows, mergeMatchRows } from '../../services/sports/matchPanel';
 
 const row: SearchRow = {
   channel: { stream_id: 'one', source_id: 'p1', name: 'Sports 1', category_ids: [], direct_url: '' },
@@ -53,5 +54,23 @@ describe('ResultRow', () => {
     const html = renderRow(row, false);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Player 2 is unavailable in this layout"[^>]*>2<\/button>/);
     expect(html).toMatch(/<button type="button" class="spp-play" title="Play on main player"[^>]*>1<\/button>/);
+  });
+
+  // The matched programme was only in the hover detail, so a row did not say which programme hit.
+  it('shows the matched programme title on the row itself', () => {
+    const html = renderRow({ ...row, matchedProgramTitle: 'Premier League: Hull City v Liverpool', nowProgramTitle: 'Studio' });
+    expect(html).toMatch(/class="spp-row-line spp-row-programme"[^>]*>Premier League: Hull City v Liverpool</);
+  });
+});
+
+describe('match rows', () => {
+  it('carry the full matched guide title from the ranking to the row', () => {
+    const title = 'Live: Saturday Night Football: Hull City v Liverpool';
+    const ranked = [{ ...row.channel, stream_id: 'me', evidence: 'epg' as const, matchReason: 'Guide: Live: Saturday…', matchTitle: title }];
+    const [m] = buildMatchPanelRows([], ranked);
+    expect(m.programTitle).toBe(title);
+    const merged = mergeMatchRows([], [m], (channel) => ({ ...row, channel, key: channel.stream_id, matchedProgramTitle: undefined }));
+    expect(merged[0].matchedProgramTitle).toBe(title);
+    expect((m.channel as unknown as Record<string, unknown>).matchTitle).toBeUndefined();
   });
 });

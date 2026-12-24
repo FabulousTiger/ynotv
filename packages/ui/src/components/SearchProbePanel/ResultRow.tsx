@@ -121,6 +121,11 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
             <span className="spp-badge">{t('panelWaiting')}</span>
           )}
         </span>
+        {row.matchedProgramTitle && (
+          <span className="spp-row-line spp-row-programme" title={row.matchedProgramTitle}>
+            {formatProgram(row.matchedProgramTitle, row.matchStartMs)}
+          </span>
+        )}
         {detail.length > 0 && (
           <span className="spp-row-detail" id={detailId}>
             {detail.map((line) => <span key={line}>{line}</span>)}
