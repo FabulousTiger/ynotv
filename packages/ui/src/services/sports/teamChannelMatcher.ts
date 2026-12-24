@@ -725,12 +725,16 @@ async function findCandidatesForTeams(
   let sinceYield = 0;
   for (const [groupTeams, rows] of groups) {
     await yieldToUi();
-    const scored = rows
-      .filter((ch) => {
-        if (!config?.categoryIds || config.categoryIds.length === 0) return true;
-        return parseCategoryIds(ch.category_ids).some((id: string) => config.categoryIds!.includes(id));
-      })
-      .map((ch) => prepareChannel(ch, parseCategoryIds(ch.category_ids).map((id) => categoryNames.get(id) || '').join(' | ')));
+    const scored: PreparedChannel[] = [];
+    for (const ch of rows) {
+      if (++sinceYield >= SCORE_BATCH) {
+        sinceYield = 0;
+        await yieldToUi();
+      }
+      const ids = parseCategoryIds(ch.category_ids);
+      if (config?.categoryIds?.length && !ids.some((id: string) => config.categoryIds!.includes(id))) continue;
+      scored.push(prepareChannel(ch, ids.map((id) => categoryNames.get(id) || '').join(' | ')));
+    }
 
     for (const team of groupTeams) {
       const prepared = prepareTeam(team, config);
@@ -778,11 +782,16 @@ async function prefilterChannels(
          AND (${match.sql})`;
   const params = [...targetSourceIds, ...(byCategory ? config!.categoryIds! : []), ...match.params];
   if (!paged) return db.query<StoredChannel>(`${sql} LIMIT ${PREFILTER_LIMIT}`, params);
+  // Pages continue after the last stream id (the table's primary key), so rows deleted meanwhile shift nothing.
   const out: StoredChannel[] = [];
+  let after: string | null = null;
   for (let page = 0; page < PREFILTER_MAX_PAGES; page++) {
-    const rows = await db.query<StoredChannel>(`${sql} ORDER BY c.stream_id LIMIT ${PREFILTER_LIMIT} OFFSET ${page * PREFILTER_LIMIT}`, params);
+    const rows: StoredChannel[] = after === null
+      ? await db.query<StoredChannel>(`${sql} ORDER BY c.stream_id LIMIT ${PREFILTER_LIMIT}`, params)
+      : await db.query<StoredChannel>(`${sql} AND c.stream_id > ? ORDER BY c.stream_id LIMIT ${PREFILTER_LIMIT}`, [...params, after]);
     out.push(...rows);
     if (rows.length < PREFILTER_LIMIT) break;
+    after = String(rows[rows.length - 1].stream_id);
   }
   return out;
 }
