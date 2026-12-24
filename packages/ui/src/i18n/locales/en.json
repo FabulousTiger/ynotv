@@ -5471,6 +5471,8 @@
     "panelShowingMatch": "Showing this match",
     "panelMightShow": "Might show it",
     "panelOtherResults": "Other search results",
-    "panelMatchLoading": "Finding the channels for this match…"
+    "panelMatchLoading": "Finding the channels for this match…",
+    "panelCopies": "Other copies of this channel: {{count}}",
+    "panelCopiesShort": "+{{count}}"
   }
 }

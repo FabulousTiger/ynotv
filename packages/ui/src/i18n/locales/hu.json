@@ -5471,6 +5471,8 @@
     "panelCompact": "Compact",
     "panelFilters": "Filters",
     "panelProgramAt": "{{title}} ({{time}})",
-    "panelActiveFilters": "Filters ({{count}} active)"
+    "panelActiveFilters": "Filters ({{count}} active)",
+    "panelCopies": "Other copies of this channel: {{count}}",
+    "panelCopiesShort": "+{{count}}"
   }
 }

@@ -4,7 +4,7 @@ import type { StoredChannel } from '../../db';
 import type { useProbeRun } from '../../hooks/useProbeRun';
 import type { ProviderStyles } from '../../hooks/useProviderStyles';
 import { estimateRemainingSeconds, formatDuration } from '../../services/probeRank';
-import { filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
+import { collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
 import { panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
 import { languageGroup } from '../../services/sports/channelLabels';
 import { rowLanguage } from '../../services/sports/matchPanel';
@@ -44,6 +44,12 @@ export function SearchProbePanel({
   const matchMode = matchLoading || rows.some((row) => row.matchGroup);
   const root = useRef<HTMLDivElement>(null);
   const [small, setSmall] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleExpanded = (rowKey: string) => setExpanded((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(rowKey)) next.add(rowKey);
+    return next;
+  });
   const isCompact = compact || small;
   useEffect(() => {
     const element = root.current;
@@ -93,21 +99,33 @@ export function SearchProbePanel({
     const best = group === 'none' ? undefined : (order === 'quality' ? ordered : orderRows(section.rows, 'quality'))[0];
     const name = section.label || t('panelUnknownProvider');
     const manual = order === 'manual';
-    const keys = manual ? ordered.map((row) => row.key) : [];
+    // Copies of one station show as one row (its best probed copy); the others open under it.
+    const stations = collapseStations(ordered);
+    const leads = stations.map((station) => station.row);
+    const keys = manual ? leads.map((row) => row.key) : [];
     const move = (id: string, target: number) => {
       const next = moveManualRow(saved, keys, id, target);
       if (next !== saved) setManualOrder(key, next);
     };
-    const resultRows = ordered.map((row, index) => (
+    const rowFor = (row: SearchRow, extra: Partial<Parameters<typeof ResultRow>[0]>) => (
       <ResultRow key={row.key} row={row} color={providerStyles.colorFor(row.sourceId)}
         probing={Boolean(probe.probingIds[row.channel.stream_id])} canSend={canSend} compact={isCompact}
         onPlay={() => onPlayMain(row.channel)} onSend={() => onSendToSlot(2, row.channel)}
-        onReprobe={() => probe.reprobe(row.channel)}
-        manual={manual ? {
-          onMoveBy: (delta) => move(row.key, index + delta),
-          onPin: () => setManualOrder(key, pinFirst(mergeManualOrder(saved, keys), new Set([row.key]))),
-        } : undefined} />
-    ));
+        onReprobe={() => probe.reprobe(row.channel)} {...extra} />
+    );
+    const resultRows = stations.flatMap(({ row, variants }, index) => {
+      const open = expanded.has(row.key);
+      return [
+        rowFor(row, {
+          manual: manual ? {
+            onMoveBy: (delta) => move(row.key, index + delta),
+            onPin: () => setManualOrder(key, pinFirst(mergeManualOrder(saved, keys), new Set([row.key]))),
+          } : undefined,
+          variants: variants.length ? { count: variants.length, expanded: open, onToggle: () => toggleExpanded(row.key) } : undefined,
+        }),
+        ...(open ? variants.map((v) => rowFor(v, { variant: true })) : []),
+      ];
+    });
     const heading = (
       <div className="spp-group-heading" role={group === 'none' ? undefined : 'heading'}
         aria-level={group === 'none' ? undefined : 3}>
@@ -123,8 +141,8 @@ export function SearchProbePanel({
       </div>
     );
     return {
-      id: section.id, name, heading, rowCount: section.rows.length,
-      rows: manual ? <ManualRows key={key} rows={ordered} onMove={move}>{resultRows}</ManualRows> : resultRows,
+      id: section.id, name, heading, rowCount: section.rows.length, ordered,
+      rows: manual ? <ManualRows key={key} rows={leads} onMove={move}>{resultRows}</ManualRows> : resultRows,
     };
   });
   const renderSections = (sections: ReturnType<typeof sectionsFor>) => (

@@ -126,3 +126,14 @@ it('renders compact filters and rows that still show the category', () => {
   expect(html.match(/class="category-chip"/g)).toHaveLength(2);
   expect(html).not.toContain('badges"');
 });
+
+// Every HD/FHD/RAW copy of a station used to be its own row; country copies must stay apart.
+it('shows one row per station with its best probed copy and a count of the other copies', () => {
+  const copy = (id: string, name: string, height?: number) => ({ ...row(id, 'Strong'), name, channel: { ...row(id, 'Strong').channel, name },
+    probe: height ? { ...row(id, 'Strong').probe!, height } : undefined });
+  const html = render([copy('x1', 'UK: Sky Sports F1 HD', 720), copy('x2', 'UK: SKY SPORTS F1 FHD', 1080), copy('n1', 'NO: Sky Sports F1 HD')]);
+  expect(html).toContain('UK: SKY SPORTS F1 FHD');
+  expect(html).not.toContain('UK: Sky Sports F1 HD');
+  expect(html).toContain('NO: Sky Sports F1 HD');
+  expect(html).toMatch(/aria-expanded="false"[^>]*>\+1</);
+});

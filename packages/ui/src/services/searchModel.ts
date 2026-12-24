@@ -1,6 +1,7 @@
 import { bucketOf, sortByProbe } from './probeRank';
 import type { StoredChannel } from '../db';
 import type { ProbeChannelResult } from './stream-probe';
+import { parseChannelLabel } from './sports/channelLabels';
 
 export type MatchKind = 'live' | 'upcoming' | 'name';
 export type GroupMode = 'none' | 'provider' | 'category' | 'event';
@@ -149,6 +150,41 @@ export function moveManualRow(saved: string[], visible: string[], key: string, t
   next.splice(from, 1);
   next.splice(target, 0, key);
   return mergeManualOrder(mergeManualOrder(saved, visible), next);
+}
+
+/** One key per station: the lower-cased EPG id, else the name; always with the country, so NO, SE, DK and UK copies stay apart. */
+export function stationKey(row: SearchRow): string {
+  const label = parseChannelLabel(row.channel.name || row.name, row.categoryLabel || undefined, row.channel.epg_channel_id);
+  const country = row.region || label.regions[0] || '';
+  const epg = row.channel.epg_channel_id?.trim().toLowerCase();
+  return epg ? `epg|${epg}|${country}` : `name|${label.base || duplicateMergeKey(row)}|${country}`;
+}
+
+export interface StationRow {
+  row: SearchRow;
+  /** The station's other copies, best first. */
+  variants: SearchRow[];
+}
+
+/** Collapses copies of one station into its best probed copy, at the place of the station's first row. */
+export function collapseStations(rows: SearchRow[]): StationRow[] {
+  const groups = new Map<string, SearchRow[]>();
+  const order: string[] = [];
+  for (const row of rows) {
+    const key = stationKey(row);
+    const list = groups.get(key);
+    if (list) list.push(row);
+    else {
+      groups.set(key, [row]);
+      order.push(key);
+    }
+  }
+  return order.map((key) => {
+    const list = groups.get(key)!;
+    if (list.length === 1) return { row: list[0], variants: [] };
+    const best = orderRows(list, 'quality').find((row) => statusOf(row) === 'alive') ?? list[0];
+    return { row: best, variants: orderRows(list.filter((row) => row !== best), 'quality') };
+  });
 }
 
 export function duplicateMergeKey(row: SearchRow): string {

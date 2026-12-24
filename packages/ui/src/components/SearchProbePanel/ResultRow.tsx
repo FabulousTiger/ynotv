@@ -22,6 +22,10 @@ interface ResultRowProps {
   onReprobe: () => void;
   compact?: boolean;
   manual?: { onMoveBy: (delta: number) => void; onPin: () => void };
+  /** Other copies of the same station folded under this row, and whether they are shown. */
+  variants?: { count: number; expanded: boolean; onToggle: () => void };
+  /** An expanded copy shown under its station's row. */
+  variant?: boolean;
 }
 
 export function QualityChips({ probe }: { probe: ProbeChannelResult }) {
@@ -43,7 +47,7 @@ export function QualityChips({ probe }: { probe: ProbeChannelResult }) {
   );
 }
 
-export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onReprobe, compact, manual }: ResultRowProps) {
+export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onReprobe, compact, manual, variants, variant }: ResultRowProps) {
   const { t } = useTranslation('probe');
   const clockFormat = useEpgClockFormat();
   const detailId = useId();
@@ -74,7 +78,7 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
     next && t('panelNextProgram', { title: next }),
   ].filter(Boolean);
   return (
-    <div className={`spp-row spp-row-${status}`} ref={manual ? setNodeRef : undefined}
+    <div className={`spp-row spp-row-${status}${variant ? ' spp-row-variant' : ''}`} ref={manual ? setNodeRef : undefined}
       style={manual ? { transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 2 : undefined } : undefined}
       onKeyDown={manual ? (event) => {
         if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
@@ -124,6 +128,12 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
         )}
       </button>
       <div className="spp-row-actions">
+        {variants && variants.count > 0 && (
+          <button type="button" className="spp-chip spp-variants" aria-expanded={variants.expanded} onClick={variants.onToggle}
+            title={t('panelCopies', { count: variants.count })}>
+            {t('panelCopiesShort', { count: variants.count })}
+          </button>
+        )}
         <button type="button" className="spp-play" onClick={onPlay} title={t('panelPlayMain')} aria-label={t('panelPlayMain')}>1</button>
         <span title={canSend ? undefined : t('panelSlotUnavailable')}>
           <button type="button" className="spp-play" onClick={onSend} disabled={!canSend}

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { sortByProbe } from '../probeRank';
 import {
-  duplicateMergeKey, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
+  collapseStations, duplicateMergeKey, filterRows, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
   type SearchRow,
 } from '../searchModel';
 
@@ -115,4 +115,27 @@ it.each([
   ['ESPN(4K) HD FHD', 'espn'], ['US: UK| Draw UHDTV', 'uk| draw uhdtv'],
 ])('normalizes duplicate channel name %s', (name, key) => {
   expect(duplicateMergeKey(row('a', { name }))).toBe(key);
+});
+
+const named = (id: string, name: string, epg?: string, probe?: Partial<ProbeChannelResult>, sourceId = 'p1') => {
+  const r = row(id, { name, sourceId }, probe);
+  return { ...r, channel: { ...r.channel, name, epg_channel_id: epg } };
+};
+
+// The panel listed every HD/FHD/RAW copy of one station as its own row.
+it('collapses copies of one station into the best probed copy, by EPG id or name and country', () => {
+  const rows = [
+    named('1', 'UK: Sky Sports Main Event HD', 'SkySportsMainEvent.uk', { height: 720 }),
+    named('2', 'UK: SKY SPORTS MAIN EVENT FHD', 'skysportsmainevent.uk', { height: 1080 }),
+    named('3', 'NO: V Sport 1 HD', undefined, { status: 'dead' }),
+    named('4', 'NO: V SPORT 1 ᴿᴬᵂ'),
+    named('5', 'SE: V Sport 1 HD'),
+    named('6', 'DK: V Sport 1 HD'),
+    named('7', 'UK: V Sport 1 HD'),
+  ];
+  const stations = collapseStations(rows);
+  expect(stations.map((s) => [s.row.channel.stream_id, s.variants.map((v) => v.channel.stream_id)])).toEqual([
+    ['2', ['1']], ['3', ['4']], ['5', []], ['6', []], ['7', []],
+  ]);
+  expect(stationKey(rows[0])).toBe(stationKey(rows[1]));
 });
