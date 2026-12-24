@@ -5,7 +5,7 @@
 import type { StoredChannel } from '../../db';
 import type { SearchRow } from '../searchModel';
 import type { MatchEvidence, RankedChannel } from './streamRanking';
-import { channelTag, parseChannelLabel } from './channelLabels';
+import { channelTag, languageGroup, parseChannelLabel, type LanguageGroup } from './channelLabels';
 
 export type MatchGroup = 'showing' | 'might';
 
@@ -79,6 +79,19 @@ function languageOf(channel: StoredChannel, categoryName?: string): { language?:
 /** Language of a plain search row, read from its name, category and EPG id. */
 export function rowLanguage(row: Pick<SearchRow, 'channel' | 'categoryLabel' | 'language'>): string | undefined {
   return row.language ?? languageOf(row.channel, row.categoryLabel || undefined).language;
+}
+
+/** Language chip filter: linked rows stay, and match rows of unknown language (it may be the user's); other languages go. */
+export function keepRowForLanguages(
+  row: Pick<SearchRow, 'channel' | 'categoryLabel' | 'language' | 'matchGroup' | 'matchRank'>,
+  groups: readonly LanguageGroup[],
+): boolean {
+  if (groups.length === 0) return true;
+  if (row.matchGroup && row.matchRank === 0) return true;
+  const language = rowLanguage(row);
+  if (language === undefined) return Boolean(row.matchGroup);
+  const group = languageGroup(language);
+  return group !== undefined && groups.includes(group);
 }
 
 /** The old probe dialog's list: the match's channels first, then the text search's, each channel once. */

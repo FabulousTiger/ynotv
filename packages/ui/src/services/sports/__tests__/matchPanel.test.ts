@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StoredChannel } from '../../../db';
 import { collapseStations, type SearchRow } from '../../searchModel';
 import { mergeBroadcasterTables } from '../broadcasters';
-import { buildMatchPanelRows, matchChannelsFirst, mergeMatchRows, rowLanguage } from '../matchPanel';
+import { buildMatchPanelRows, keepRowForLanguages, matchChannelsFirst, mergeMatchRows, rowLanguage } from '../matchPanel';
 import { rankCandidates, type Candidate, type RankedChannel } from '../streamRanking';
 
 const KICKOFF = Date.parse('2026-12-26T15:00:00Z');
@@ -195,5 +195,22 @@ describe('folded copies keep their own evidence', () => {
     const byId = new Map(buildMatchPanelRows([], ranked).map((r) => [r.channel.stream_id, r]));
     expect(byId.get('hd')?.group).toBe('showing');
     expect(byId.get('fhd')?.group).toBe('might');
+  });
+});
+
+describe('keepRowForLanguages', () => {
+  const row = (name: string, extra: Partial<SearchRow> = {}) =>
+    ({ channel: channel(name, name), categoryLabel: '', matchGroup: 'might', matchRank: 5, ...extra }) as SearchRow;
+  it('drops French, Spanish and German match rows under English only', () => {
+    for (const language of ['fr', 'es', 'de']) {
+      expect(keepRowForLanguages(row('X', { language }), ['en'])).toBe(false);
+    }
+    expect(keepRowForLanguages(row('FR: Canal+ Sport'), ['en'])).toBe(false);
+  });
+  it('keeps English, unknown-language match rows and linked rows', () => {
+    expect(keepRowForLanguages(row('UK: Sky Sports Main Event'), ['en'])).toBe(true);
+    expect(keepRowForLanguages(row('ZEBRA 9'), ['en'])).toBe(true);
+    expect(keepRowForLanguages(row('FR: Canal+ Sport', { matchRank: 0, matchGroup: 'showing' }), ['en'])).toBe(true);
+    expect(keepRowForLanguages(row('ZEBRA 9', { matchGroup: undefined }), ['en'])).toBe(false);
   });
 });

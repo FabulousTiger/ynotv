@@ -6,8 +6,7 @@ import type { ProviderStyles } from '../../hooks/useProviderStyles';
 import { estimateRemainingSeconds, formatDuration } from '../../services/probeRank';
 import { bestPlayableRow, collapseStations, filterRows, groupRows, manualKey, mergeManualOrder, moveManualRow, orderAfterRank, orderRows, probeOrder, pinFirst, statusOf, type SearchRow } from '../../services/searchModel';
 import { emptyPanelFilters, panelGroups, panelOrders, toSearchFilters, useSearchPanelStore } from '../../stores/searchPanelStore';
-import { languageGroup } from '../../services/sports/channelLabels';
-import { rowLanguage } from '../../services/sports/matchPanel';
+import { keepRowForLanguages } from '../../services/sports/matchPanel';
 import { useSportsStreamFilterStore } from '../../stores/sportsStreamFilterStore';
 import { StreamLanguageFilter } from '../sports/StreamLanguage';
 import { CategoryChip } from '../CategoryChip';
@@ -67,13 +66,7 @@ export function SearchProbePanel({
   const filteredRows = useMemo(() => {
     const kept = filterRows(currentRows, toSearchFilters(filters));
     if (!matchMode || languageGroups.length === 0) return kept;
-    // Linked channels always stay; a match row whose language is unknown too (it may well be in the user's language).
-    return kept.filter((row) => {
-      if (row.matchGroup && row.matchRank === 0) return true;
-      const language = languageGroup(rowLanguage(row));
-      if (language === undefined) return Boolean(row.matchGroup);
-      return languageGroups.includes(language);
-    });
+    return kept.filter((row) => keepRowForLanguages(row, languageGroups));
   }, [currentRows, filters, matchMode, languageGroups]);
   // A match search splits the rows into its groups first; the chosen grouping applies inside each.
   const buckets = useMemo(() => (matchMode ? MATCH_BUCKETS : (['other'] as const)).map((bucket) => {
