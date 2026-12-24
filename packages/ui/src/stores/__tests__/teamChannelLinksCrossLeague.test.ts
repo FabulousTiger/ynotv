@@ -36,6 +36,7 @@ async function restart() {
 }
 
 let seeded = new Map<string, number>();
+const snapshot = () => JSON.stringify([...table.entries()].sort());
 
 beforeEach(async () => {
   table.clear();
@@ -125,5 +126,18 @@ describe('unlink removes every saved copy', () => {
     await state().unlinkTeamChannel(PL, '364', 'B');
     await restart();
     expect(view('soccer-eng.fa')).not.toContain('B');
+  });
+});
+
+describe('unlink all in league', () => {
+  it('clears what the league page shows and keeps teams the page does not show', async () => {
+    const before = snapshot();
+    await state().unlinkLeague(CL, ['364']);
+    await restart();
+    expect(view(CL)).toEqual([]);
+    expect(view(CL, '86')).toEqual([]); // own CL row, removed even when the team list misses it
+    expect(view(PL, '359')).toEqual(['S']);
+    expect(view('nba')).toEqual(['N']);
+    expect(snapshot()).not.toBe(before);
   });
 });

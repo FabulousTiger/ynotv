@@ -35,7 +35,8 @@ interface TeamChannelLinksState {
   linkTeamAtSlot: (input: TeamLinkInput, targetSlot: number) => Promise<void>;
   unlinkTeamChannel: (leagueId: string, teamId: string, streamId: string) => Promise<void>;
   unlinkTeam: (leagueId: string, teamId: string) => Promise<void>;
-  unlinkLeague: (leagueId: string) => Promise<void>;
+  /** `teamIds`: the teams the league page lists, whose shown links are cleared too. */
+  unlinkLeague: (leagueId: string, teamIds?: string[]) => Promise<void>;
   setPrimaryChannel: (leagueId: string, teamId: string, streamId: string) => Promise<void>;
   reorderTeamLinks: (leagueId: string, teamId: string, orderedStreamIds: string[]) => Promise<void>;
   bulkLink: (links: TeamChannelLink[]) => Promise<void>;
@@ -362,15 +363,17 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     });
   },
 
-  unlinkLeague: async (leagueId) => {
+  unlinkLeague: async (leagueId, teamIds) => {
     await get().ensureLoaded();
     if (!get().loaded) return; // load failed — don't mutate against empty state
-    const toDelete = get().links.filter((l) => l.league_id === leagueId);
-    for (const l of toDelete) {
-      await db.teamChannelLinks.delete(l.id).catch(() => {});
-    }
+    // The page shows each team's merged list, so clear that list for the page's teams and for teams
+    // with rows saved in this league; teams the page does not show keep their links.
+    const teams = new Set(teamIds ?? []);
+    for (const l of get().links) if (l.league_id === leagueId) teams.add(l.team_id);
+    const matches = (l: TeamChannelLink) => l.league_id === leagueId || (teams.has(l.team_id) && isSameTeam(l, leagueId, l.team_id));
+    const removed = await deleteEverywhere(get().links, matches);
     set((s) => {
-      const next = s.links.filter((l) => l.league_id !== leagueId);
+      const next = s.links.filter((l) => !removed.has(l.id) && !matches(l));
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
   },

@@ -1089,10 +1089,10 @@ export function TeamChannelSettings() {
   );
 
   const handleUnlinkAllInLeague = useCallback(async () => {
-    await unlinkLeague(selectedLeagueId);
+    await unlinkLeague(selectedLeagueId, teams.map((team) => team.id));
     setConfirmUnlinkOpen(false);
     showToast(t('unlinkedAllTeamsForLeague'), 'info');
-  }, [selectedLeagueId, unlinkLeague, showToast, t]);
+  }, [selectedLeagueId, teams, unlinkLeague, showToast, t]);
 
   const handleToggleAutoSwap = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
