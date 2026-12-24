@@ -75,40 +75,32 @@ function byPriority(a: TeamChannelLink, b: TeamChannelLink): number {
   return (a.priority ?? 0) - (b.priority ?? 0) || (a.updated_at ?? 0) - (b.updated_at ?? 0);
 }
 
-/** Sorted by priority; a stream saved under two competitions shows once. */
-function orderTeamLinks(arr: TeamChannelLink[]): TeamChannelLink[] {
+/** A team's links on `leagueId` cards: that competition's saved order first, then other competitions' links, each stream once. */
+function orderTeamLinks(arr: TeamChannelLink[], leagueId?: string): TeamChannelLink[] {
+  const own = arr.filter((l) => l.league_id === leagueId).sort(byPriority);
+  const rest = arr.filter((l) => l.league_id !== leagueId).sort(byPriority);
   const seen = new Set<string>();
-  return [...arr].sort(byPriority).filter((l) => !seen.has(l.stream_id) && !!seen.add(l.stream_id));
-}
-
-/** Renumbers each team's priorities 0..n across competitions; returns the rows whose priority changed. */
-export function normalizeTeamPriorities(links: TeamChannelLink[]): { links: TeamChannelLink[]; changed: TeamChannelLink[] } {
-  const groups = new Map<string, TeamChannelLink[]>();
-  for (const l of links) {
-    const key = teamIndexKey(l.league_id, l.team_id);
-    const arr = groups.get(key);
-    if (arr) arr.push(l);
-    else groups.set(key, [l]);
-  }
   const out: TeamChannelLink[] = [];
-  const changed: TeamChannelLink[] = [];
-  for (const arr of groups.values()) {
-    const unique = orderTeamLinks(arr);
-    const dupes = [...arr].sort(byPriority).filter((l) => !unique.includes(l));
-    [...unique, ...dupes].forEach((l, idx) => {
-      const next = l.priority === idx ? l : { ...l, priority: idx };
-      if (next !== l) changed.push(next);
-      out.push(next);
-    });
+  for (const l of [...own, ...rest]) {
+    if (seen.has(l.stream_id)) continue;
+    seen.add(l.stream_id);
+    out.push(l.priority === out.length ? l : { ...l, priority: out.length });
   }
-  return { links: out, changed };
+  return out;
 }
 
-/**
- * Groups and sorts `links` into a per-team map. Entries whose team didn't
- * change keep their previous array reference, so per-team selectors only
- * re-render when that team's links actually change.
- */
+function sameLink(a: TeamChannelLink, b: TeamChannelLink): boolean {
+  if (a === b) return true;
+  const ka = Object.keys(a) as (keyof TeamChannelLink)[];
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+}
+
+/** Index key for one competition's view of a team; the scope key (`teamIndexKey`) holds the merged view. */
+function leagueViewKey(leagueId: string, teamId: string): string {
+  return `${leagueId}:${teamId}`;
+}
+
+/** Per-team views (one per competition with own rows, plus the merged scope view); unchanged views keep their array reference. */
 function buildTeamIndex(
   links: TeamChannelLink[],
   prev?: Map<string, TeamChannelLink[]>
@@ -122,23 +114,78 @@ function buildTeamIndex(
   }
 
   const index = new Map<string, TeamChannelLink[]>();
-  for (const [key, arr] of byTeam) {
-    const sorted = orderTeamLinks(arr);
+  const put = (key: string, sorted: TeamChannelLink[]) => {
     const prevArr = prev?.get(key);
-    if (prevArr && prevArr.length === sorted.length && prevArr.every((l, i) => l === sorted[i])) {
-      index.set(key, prevArr);
-    } else {
-      index.set(key, sorted);
+    const same = prevArr && prevArr.length === sorted.length && prevArr.every((l, i) => sameLink(l, sorted[i]));
+    index.set(key, same ? prevArr : sorted);
+  };
+  for (const [key, arr] of byTeam) {
+    put(key, orderTeamLinks(arr));
+    for (const leagueId of new Set(arr.map((l) => l.league_id))) {
+      const viewKey = leagueViewKey(leagueId, arr[0].team_id);
+      if (viewKey !== key) put(viewKey, orderTeamLinks(arr, leagueId));
     }
   }
   return index;
 }
 
+function indexedTeamLinks(index: Map<string, TeamChannelLink[]>, leagueId: string, teamId: string): TeamChannelLink[] | undefined {
+  return index.get(leagueViewKey(leagueId, teamId)) ?? index.get(teamIndexKey(leagueId, teamId));
+}
+
 /**
- * Returns all links for a specific team, sorted by priority (0 = primary, 1+ = backups).
+ * Returns all links for a team as shown on `leagueId` cards (0 = primary, 1+ = backups).
  */
 export function getTeamLinks(links: TeamChannelLink[], leagueId: string, teamId: string): TeamChannelLink[] {
-  return orderTeamLinks(links.filter((l) => isSameTeam(l, leagueId, teamId)));
+  return orderTeamLinks(links.filter((l) => isSameTeam(l, leagueId, teamId)), leagueId);
+}
+
+/** Saves `ordered` as `leagueId`'s own rows for the team, leaving other competitions' saved order alone. */
+async function saveLeagueOrder(
+  links: TeamChannelLink[],
+  leagueId: string,
+  teamId: string,
+  ordered: TeamChannelLink[]
+): Promise<TeamChannelLink[]> {
+  const now = Date.now();
+  const rows = ordered.map((l, idx) => ({
+    ...l,
+    id: linkId(leagueId, teamId, l.stream_id),
+    league_id: leagueId,
+    priority: idx,
+    updated_at: now,
+  }));
+  const keep = new Set(rows.map((r) => r.id));
+  for (const l of links) {
+    if (isOwnRow(l, leagueId, teamId) && !keep.has(l.id)) await db.teamChannelLinks.delete(l.id).catch(() => {});
+  }
+  await db.teamChannelLinks.bulkPut(rows);
+  return rows;
+}
+
+function isOwnRow(l: TeamChannelLink, leagueId: string, teamId: string): boolean {
+  return l.league_id === leagueId && l.team_id === teamId;
+}
+
+function withOwnRows(links: TeamChannelLink[], leagueId: string, teamId: string, rows: TeamChannelLink[]): TeamChannelLink[] {
+  return [...links.filter((l) => !isOwnRow(l, leagueId, teamId)), ...rows];
+}
+
+/** Reads every row, moving legacy `${league_id}:${team_id}` ids to the per-stream id. Saved priorities are kept. */
+async function readLinks(): Promise<TeamChannelLink[]> {
+  const rawLinks = await db.teamChannelLinks.toArray();
+  const byId = new Map<string, TeamChannelLink>();
+  for (const l of rawLinks) {
+    if (l.id === `${l.league_id}:${l.team_id}` && l.stream_id) {
+      const updated: TeamChannelLink = { ...l, id: linkId(l.league_id, l.team_id, l.stream_id), priority: l.priority ?? 0 };
+      if (!byId.has(updated.id)) byId.set(updated.id, updated);
+      db.teamChannelLinks.delete(l.id).catch(() => {});
+      db.teamChannelLinks.put(updated).catch(() => {});
+    } else {
+      byId.set(l.id, { ...l, priority: l.priority ?? 0 });
+    }
+  }
+  return [...byId.values()];
 }
 
 /**
@@ -161,30 +208,10 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     loadPromise = (async () => {
       set({ loading: true });
       try {
-        const rawLinks = await db.teamChannelLinks.toArray();
-        const migrated: TeamChannelLink[] = [];
-
-        for (const l of rawLinks) {
-          // Self-heal legacy records that had id = `${league_id}:${team_id}`
-          if (l.id === `${l.league_id}:${l.team_id}` && l.stream_id) {
-            const newId = `${l.league_id}:${l.team_id}:${l.stream_id}`;
-            const updated: TeamChannelLink = { ...l, id: newId, priority: l.priority ?? 0 };
-            migrated.push(updated);
-            db.teamChannelLinks.delete(l.id).catch(() => {});
-            db.teamChannelLinks.put(updated).catch(() => {});
-          } else {
-            migrated.push({ ...l, priority: l.priority ?? 0 });
-          }
-        }
-
-        const normalized = normalizeTeamPriorities(migrated);
-        if (normalized.changed.length > 0) {
-          db.teamChannelLinks.bulkPut(normalized.changed).catch(() => {});
-        }
-
+        const links = await readLinks();
         set((s) => ({
-          links: normalized.links,
-          teamIndex: buildTeamIndex(normalized.links, s.teamIndex),
+          links,
+          teamIndex: buildTeamIndex(links, s.teamIndex),
           loaded: true,
           loading: false,
         }));
@@ -202,11 +229,10 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
   },
 
   reload: async () => {
-    const rawLinks = await db.teamChannelLinks.toArray();
-    const normalized = rawLinks.map((l) => ({ ...l, priority: l.priority ?? 0 }));
+    const links = await readLinks();
     set((s) => ({
-      links: normalized,
-      teamIndex: buildTeamIndex(normalized, s.teamIndex),
+      links,
+      teamIndex: buildTeamIndex(links, s.teamIndex),
       loaded: true,
       loading: false,
     }));
@@ -228,10 +254,9 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       priority = existingTeamLinks.length;
     }
 
-    const prior = existingIdx !== -1 ? existingTeamLinks[existingIdx] : undefined;
     const link: TeamChannelLink = {
-      id: prior?.id ?? linkId(input.league_id, input.team_id, input.stream_id),
-      league_id: prior?.league_id ?? input.league_id,
+      id: linkId(input.league_id, input.team_id, input.stream_id),
+      league_id: input.league_id,
       team_id: input.team_id,
       stream_id: input.stream_id,
       channel_name: input.channel_name,
@@ -242,25 +267,13 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       updated_at: Date.now(),
     };
 
-    // Rebuild this team's ordered list and normalize priorities so it can never
-    // end up with two links sharing a priority (e.g. a second "primary").
+    // One list per competition with unique priorities, so there is never a second "primary".
     const others = existingTeamLinks.filter((l) => l.stream_id !== input.stream_id);
     const ordered = [...others, link].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
-    const normalized = ordered.map((l, idx) => ({ ...l, priority: idx }));
-
-    // Clean up any legacy record with the old `${league_id}:${team_id}` key.
-    const legacyId = `${input.league_id}:${input.team_id}`;
-    if (get().links.some((l) => l.id === legacyId)) {
-      await db.teamChannelLinks.delete(legacyId).catch(() => {});
-    }
-
-    await db.teamChannelLinks.bulkPut(normalized);
+    const rows = await saveLeagueOrder(get().links, input.league_id, input.team_id, ordered);
 
     set((s) => {
-      const next = [
-        ...s.links.filter((l) => !(isSameTeam(l, input.league_id, input.team_id))),
-        ...normalized,
-      ];
+      const next = withOwnRows(s.links, input.league_id, input.team_id, rows);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
   },
@@ -273,8 +286,8 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     const others = existingTeamLinks.filter((l) => l.stream_id !== input.stream_id);
 
     const link: TeamChannelLink = {
-      id: existingLink?.id ?? linkId(input.league_id, input.team_id, input.stream_id),
-      league_id: existingLink?.league_id ?? input.league_id,
+      id: linkId(input.league_id, input.team_id, input.stream_id),
+      league_id: input.league_id,
       team_id: input.team_id,
       stream_id: input.stream_id,
       channel_name: input.channel_name,
@@ -292,24 +305,10 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
       ...others.slice(clampedSlot),
     ];
 
-    const normalized = reordered.map((l, idx) => ({
-      ...l,
-      priority: idx,
-      updated_at: Date.now(),
-    }));
-
-    const legacyId = `${input.league_id}:${input.team_id}`;
-    if (get().links.some((l) => l.id === legacyId)) {
-      await db.teamChannelLinks.delete(legacyId).catch(() => {});
-    }
-
-    await db.teamChannelLinks.bulkPut(normalized);
+    const rows = await saveLeagueOrder(get().links, input.league_id, input.team_id, reordered);
 
     set((s) => {
-      const next = [
-        ...s.links.filter((l) => !(isSameTeam(l, input.league_id, input.team_id))),
-        ...normalized,
-      ];
+      const next = withOwnRows(s.links, input.league_id, input.team_id, rows);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
   },
@@ -380,19 +379,10 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
 
     const target = teamLinks[targetIdx];
     const rest = teamLinks.filter((_, idx) => idx !== targetIdx);
-    const reordered: TeamChannelLink[] = [target, ...rest].map((l, idx) => ({
-      ...l,
-      priority: idx,
-      updated_at: Date.now(),
-    }));
-
-    await db.teamChannelLinks.bulkPut(reordered);
+    const rows = await saveLeagueOrder(get().links, leagueId, teamId, [target, ...rest]);
 
     set((s) => {
-      const next = [
-        ...s.links.filter((l) => !(isSameTeam(l, leagueId, teamId))),
-        ...reordered,
-      ];
+      const next = withOwnRows(s.links, leagueId, teamId, rows);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
   },
@@ -404,28 +394,20 @@ export const useTeamChannelLinksStore = create<TeamChannelLinksState>((set, get)
     const linkMap = new Map(teamLinks.map((l) => [l.stream_id, l]));
 
     const reordered: TeamChannelLink[] = [];
-    let pri = 0;
     for (const sid of orderedStreamIds) {
       const l = linkMap.get(sid);
       if (l) {
-        reordered.push({ ...l, priority: pri++, updated_at: Date.now() });
+        reordered.push(l);
         linkMap.delete(sid);
       }
     }
-    // Any remaining
-    for (const l of linkMap.values()) {
-      reordered.push({ ...l, priority: pri++, updated_at: Date.now() });
-    }
+    reordered.push(...linkMap.values());
+    if (reordered.length === 0) return;
 
-    if (reordered.length > 0) {
-      await db.teamChannelLinks.bulkPut(reordered);
-    }
+    const rows = await saveLeagueOrder(get().links, leagueId, teamId, reordered);
 
     set((s) => {
-      const next = [
-        ...s.links.filter((l) => !(isSameTeam(l, leagueId, teamId))),
-        ...reordered,
-      ];
+      const next = withOwnRows(s.links, leagueId, teamId, rows);
       return { links: next, teamIndex: buildTeamIndex(next, s.teamIndex) };
     });
   },
@@ -522,4 +504,4 @@ export const useTeamChannelLinks = () => {
  * team's links actually change, so a card re-renders only when its own links do.
  */
 export const useTeamLinks = (leagueId: string, teamId: string): TeamChannelLink[] =>
-  useTeamChannelLinksStore((s) => s.teamIndex.get(teamIndexKey(leagueId, teamId)) ?? EMPTY_TEAM_LINKS);
+  useTeamChannelLinksStore((s) => indexedTeamLinks(s.teamIndex, leagueId, teamId) ?? EMPTY_TEAM_LINKS);

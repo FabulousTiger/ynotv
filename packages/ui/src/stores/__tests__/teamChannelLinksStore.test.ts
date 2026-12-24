@@ -115,18 +115,25 @@ describe('links follow a football team across competitions', () => {
     await useTeamChannelLinksStore.getState().ensureLoaded();
     const { teamIndex, links } = useTeamChannelLinksStore.getState();
 
-    for (const league of ['soccer-eng.1', 'soccer-eng.fa', 'soccer-uefa.champions']) {
-      expect(teamIndex.get(teamIndexKey(league, '364'))!.map((l) => l.stream_id)).toEqual(['lfc', 'epl']);
+    // Each competition keeps its own primary; a cup without its own links shows the merged list.
+    const expected: Record<string, string[]> = {
+      'soccer-eng.1': ['lfc', 'epl'],
+      'soccer-eng.fa': ['lfc', 'epl'],
+      'soccer-uefa.champions': ['epl', 'lfc'],
+    };
+    for (const [league, streams] of Object.entries(expected)) {
+      expect(getTeamLinks(links, league, '364').map((l) => l.stream_id)).toEqual(streams);
       expect(getTeamLinks(links, league, '364').map((l) => l.priority)).toEqual([0, 1]);
     }
+    expect(teamIndex.get(teamIndexKey('soccer-eng.fa', '364'))!.map((l) => l.stream_id)).toEqual(['lfc', 'epl']);
     // Same team id in another sport is a different team.
     expect(getTeamLinks(links, 'nfl', '1').map((l) => l.stream_id)).toEqual(['a']);
     expect(getTeamLinks(links, 'nba', '1').map((l) => l.stream_id)).toEqual(['b']);
 
-    // No saved link is deleted or moved to another id; only the CL row's priority is renumbered.
+    // Loading never rewrites saved rows.
     expect(deleteMock).not.toHaveBeenCalled();
     expect(links.map((l) => l.id).sort()).toEqual([pl.id, cl.id, nfl.id, nba.id].sort());
-    expect(bulkPutMock).toHaveBeenCalledWith([{ ...cl, priority: 1 }]);
+    expect(bulkPutMock).not.toHaveBeenCalled();
   });
 
   it('shows a stream saved under two competitions once, and unlinking removes both rows', async () => {
