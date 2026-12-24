@@ -219,6 +219,11 @@ export interface SettingsState {
   categorySidebarAutohide: boolean;
   setCategorySidebarAutohide: (enabled: boolean) => void;
 
+  // Live TV shows only English, Norwegian, Swedish and Danish categories (unknown language stays).
+  // A view filter: the categories' own enabled/disabled settings are untouched.
+  liveTvEnglishScandinavianOnly: boolean;
+  setLiveTvEnglishScandinavianOnly: (enabled: boolean) => void;
+
   // LAN source security gate (SourcesTab save-time check)
   allowLanSources: boolean;
   setAllowLanSources: (allowed: boolean) => void;
@@ -990,6 +995,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setCategorySidebarAutohide: (enabled) => {
     set({ categorySidebarAutohide: enabled });
     persistSettings({ categorySidebarAutohide: enabled });
+  },
+
+  liveTvEnglishScandinavianOnly: (cachedSettings?.liveTvEnglishScandinavianOnly as boolean) ?? false,
+  setLiveTvEnglishScandinavianOnly: (enabled) => {
+    set({ liveTvEnglishScandinavianOnly: enabled });
+    persistSettings({ liveTvEnglishScandinavianOnly: enabled });
   },
 
   // LAN source security gate

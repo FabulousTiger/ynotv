@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "Az EPG ablak megjelenítése a lejátszótól jobbra, nem pedig alatta (ultraszéles képernyőkhöz optimalizálva).",
       "categorySidebarAutohide": "Kategória oldalsáv automatikus elrejtése",
       "categorySidebarAutohideSub": "Tartsa rejtve a kategória oldalsávot, és húzza ki az útmutató fölé, amikor az egeret a bal szélre viszi. Kategória kiválasztása vagy az egér elmozdítása után bezárul.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "epgShowFullChannelPath": "Teljes csatornaútvonal megjelenítése",
       "epgShowFullChannelPathSub": "A teljes hierarchia (Forrás / Kategória / Csatorna) megjelenítése a műsor részletei panelen a sima kategórianév helyett.",
       "programFontSize": "Program betűméret",

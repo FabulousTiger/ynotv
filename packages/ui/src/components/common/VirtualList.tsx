@@ -1,5 +1,6 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef, type ReactNode, type RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { findScrollParent } from '../../utils/scrollParent';
 
 export interface VirtualListHandle {
   scrollToIndex: (options: { index: number; align?: 'start' | 'center' | 'end' | 'auto'; behavior?: 'auto' | 'smooth' }) => void;
@@ -42,20 +43,14 @@ function VirtualListComponent<T>(
   ref: React.ForwardedRef<VirtualListHandle>
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const foundScrollRef = useRef<HTMLElement | null>(null);
 
   const rowVirtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => {
       if (scrollRef?.current) return scrollRef.current;
       const el = containerRef.current;
-      if (!el) return null;
-      let parent: HTMLElement | null = el.parentElement;
-      while (parent && parent !== document.body) {
-        const overflow = window.getComputedStyle(parent).overflowY;
-        if (overflow === 'auto' || overflow === 'scroll') return parent;
-        parent = parent.parentElement;
-      }
-      return el.parentElement;
+      return el ? findScrollParent(el, foundScrollRef) : null;
     },
     estimateSize: typeof estimateItemHeight === 'function' ? estimateItemHeight : () => estimateItemHeight,
     overscan,

@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "Прикажи ЕПГ прозор десно од плејера уместо испод њега (оптимизовано за ултрашироке екране).",
       "categorySidebarAutohide": "Аутоматски сакриј бочну траку категорија",
       "categorySidebarAutohideSub": "Држите бочну траку категорија скривеном и извуците је преко водича када миша померите на леву ивицу. Затвара се након избора категорије или померања миша.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "Величина фонта програма",
       "programNameExample": "Пример назива програма",
       "epgShowFullChannelPath": "Прикажи пуну путању канала",

@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "Показувати вікно EPG праворуч від плеєра, а не під ним (оптимізовано для ультрашироких дисплеїв).",
       "categorySidebarAutohide": "Автоматично приховувати бічну панель категорій",
       "categorySidebarAutohideSub": "Тримайте бічну панель категорій прихованою та висувайте її поверх гіда, коли миша досягає лівого краю. Закривається після вибору категорії або відведення миші.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "Розмір шрифту програми",
       "programNameExample": "Приклад назви програми",
       "epgShowFullChannelPath": "Показувати повний шлях каналу",

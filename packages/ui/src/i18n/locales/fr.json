@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "Afficher la fenêtre EPG à droite du lecteur plutôt qu'en dessous (optimisé pour les écrans ultra-larges).",
       "categorySidebarAutohide": "Masquer automatiquement la barre latérale des catégories",
       "categorySidebarAutohideSub": "Gardez la barre latérale des catégories masquée et faites-la glisser au-dessus du guide lorsque la souris atteint le bord gauche. Elle se ferme après le choix d'une catégorie ou lorsque la souris s'éloigne.",
+      "englishScandinavianOnly": "Catégories anglaises et scandinaves uniquement",
+      "englishScandinavianOnlySub": "Masque les catégories dans d'autres langues dans la liste des catégories, Toutes les chaînes et la recherche de chaînes. Les catégories sans langue claire (4K, PPV, événements sportifs) restent. Vos catégories activées et désactivées ne changent pas.",
       "programFontSize": "Taille de police du programme",
       "programNameExample": "Exemple de nom de programme",
       "epgShowFullChannelPath": "Afficher le chemin complet de la chaîne",

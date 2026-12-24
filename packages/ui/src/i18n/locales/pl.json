@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "Pokaż okno EPG po prawej stronie odtwarzacza zamiast pod nim (zoptymalizowane dla ekranów ultrawide).",
       "categorySidebarAutohide": "Automatycznie ukrywaj pasek boczny kategorii",
       "categorySidebarAutohideSub": "Trzymaj pasek boczny kategorii ukryty i wysuń go nad przewodnikiem, gdy mysz dotrze do lewej krawędzi. Zamyka się po wybraniu kategorii lub odsunięciu myszy.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "Rozmiar czcionki programu",
       "programNameExample": "Przykładowa nazwa programu",
       "epgShowFullChannelPath": "Pokaż pełną ścieżkę kanału",

@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "將節目表視窗顯示於播放器右側而非下方（適合超寬螢幕顯示器）。",
       "categorySidebarAutohide": "自動隱藏分類側邊欄",
       "categorySidebarAutohideSub": "保持分類側邊欄隱藏，當滑鼠移到左邊緣時將其滑出到指南上方。選擇分類或移開滑鼠後自動關閉。",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "節目字型大小",
       "programNameExample": "節目名稱範例",
       "epgShowFullChannelPath": "顯示完整頻道路徑",

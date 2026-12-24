@@ -1060,6 +1060,8 @@
       "searchProbePanel": "Search & probe panel (experimental)",
       "categorySidebarAutohide": "Auto-hide category sidebar",
       "categorySidebarAutohideSub": "Keep the category sidebar hidden and slide it out over the guide when you move the mouse to the left edge. It closes after you pick a category or move the mouse away.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "epgShowFullChannelPath": "Display full channel path",
       "epgShowFullChannelPathSub": "Show the full hierarchy path (Source / Category / Channel) in the program details pane instead of just the category name."
     },

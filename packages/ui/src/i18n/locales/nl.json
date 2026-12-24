@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "Toon het EPG-venster rechts van de speler in plaats van eronder (geoptimaliseerd voor ultrawide-schermen).",
       "categorySidebarAutohide": "Categoriezijbalk automatisch verbergen",
       "categorySidebarAutohideSub": "Houd de categoriezijbalk verborgen en schuif hem over de gids wanneer de muis naar de linkerrand beweegt. Hij sluit na het kiezen van een categorie of wanneer de muis weggaat.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "Lettergrootte programma",
       "programNameExample": "Voorbeeld programmanaam",
       "epgShowFullChannelPath": "Volledig kanaalpad weergeven",

@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "إظهار نافذة الدليل الإلكتروني على يمين المشغل بدلاً من أسفله (محسّن للشاشات العريضة للغاية).",
       "categorySidebarAutohide": "إخفاء الشريط الجانبي للفئات تلقائيًا",
       "categorySidebarAutohideSub": "أبقِ الشريط الجانبي للفئات مخفيًا وافتحه فوق الدليل عند تحريك الماوس إلى الحافة اليسرى. يُغلق بعد اختيار فئة أو تحريك الماوس بعيدًا.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "حجم خط البرنامج",
       "programNameExample": "مثال اسم البرنامج",
       "epgShowFullChannelPath": "عرض مسار القناة بالكامل",

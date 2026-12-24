@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "ای پی جی ونڈو کو پلیئر کے نیچے کے بجائے دائیں جانب دکھائیں (الٹرا وائیڈ اسکرینز کے لیے موزوں)۔",
       "categorySidebarAutohide": "زمرہ سائڈبار خود بخود چھپائیں",
       "categorySidebarAutohideSub": "زمرہ سائڈبار کو چھپا کر رکھیں اور جب ماؤس بائیں کنارے پر جائے تو اسے گائیڈ کے اوپر نکالیں۔ زمرہ منتخب کرنے یا ماؤس ہٹانے کے بعد بند ہو جاتا ہے۔",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "پروگرام فونٹ سائز",
       "programNameExample": "پروگرام نام کی مثال",
       "epgShowFullChannelPath": "چینل کا مکمل راستہ دکھائیں",

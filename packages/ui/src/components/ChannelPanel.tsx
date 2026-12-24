@@ -42,6 +42,7 @@ import { db } from '../db';
 import { matchesSearch } from '../utils/searchNormalization';
 import { decompressEpgDescription } from '../utils/compression';
 import { formatTime, formatDate } from '../utils/dateTime';
+import { keepEmptyMap } from '../utils/keepEmptyMap';
 import { pickCurrentProgram, EPG_WINDOW_BACK_MS, EPG_WINDOW_FWD_MS } from '../utils/epgTime';
 import { clampRowPreviewWidthPct, didPreviewWidthChange } from '../utils/guidePreviewWidth';
 import { useTranslation } from 'react-i18next';
@@ -1377,8 +1378,9 @@ export function ChannelPanel({
   // sets load fast and back/forward on the Channels tab shows real programs.
   useEffect(() => {
     if (!isSearchMode) {
-      setSearchChannelPrograms(new Map());
-      setSearchProgramChannels(new Map());
+      // Keep the same empty Map so a re-run (e.g. on resize) does not re-render the panel.
+      setSearchChannelPrograms(keepEmptyMap);
+      setSearchProgramChannels(keepEmptyMap);
       setSearchLoading(false);
       return;
     }
@@ -1465,8 +1467,8 @@ export function ChannelPanel({
   // Fetch data for watchlist
   useEffect(() => {
     if (!isWatchlistMode) {
-      setWatchlistPrograms(new Map());
-      setWatchlistChannels(new Map());
+      setWatchlistPrograms(keepEmptyMap);
+      setWatchlistChannels(keepEmptyMap);
       return;
     }
 

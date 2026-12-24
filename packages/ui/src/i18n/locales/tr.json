@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "EPG penceresini oynatıcının altında değil, sağında göster (ultra geniş ekranlar için optimize edilmiştir).",
       "categorySidebarAutohide": "Kategori kenar çubuğunu otomatik gizle",
       "categorySidebarAutohideSub": "Kategori kenar çubuğunu gizli tutun ve fareyi sol kenara getirdiğinizde rehberin üzerinde dışarı kaydırın. Bir kategori seçtikten veya fareyi uzaklaştırdıktan sonra kapanır.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "Program Yazı Boyutu",
       "programNameExample": "Program Adı Örneği",
       "epgShowFullChannelPath": "Tam kanal yolunu göster",

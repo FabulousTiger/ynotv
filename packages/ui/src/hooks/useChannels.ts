@@ -13,6 +13,13 @@ import { useSettingsStore } from '../stores/settingsStore';
 import type { Source } from '@ynotv/core';
 import { buildSearchQueryClauses, getSearchVariants } from '../utils/searchNormalization';
 import { parseCategoryIds } from '../utils/channelPath';
+import { channelInHiddenCategories, isOtherLanguageCategory, otherLanguageCategoryIds } from '../services/languageCategories';
+
+// Categories hidden by Live TV's "English and Scandinavian only" (one small query, names cached).
+async function languageHiddenCategoryIds(): Promise<Set<string>> {
+  const rows = await db.query<{ category_id: string; category_name: string }>('SELECT category_id, category_name FROM categories');
+  return otherLanguageCategoryIds(rows);
+}
 // Hook to get enabled source IDs (for filtering data from disabled sources)
 // Returns null during loading to avoid hiding all data
 export function useEnabledSources(): Set<string> | null {
@@ -395,11 +402,12 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
   // When enabled, Favorites views ignore the custom fav_order and always show
   // channels in A-Z order (global, per-source, and both modes alike).
   const alwaysSortFavoritesAlphabetically = useSettingsStore((s) => s.alwaysSortFavoritesAlphabetically);
+  const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
   const enabledSourceKey = useMemo(
     () => (enabledSourceIds ? Array.from(enabledSourceIds).sort().join(',') : 'loading'),
     [enabledSourceIds]
   );
-  
+
   // Tables this query reads for the active category type — subscribe only to
   // those so unrelated DB writes (watch progress, EPG sync, VOD tables) don't
   // re-run the whole channel pipeline on every change. epg_channel_overrides
@@ -421,8 +429,9 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
       tables.push('categories', 'playlist_individual_channels', 'custom_groups', 'custom_group_channels');
     }
     if (epgPreferEpgLogos) tables.push('epg_channels');
+    if (englishScandinavianOnly && !tables.includes('categories')) tables.push('categories');
     return tables;
-  }, [categoryId, epgPreferEpgLogos]);
+  }, [categoryId, epgPreferEpgLogos, englishScandinavianOnly]);
   
   const channels = useLiveQuery(
     async () => {
@@ -644,6 +653,10 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
           `source_id = ? AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))`,
           [sourceId]
         ).toArray();
+        if (englishScandinavianOnly) {
+          const hidden = await languageHiddenCategoryIds();
+          results = results.filter(ch => !channelInHiddenCategories(ch.category_ids, hidden));
+        }
       } else if (!categoryId) {
         // All Channels view
         if (enabledSourceIds) {
@@ -657,6 +670,10 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
           // Sources loading or explicit all - might be slow if 40k+ channels, but unavoidable for "All"
           // We could consider LIMIT 1000? But user expects all.
           results = await db.channels.toArray();
+        }
+        if (englishScandinavianOnly) {
+          const hidden = await languageHiddenCategoryIds();
+          results = results.filter(ch => !channelInHiddenCategories(ch.category_ids, hidden));
         }
       } else {
         // Check if it is a Custom Group
@@ -683,7 +700,10 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
         } else {
           // Channels in this category
           const category = await db.categories.get(categoryId);
-          if (category) {              // Fetch this category's channels via the channel_categories map:
+          // A category the language filter hides shows no channels, as if it were not listed.
+          if (category && englishScandinavianOnly && isOtherLanguageCategory(category.category_name)) {
+            results = [];
+          } else if (category) {              // Fetch this category's channels via the channel_categories map:
               // an index seek on (source_id, category_id) instead of scanning
               // every row of the source with a per-row json_each match. The
               // enabled filter stays in SQL so disabled rows aren't transferred.
@@ -917,7 +937,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
 
       return results;
     },
-    [categoryId, sortOrder, enabledSourceKey, options?.skip, epgPreferEpgLogos, alwaysSortFavoritesAlphabetically],
+    [categoryId, sortOrder, enabledSourceKey, options?.skip, epgPreferEpgLogos, alwaysSortFavoritesAlphabetically, englishScandinavianOnly],
     undefined, // defaultResult  
     15000, // staleTime: 15 seconds - instant switching between recently viewed categories
     // Watch only the tables this category type reads (channels + the lookup
@@ -1100,6 +1120,7 @@ export function useChannelSearch(
 ) {
   const enabledSourceIds = useEnabledSources();
   const epgPreferEpgLogos = useSettingsStore((s) => s.epgPreferEpgLogos);
+  const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
   const sourceNameMap = useSourceNameMap();
   const categoryNameMap = useCategoryNameMap();
 
@@ -1171,12 +1192,16 @@ export function useChannelSearch(
         // General search across enabled categories + custom mapped streams
         if (sourcePlaceholders) {
           const enabledCatRows = await dbInstance.select(
-            `SELECT category_id FROM categories 
-             WHERE source_id IN (${sourcePlaceholders}) 
+            `SELECT category_id, category_name FROM categories
+             WHERE source_id IN (${sourcePlaceholders})
              AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))`,
             effectiveSourceIds
           );
-          const enabledCatIds = enabledCatRows.map((r: any) => r.category_id);
+          const enabledCatIds = enabledCatRows
+            .filter((r: any) => !englishScandinavianOnly || !isOtherLanguageCategory(r.category_name))
+            .map((r: any) => r.category_id);
+          // Every category hidden by the language filter: match none rather than dropping the category join.
+          if (enabledCatIds.length === 0 && enabledCatRows.length > 0) enabledCatIds.push('__language_hidden__');
 
           const linkedCatRows = await dbInstance.select(
             `SELECT category_id FROM playlist_category_links WHERE source_id != 'custom'`
@@ -1470,7 +1495,7 @@ export function useChannelSearch(
 
       return filteredChannels as StoredChannel[];
     },
-    [query, limit, includeSourceInSearch, order, sourceNameMap, categoryNameMap, enabledSourceKey, filterKey, epgPreferEpgLogos],
+    [query, limit, includeSourceInSearch, order, sourceNameMap, categoryNameMap, enabledSourceKey, filterKey, epgPreferEpgLogos, englishScandinavianOnly],
     undefined, // defaultResult
     0, // staleTime
     // Watch only the tables this search reads (channels, category/link lookup
@@ -1500,6 +1525,7 @@ export function useProgramSearch(
   filterCategoryIds?: string[]
 ) {
   const enabledSourceIds = useEnabledSources();
+  const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
 
   const enabledSourceKey = useMemo(
     () => (enabledSourceIds ? Array.from(enabledSourceIds).sort().join(',') : 'loading'),
@@ -1567,12 +1593,16 @@ export function useProgramSearch(
         // General search across enabled categories + custom mapped streams
         if (sourcePlaceholders) {
           const enabledCatRows = await dbInstance.select(
-            `SELECT category_id FROM categories 
-             WHERE source_id IN (${sourcePlaceholders}) 
+            `SELECT category_id, category_name FROM categories
+             WHERE source_id IN (${sourcePlaceholders})
              AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))`,
             effectiveSourceIds
           );
-          const enabledCatIds = enabledCatRows.map((r: any) => r.category_id);
+          const enabledCatIds = enabledCatRows
+            .filter((r: any) => !englishScandinavianOnly || !isOtherLanguageCategory(r.category_name))
+            .map((r: any) => r.category_id);
+          // Every category hidden by the language filter: match none rather than dropping the category join.
+          if (enabledCatIds.length === 0 && enabledCatRows.length > 0) enabledCatIds.push('__language_hidden__');
 
           const linkedCatRows = await dbInstance.select(
             `SELECT category_id FROM playlist_category_links WHERE source_id != 'custom'`
@@ -1702,7 +1732,7 @@ export function useProgramSearch(
 
       return filteredPrograms;
     },
-    [query, limit, order, enabledSourceKey, filterKey],
+    [query, limit, order, enabledSourceKey, filterKey, englishScandinavianOnly],
     undefined, // defaultResult
     0, // staleTime: 0 - always refresh on search
     'programs' // tableName: only re-run when programs table changes

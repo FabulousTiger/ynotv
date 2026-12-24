@@ -193,6 +193,7 @@ initUiDesign();
 
 // NEW: Extracted hooks
 import { useSettingsStore } from './stores/settingsStore';
+import { usePreviewRectStore, PreviewRectConsumer } from './stores/previewRectStore';
 import { usePlayback, pushNuvioPlaybackProgress } from './hooks/usePlayback';
 import { useNavigation } from './hooks/useNavigation';
 import { useWatchlist } from './hooks/useWatchlist';
@@ -2893,7 +2894,9 @@ function useTmdbPresencePoster(
   const epgThreeColumn = useEpgThreeColumn();
   const epgView = useEpgView();
   const [randomScheme, setRandomScheme] = useState<string>('scheme-apple');
-  const [previewVideoRect, setPreviewVideoRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  // The rect itself lives in a store: App re-renders only when a preview appears or goes away.
+  const setPreviewVideoRect = usePreviewRectStore((s) => s.setRect);
+  const hasPreviewVideoRect = usePreviewRectStore((s) => s.rect !== null);
 
   useEffect(() => {
     if (activeView === 'guide' || activeView === 'movies' || activeView === 'series' || activeView === 'dvr' || activeView === 'sports' || activeView === 'stremio' || activeView === 'nuvio' || activeView === 'calendar') {
@@ -2908,7 +2911,7 @@ function useTmdbPresencePoster(
 
   // Reset video scale and alignment to fullscreen globally when returning to main hero view without an active preview pane
   useEffect(() => {
-    if (!previewVideoRect && activeView === 'none') {
+    if (!hasPreviewVideoRect && activeView === 'none') {
       if (multiviewLayout === 'main') {
         Bridge.setProperties({
           'video-zoom': 0,
@@ -2922,7 +2925,7 @@ function useTmdbPresencePoster(
         syncMpvGeometry(multiviewLayout);
       }
     }
-  }, [previewVideoRect, activeView, multiviewLayout, syncMpvGeometry]);
+  }, [hasPreviewVideoRect, activeView, multiviewLayout, syncMpvGeometry]);
 
   // On Windows, mpv's embedded window follows the parent via a
   // WM_WINDOWPOSCHANGED hook and re-fits itself to the FULL parent on
@@ -7037,7 +7040,8 @@ function useTmdbPresencePoster(
 
       {/* Multiview slot layout over the Sports preview pane (root-level so the
           cells render above its cutout shadow, below the hub's controls) */}
-      {activeView === 'sports' && multiviewLayout !== 'main' && previewVideoRect && (
+      {activeView === 'sports' && multiviewLayout !== 'main' && hasPreviewVideoRect && (
+        <PreviewRectConsumer>{(previewVideoRect) => previewVideoRect && (
         <SportsMultiviewOverlay
           rect={previewVideoRect}
           layout={multiviewLayout}
@@ -7053,6 +7057,7 @@ function useTmdbPresencePoster(
           onMainReload={currentChannel ? () => handlePlayChannelWrapper(currentChannel) : () => {}}
           onMainStop={handleStop}
         />
+        )}</PreviewRectConsumer>
       )}
 
       {/* Multiview Layout */}
@@ -7268,7 +7273,8 @@ function useTmdbPresencePoster(
         const isGlass = shouldRenderGlassBg;
 
         return (
-          <div 
+          <PreviewRectConsumer>{(previewVideoRect) => (
+          <div
             className={`${isGlass ? `livetv-liquid-glass-bg ${randomScheme}` : 'livetv-multiview-solid-cover'}`}
             style={
               previewVideoRect && currentChannel
@@ -7323,6 +7329,7 @@ function useTmdbPresencePoster(
             <div className="glass-blob blob-3" />
             <div className="glass-blob blob-4" />
           </div>
+          )}</PreviewRectConsumer>
         );
       })()}
 

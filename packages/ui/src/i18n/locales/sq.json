@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "Shfaq dritaren e EPG në të djathtë të luajtësit në vend se poshtë tij (optimizuar për ekrane ultrawide).",
       "categorySidebarAutohide": "Fshih automatikisht shiritin anësor të kategorive",
       "categorySidebarAutohideSub": "Mbaje shiritin anësor të kategorive të fshehur dhe rrëshqite mbi udhëzuesin kur lëviz miun në skajin e majtë. Mbyllet pasi zgjedh një kategori ose largon miun.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "Madhësia e fontit të programit",
       "programNameExample": "Shembull i emrit të programit",
       "epgShowFullChannelPath": "Shfaq shtegun e plotë të kanalit",
