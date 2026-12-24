@@ -161,8 +161,16 @@ export function moveManualRow(saved: string[], visible: string[], key: string, t
 // only helps find the country: providers share one id across feeds (Fox Sports regionals, TNT West).
 export function stationKey(row: SearchRow): string {
   const label = parseChannelLabel(row.channel.name || row.name, row.categoryLabel || undefined, row.channel.epg_channel_id);
-  const country = row.region || label.regions[0] || '';
-  return `name|${label.base || duplicateMergeKey(row)}|${country}`;
+  let country = row.region || label.regions[0] || '';
+  let base = label.base || duplicateMergeKey(row);
+  // Provider spellings of one station. "NO V SPORT" keeps its prefix when the category does not name Norway.
+  if (/^no (viaplay )?v sport\b/.test(base) && (!country || country === 'no')) {
+    base = base.slice(3);
+    country = 'no';
+  }
+  base = base.replace(/^viaplay (?=v sport\b)/, '');
+  if (country === 'gb') base = base.replace(/^sky sport (?=.)/, 'sky sports ').replace(/^sky sports pl$/, 'sky sports premier league');
+  return `name|${base}|${country}`;
 }
 
 export interface StationRow {

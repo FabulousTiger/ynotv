@@ -153,6 +153,37 @@ it('keeps stations apart that share an EPG id but not a name', () => {
   expect(collapseStations([named('a', 'US: TNT HD', 'TNT.us'), named('b', 'US: TNT FHD', 'tnt.us')])).toHaveLength(1);
 });
 
+// The owner's provider list showed these spellings of one station as separate rows.
+it('merges the provider spellings of one station', () => {
+  const pairs: [string, string][] = [
+    ['NO: V SPORT PREMIER LEAGUE ᴿᴬᵂ', 'NO V SPORT PREMIER LEAGUE ⱽᴵᴾ'],
+    ['UK: SKY SPORT MAIN EVENT', 'UK: SKY SPORTS MAIN EVENT'],
+    ['UK: SKY SPORTS PL', 'UK: SKY SPORTS PREMIER LEAGUE'],
+    ['NO: VIAPLAY V SPORT +', 'NO: V SPORT +'],
+  ];
+  for (const [a, b] of pairs) {
+    expect(collapseStations([named('a', a), named('b', b)]), `${a} / ${b}`).toHaveLength(1);
+  }
+});
+
+it('keeps different stations apart under the spelling rules', () => {
+  const pairs: [string, string][] = [
+    ['NO: V SPORT PREMIER LEAGUE', 'SE: V SPORT PREMIER LEAGUE'],
+    ['NO V SPORT PREMIER LEAGUE', 'NO V SPORT PREMIER LEAGUE 1'],
+    ['NO: V SPORT', 'NO: V SPORT +'],
+    ['NO: VIAPLAY V SPORT +', 'NO: V SPORT 1'],
+    ['NO: V SPORT', 'NO: VIAPLAY V SPORT 1'],
+    ['DE: SKY SPORT', 'DE: SKY SPORT BUNDESLIGA'],
+    ['DE: SKY SPORT PREMIER LEAGUE', 'UK: SKY SPORTS PREMIER LEAGUE'],
+    ['NZ: SKY SPORT PREMIER LEAGUE', 'NZ: SKY SPORTS PREMIER LEAGUE'],
+    ['UK: SKY SPORTS PL', 'UK: SKY SPORTS PREMIER LEAGUE 1'],
+    ['UK: SKY SPORTS', 'UK: SKY SPORTS PL'],
+  ];
+  for (const [a, b] of pairs) {
+    expect(collapseStations([named('a', a), named('b', b)]), `${a} / ${b}`).toHaveLength(2);
+  }
+});
+
 // Probe & rank switched a manual order to quality and threw the user's order away.
 it('Probe & rank keeps a manual order and switches the others to quality', () => {
   expect(orderAfterRank('manual')).toBe('manual');
