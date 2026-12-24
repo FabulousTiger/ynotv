@@ -78,11 +78,23 @@ export function rowLanguage(row: Pick<SearchRow, 'channel' | 'categoryLabel' | '
   return row.language ?? languageOf(row.channel, row.categoryLabel || undefined).language;
 }
 
+// A football match with stoppage time and half-time; long enough for "Airing now" during the game.
+const MATCH_LENGTH_MS = 2 * 60 * 60 * 1000;
+
+/** Airing now or upcoming, read from the kick-off; 'name' once the match is over or without a kick-off. */
+export function kickoffMatchKind(kickoffMs: number | undefined, nowMs: number): SearchRow['match'] {
+  if (kickoffMs === undefined || !Number.isFinite(kickoffMs)) return 'name';
+  if (nowMs < kickoffMs) return 'upcoming';
+  return nowMs < kickoffMs + MATCH_LENGTH_MS ? 'live' : 'name';
+}
+
 // Match rows go on top; a channel the text search found too keeps its programme details.
+// With a kick-off, rows that only matched by name are marked airing or upcoming from it.
 export function mergeMatchRows(
   searchRows: SearchRow[],
   matchRows: MatchPanelRow[],
-  toRow: (channel: StoredChannel) => SearchRow
+  toRow: (channel: StoredChannel) => SearchRow,
+  kickoff?: { startMs: number; nowMs: number }
 ): SearchRow[] {
   if (matchRows.length === 0) return searchRows;
   const byKey = new Map(searchRows.map((row) => [row.channel.stream_id, row]));
@@ -92,8 +104,11 @@ export function mergeMatchRows(
     if (used.has(m.channel.stream_id)) continue;
     used.add(m.channel.stream_id);
     const base = byKey.get(m.channel.stream_id) ?? toRow(m.channel);
+    const timed = kickoff && base.match === 'name' ? kickoffMatchKind(kickoff.startMs, kickoff.nowMs) : 'name';
     top.push({
-      ...base, matchGroup: m.group, matchReason: m.reason, matchRank: m.rank, language: m.language ?? base.language, region: m.region ?? base.region,
+      ...base,
+      ...(timed !== 'name' ? { match: timed, matchStartMs: base.matchStartMs ?? kickoff!.startMs } : {}),
+      matchGroup: m.group, matchReason: m.reason, matchRank: m.rank, language: m.language ?? base.language, region: m.region ?? base.region,
       matchedProgramTitle: base.matchedProgramTitle ?? m.programTitle,
     });
   }

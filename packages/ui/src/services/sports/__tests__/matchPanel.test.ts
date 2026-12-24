@@ -143,6 +143,20 @@ describe('mergeMatchRows', () => {
     expect(merged[1].match).toBe('name');
   });
 
+  // Review 2026-12-24: every match row was 'name', so the "Airing now" filter hid the channels showing the match.
+  it('marks name-only match rows airing or upcoming from the kick-off', () => {
+    const toRow = (ch: StoredChannel) => ({ ...textRow(ch.stream_id), match: 'name' as const, matchedProgramTitle: undefined });
+    const match = [{ channel: channel('c', 'Ch c'), group: 'showing' as const, rank: 2, reason: 'TV GB' }];
+    const at = (nowMs: number) => mergeMatchRows([textRow('a')], match, toRow, { startMs: KICKOFF, nowMs })[0];
+    expect(at(KICKOFF + 30 * 60_000)).toMatchObject({ match: 'live', matchStartMs: KICKOFF });
+    expect(at(KICKOFF - 60 * 60_000)).toMatchObject({ match: 'upcoming', matchStartMs: KICKOFF });
+    expect(at(KICKOFF + 3 * 3_600_000).match).toBe('name');
+    expect(mergeMatchRows([textRow('a')], match, toRow)[0].match).toBe('name');
+    // A row the text search found airing keeps its own programme kind.
+    const found = mergeMatchRows([textRow('c')], match, toRow, { startMs: KICKOFF, nowMs: KICKOFF - 60 * 60_000 })[0];
+    expect(found.match).toBe('live');
+  });
+
   it('returns the text rows unchanged without a match', () => {
     const rows = [textRow('a')];
     expect(mergeMatchRows(rows, [], () => textRow('x'))).toBe(rows);

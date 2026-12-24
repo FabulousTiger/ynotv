@@ -1003,9 +1003,9 @@ export function ChannelPanel({
       probe: cachedResultFor(probeEntries, channel, nowMs),
       providerName: providerStyles.nameFor(channel.source_id) ?? channel.source_name ?? '',
       categoryLabel: categoryLabelFor(channel, categoryNameMap) ?? '',
-    }));
+    }), searchEvent ? { startMs: new Date(searchEvent.startTime).getTime(), nowMs } : undefined);
   }, [searchPanelActive, currentTime, searchScope, searchChannels, liveChannels, upcomingChannels,
-    probeEntries, providerStyles, categoryNameMap, searchChannelPrograms, matchPanel.rows]);
+    probeEntries, providerStyles, categoryNameMap, searchChannelPrograms, matchPanel.rows, searchEvent]);
   const searchPanelChannels = useMemo(() => searchPanelRows.map((row) => row.channel), [searchPanelRows]);
   const searchPanelProbe = useProbeRun(searchPanelChannels, {
     enabled: searchPanelActive, resetKey: JSON.stringify([searchQuery ?? '', searchEvent?.id ?? null]),
