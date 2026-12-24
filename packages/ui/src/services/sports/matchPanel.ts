@@ -48,17 +48,22 @@ export function buildMatchPanelRows(linked: LinkedChannel[], ranked: RankedChann
     out.push({ channel, group: 'showing', rank: 0, reason: `Linked: ${teamName}`, ...languageOf(channel) });
   }
   const rest: (MatchPanelRow & { score: number; index: number })[] = [];
-  ranked.forEach((r, index) => {
-    if (seen.has(r.stream_id) || !r.evidence) return;
-    const order = ORDER[r.evidence];
-    if (!order) return;
-    seen.add(r.stream_id);
-    const { matchScore, matchReason, language, region, variantCount: _v, languageReserve: _l, evidence: _e, matchTitle, ...channel } = r;
-    rest.push({
-      channel: channel as StoredChannel, group: order.group, rank: order.rank,
-      reason: matchReason || '', language, region, score: matchScore ?? 0, index, programTitle: matchTitle,
-    });
-  });
+  let index = 0;
+  for (const lead of ranked) {
+    if (!lead.evidence) continue;
+    const order = ORDER[lead.evidence];
+    if (!order) continue;
+    // The folded quality/provider copies follow their lead row, so the panel can expand and probe them.
+    for (const r of [lead, ...(lead.copies ?? [])]) {
+      if (seen.has(r.stream_id)) continue;
+      seen.add(r.stream_id);
+      const { matchScore, matchReason, language, region, variantCount: _v, copies: _c, languageReserve: _l, evidence: _e, matchTitle, ...channel } = r;
+      rest.push({
+        channel: channel as StoredChannel, group: order.group, rank: order.rank,
+        reason: matchReason || '', language, region: region ?? lead.region, score: lead.matchScore ?? 0, index: index++, programTitle: matchTitle,
+      });
+    }
+  }
   rest.sort((a, b) => a.rank - b.rank || b.score - a.score || a.index - b.index);
   return [...out, ...rest.map(({ score: _s, index: _i, ...row }) => row)];
 }

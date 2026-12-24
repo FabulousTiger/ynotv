@@ -50,6 +50,8 @@ export interface RankedChannel extends StoredChannel {
   region?: string;
   /** Other quality copies of the same channel that were folded into this row. */
   variantCount?: number;
+  /** The folded copies themselves (best first), so the match panel can expand, probe and fall back to them. */
+  copies?: RankedChannel[];
   /** Kept beyond the limit only so a language filter has rows; hidden when no filter is set. */
   languageReserve?: boolean;
   /** Which evidence put the channel in the list (the reason text is for people, this is for code). */
@@ -303,8 +305,10 @@ export function rankCandidates(
   const best = new Map<string, RankedChannel>();
   for (const { quality: _q, groupKey, rest: _r, ...row } of ranked) {
     const kept = best.get(groupKey);
-    if (kept) kept.variantCount = (kept.variantCount ?? 0) + 1;
-    else best.set(groupKey, row);
+    if (kept) {
+      kept.variantCount = (kept.variantCount ?? 0) + 1;
+      (kept.copies ??= []).push(row);
+    } else best.set(groupKey, row);
   }
   return [...best.values()];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StoredChannel } from '../../../db';
-import type { SearchRow } from '../../searchModel';
+import { collapseStations, type SearchRow } from '../../searchModel';
 import { mergeBroadcasterTables } from '../broadcasters';
 import { buildMatchPanelRows, mergeMatchRows, rowLanguage } from '../matchPanel';
 import { rankCandidates, type Candidate, type RankedChannel } from '../streamRanking';
@@ -96,6 +96,34 @@ describe('buildMatchPanelRows', () => {
     ]);
     expect(rows[0].reason).toBe('Linked: Arsenal');
     expect(rows[0].language).toBe('no');
+  });
+});
+
+describe('folded copies of a listed channel', () => {
+  // Review 2026-12-24: one row per region+name dropped the other provider/quality copies, so "+N" never showed.
+  const cands: Candidate[] = [
+    { channel: channel('a1', 'UK: TNT SPORTS 1 HD', { source_id: 'provA' }), categoryName: 'UK| SPORT', programs: [] },
+    { channel: channel('b1', 'UK: TNT Sports 1 FHD', { source_id: 'provB' }), categoryName: 'UK| SPORTS', programs: [] },
+    { channel: channel('c1', 'UK: TNT SPORTS 1', { source_id: 'provC' }), categoryName: 'UK| SPORT', programs: [] },
+  ];
+  const ranked = rankCandidates(cands, event, [{ country: 'gb', broadcasters: ['TNT Sports 1'] }], tables);
+
+  it('keeps one ranked row with the copies attached', () => {
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0].variantCount).toBe(2);
+    expect(ranked[0].copies?.map((c) => c.stream_id).sort()).toEqual(['a1', 'b1', 'c1'].filter((id) => id !== ranked[0].stream_id));
+  });
+
+  it('gives every copy a panel row that collapses into one station with variants', () => {
+    const rows = buildMatchPanelRows([], ranked);
+    expect(rows.map((r) => r.channel.stream_id).sort()).toEqual(['a1', 'b1', 'c1']);
+    expect(new Set(rows.map((r) => `${r.group}${r.rank}${r.region}`)).size).toBe(1);
+    const toRow = (ch: StoredChannel): SearchRow => ({
+      channel: ch, key: `${ch.source_id}::${ch.stream_id}`, sourceId: ch.source_id, providerName: ch.source_id, categoryLabel: '', name: ch.name, match: 'name',
+    });
+    const stations = collapseStations(mergeMatchRows([], rows, toRow));
+    expect(stations).toHaveLength(1);
+    expect(stations[0].variants).toHaveLength(2);
   });
 });
 
