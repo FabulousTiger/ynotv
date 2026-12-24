@@ -58,6 +58,7 @@
 - **Sports: `SKY-SPORTS: 1` and `TNT-SPORTS: 1` stay apart** - A brand written with a hyphen is read as the channel name instead of a provider prefix, so the two are no longer grouped as one station called `1`.
 - **Sports: `TV 2 SPORT 1 LIVE` and `TNT SPORT 1 LIVE` keep their guide and listing** - Only V Sport has a separate `Live` channel; other channels ending in `LIVE` are the numbered channel.
 - **Sports: linking teams finds club channels behind a crowd of broad names** - With thousands of `UNITED NEWS` channels in a list, Manchester United still gets `MUTV` and `EPL MAN UNITED`: each team's search needs every word of one of its names and reads past the first 5,000 hits.
+- **Sports: auto-link no longer freezes the app** - Matching a league's teams to channels works out each team's names and each channel's words once and lets the screen update between batches, instead of blocking it for over a second on a large list.
 
 ## v2.5.8-beta.1 (fork build)
 

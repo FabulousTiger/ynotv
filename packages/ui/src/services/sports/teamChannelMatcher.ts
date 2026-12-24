@@ -488,10 +488,8 @@ function indexOfTokens(hay: string[], needle: string[]): number {
 
 const KIND_SCORE: Record<VariantKind, number> = { club: 0.99, full: 0.97, short: 0.96, core: 0.95, nickname: 0.85 };
 
-function scoreText(text: string, team: SportsTeam, variants: TeamVariant[], sporty: boolean): { score: number; variant: TeamVariant } | null {
-  const tokens = channelTokens(stripProviderPrefix(text));
+function scoreText(tokens: string[], own: Set<string>, variants: TeamVariant[], sporty: boolean): { score: number; variant: TeamVariant } | null {
   if (tokens.length === 0) return null;
-  const own = teamTokenSet(team);
   const leagueTagged = sporty || tokens.some((t) => LEAGUE_TAGS.has(t));
   let best: { score: number; variant: TeamVariant } | null = null;
 
@@ -522,19 +520,51 @@ function scoreText(text: string, team: SportsTeam, variants: TeamVariant[], spor
   return best;
 }
 
+interface PreparedTeam {
+  variants: TeamVariant[];
+  own: Set<string>;
+}
+
+function prepareTeam(team: SportsTeam, config?: LeagueAutoLinkConfig): PreparedTeam {
+  return { variants: teamNameVariants(team, config), own: teamTokenSet(team) };
+}
+
 export function scoreChannelForTeam(
   channel: StoredChannel,
   team: SportsTeam,
   config?: LeagueAutoLinkConfig,
   categoryText = ''
 ): TeamChannelCandidate | null {
-  if (isExcludedTeamChannel(channel.name || '', categoryText)) return null;
-  const variants = teamNameVariants(team, config);
-  if (variants.length === 0) return null;
-  const sporty = SPORTY_CATEGORY.test(categoryText);
+  return scorePrepared(prepareChannel(channel, categoryText), prepareTeam(team, config));
+}
 
-  const byName = scoreText(channel.name || '', team, variants, sporty);
-  const byAlias = channel.alias ? scoreText(channel.alias, team, variants, sporty) : null;
+/** The team-independent part of scoring a channel, worked out once per channel. */
+interface PreparedChannel {
+  channel: StoredChannel;
+  excluded: boolean;
+  sporty: boolean;
+  nameTokens: string[];
+  aliasTokens: string[] | null;
+}
+
+function prepareChannel(channel: StoredChannel, categoryText: string): PreparedChannel {
+  const excluded = isExcludedTeamChannel(channel.name || '', categoryText);
+  return {
+    channel,
+    excluded,
+    sporty: SPORTY_CATEGORY.test(categoryText),
+    nameTokens: excluded ? [] : channelTokens(stripProviderPrefix(channel.name || '')),
+    aliasTokens: !excluded && channel.alias ? channelTokens(stripProviderPrefix(channel.alias)) : null,
+  };
+}
+
+function scorePrepared(
+  { channel, excluded, sporty, nameTokens, aliasTokens }: PreparedChannel,
+  { variants, own }: PreparedTeam
+): TeamChannelCandidate | null {
+  if (excluded || variants.length === 0) return null;
+  const byName = scoreText(nameTokens, own, variants, sporty);
+  const byAlias = aliasTokens ? scoreText(aliasTokens, own, variants, sporty) : null;
   const hit = byAlias && (!byName || byAlias.score > byName.score) ? byAlias : byName;
   if (!hit) return null;
 
@@ -690,21 +720,27 @@ async function findCandidatesForTeams(
       : [[teams, leagueRows]];
 
   const categoryNames = groups.some(([, rows]) => rows.length > 0) ? await loadCategoryNames(targetSourceIds) : new Map<string, string>();
+  // Scoring a league against 5,000 rows takes over a second, so it gives the UI a turn every batch.
+  const yieldToUi = () => new Promise((r) => setTimeout(r, 0));
+  let sinceYield = 0;
   for (const [groupTeams, rows] of groups) {
+    await yieldToUi();
     const scored = rows
       .filter((ch) => {
         if (!config?.categoryIds || config.categoryIds.length === 0) return true;
         return parseCategoryIds(ch.category_ids).some((id: string) => config.categoryIds!.includes(id));
       })
-      .map((ch) => ({
-        ch,
-        categoryText: parseCategoryIds(ch.category_ids).map((id) => categoryNames.get(id) || '').join(' | '),
-      }));
+      .map((ch) => prepareChannel(ch, parseCategoryIds(ch.category_ids).map((id) => categoryNames.get(id) || '').join(' | ')));
 
     for (const team of groupTeams) {
+      const prepared = prepareTeam(team, config);
       const candidates: TeamChannelCandidate[] = [];
-      for (const { ch, categoryText } of scored) {
-        const c = scoreChannelForTeam(ch, team, config, categoryText);
+      for (const ch of scored) {
+        if (++sinceYield >= SCORE_BATCH) {
+          sinceYield = 0;
+          await yieldToUi();
+        }
+        const c = scorePrepared(ch, prepared);
         if (c) candidates.push(c);
       }
       candidates.sort(compareCandidates);
@@ -717,6 +753,7 @@ async function findCandidatesForTeams(
 
 const PREFILTER_LIMIT = 5000;
 const PREFILTER_MAX_PAGES = 12;
+const SCORE_BATCH = 2000;
 
 /** Channels matching `match`, PREFILTER_LIMIT rows per page; `paged` reads on past the first page. */
 async function prefilterChannels(

@@ -42,6 +42,15 @@ describe('team channel pre-filter cap', () => {
       expect(await names(teams)).toEqual(expect.arrayContaining(['UK: MUTV', 'UK: EPL MAN UNITED']));
     }
   });
+
+  it('lets the UI run between scoring batches', async () => {
+    let done = false;
+    let doneWhenTimerFired: boolean | undefined;
+    setTimeout(() => { doneWhenTimerFired = done; }, 0);
+    await matchTeamsToChannels('soccer-eng.1', [T('360', 'Manchester United', 'Man United'), T('364', 'Liverpool', 'Liverpool')]);
+    done = true;
+    expect(doneWhenTimerFired).toBe(false);
+  });
 });
 
 describe('ø and æ in team names', () => {
