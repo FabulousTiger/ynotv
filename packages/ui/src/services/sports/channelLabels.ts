@@ -155,9 +155,9 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
     raw = raw.slice(canadaEnglish[0].length);
   }
 
-  // Head prefixes: "NO:", "NO|", "|NO|", "[NO]", "(NO)", "VIP:", "4K:", "AU (STAN 46) |".
+  // Head prefixes: "NO:", "NO|", "|NO|", "[NO]", "(NO)", "VIP:", "4K:", "AU (STAN 46) |", "UK-NOWTV|".
   const withService = /^\s*([A-Za-z]{2,3})\s*\([^)]*\)\s*[|:]\s*/.exec(raw);
-  const head = canadaEnglish ? null : withService || /^\s*[[(|]*\s*([^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
+  const head = canadaEnglish ? null : withService || /^\s*[[(|]*\s*([A-Z]{2,3}-[A-Z0-9+]{4,8}|[^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
   if (head) {
     const parts = head[1].split(/\s*[-/]\s*/);
     const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null) || SERVICE_REGION[head[1].toLowerCase()];
@@ -170,7 +170,8 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   const bare = /^\s*([A-Za-z]{2})\s+/.exec(raw);
   if (!head && !canadaEnglish && bare && catRegion && code(bare[1]) === catRegion) raw = raw.slice(bare[0].length);
 
-  const words = foldName(raw).split(' ').filter(Boolean);
+  // "V SPORT 1 LIVE" is V Sport Live 1, another channel than V Sport 1.
+  const words = foldName(raw).replace(/\bsport (\d+) live\b/, 'sport live $1').split(' ').filter(Boolean);
   const tail: string[] = [];
   const popTail = () => {
     while (words.length > 1 && TAIL_WORDS.has(words[words.length - 1])) tail.push(words.pop()!);
@@ -187,6 +188,8 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   const catHead = /^\s*([A-Za-z]{2,3})\s*\|/.exec(category)?.[1].toLowerCase();
   if (catRegion && head && catHead === head[1].toLowerCase() && regions[0] !== catRegion) regions.splice(0, 1, catRegion);
   else if (catRegion && !regions.includes(catRegion)) regions.push(catRegion);
+  // "AUS| ORF 1" in "AT| AUSTRIA": AUS is Austria here, not Australia.
+  if (catRegion === 'at' && head?.[1].toLowerCase() === 'aus') regions.splice(0, regions.length, 'at');
   if (!catRegion && foldedCategory) regionWords(foldedCategory, regions);
   if (regions.length === 0 && !catRegion && foldedCategory) {
     const named = countryNamed(foldedCategory);

@@ -178,6 +178,24 @@ describe('language', () => {
   });
 });
 
+describe('provider prefixes and spellings', () => {
+  it('strips a service prefix such as "UK-NOWTV|"', () => {
+    expect(p('UK-NOWTV| SKY SPORTS F1 HD')).toMatchObject({ base: 'sky sports f1', regions: ['gb'] });
+    expect(p('beIN-SPORTS: MAX 1').base).not.toBe('max 1');
+  });
+
+  it('reads "V SPORT 1 LIVE" as V Sport Live 1, not V Sport 1', () => {
+    expect(p('SWE| V SPORT 1 LIVE HD').base).toBe('v sport live 1');
+    expect(p('NO: V SPORT 1 HD').base).toBe('v sport 1');
+  });
+
+  it('lets an "AT|" category win over an "AUS|" name prefix', () => {
+    const l = p('AUS| ORF 1 FHD', 'AT| AUSTRIA');
+    expect([l.regions, channelLanguage(l, 'AT| AUSTRIA')]).toEqual([['at'], 'at']);
+    expect(p('AUS| FOX SPORTS 503', 'AUS| SPORTS').regions).toEqual(['au']);
+  });
+});
+
 describe('channel tags when name and category give no country', () => {
   const tag = (name: string, category?: string, epg?: string) => {
     const t = channelTags([{ name, categoryName: category, epgId: epg }])[0];
