@@ -71,7 +71,7 @@ const BOOLEAN_KEYS = new Set([
   'showWatchlist', 'showRecentlyViewed', 'alwaysSortFavoritesAlphabetically', 'collapseSourceCategoriesOnStartup',
   'showVodAll', 'showVodFavorites', 'showVodPlaylists', 'showVodLocal', 'showVodRecent',
   'useEventBasedReconnect', 'stallDetectionEnabled', 'showLoadingScreen',
-  'transparentGuideHideHeader', 'allowLanSources', 'categorySidebarAutohide', 'liveTvEnglishScandinavianOnly', 'v3DefaultMigrated', 'volumePercentDefaultMigrated', 'subAssOverrideDefaultMigrated', 'epgLazyLoadingDefaultMigrated', 'collapseSourceCategoriesOnStartupDefaultMigrated',
+  'transparentGuideHideHeader', 'allowLanSources', 'categorySidebarAutohide', 'liveTvEnglishScandinavianOnly', 'liveTvHide247', 'v3DefaultMigrated', 'volumePercentDefaultMigrated', 'subAssOverrideDefaultMigrated', 'epgLazyLoadingDefaultMigrated', 'collapseSourceCategoriesOnStartupDefaultMigrated',
   'hdrTonemapToSdr', 'showHdrQuickToggle', 'controllerEnabled', 'controllerBackgroundListening', 'remoteControlEnabled',
   'stalkerServerSearchEnabled',
 ] as const);
@@ -331,6 +331,7 @@ async function hydrateSettingsStore(): Promise<void> {
         transparentGuideSidebarOpacity: data.transparentGuideSidebarOpacity ?? 55,
         categorySidebarAutohide: data.categorySidebarAutohide ?? false,
         liveTvEnglishScandinavianOnly: data.liveTvEnglishScandinavianOnly ?? false,
+        liveTvHide247: data.liveTvHide247 ?? true,
         allowLanSources: data.allowLanSources ?? false,
         modernUiEnabled: data.modernUiEnabled ?? 'v3',
         v3DefaultMigrated: data.v3DefaultMigrated ?? false,

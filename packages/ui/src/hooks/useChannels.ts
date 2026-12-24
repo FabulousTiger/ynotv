@@ -14,12 +14,23 @@ import type { Source } from '@ynotv/core';
 import { buildSearchQueryClauses, getSearchVariants } from '../utils/searchNormalization';
 import { parseCategoryIds } from '../utils/channelPath';
 import { channelInHiddenCategories, isOtherLanguageCategory, otherLanguageCategoryIds } from '../services/languageCategories';
+import { SQL_247_CANDIDATES, categoryIds247, is247Category, is247Name, isHidden247, isIn247Tab } from '../services/channels247';
 
-// Categories hidden by Live TV's "English and Scandinavian only" (one small query, names cached).
-async function languageHiddenCategoryIds(): Promise<Set<string>> {
+// Categories hidden by "English and Scandinavian only" and the 24/7 ones (one small query, names cached).
+async function viewCategorySets(): Promise<{ language: Set<string>; ids247: Set<string> }> {
   const rows = await db.query<{ category_id: string; category_name: string }>('SELECT category_id, category_name FROM categories');
-  return otherLanguageCategoryIds(rows);
+  return { language: otherLanguageCategoryIds(rows), ids247: categoryIds247(rows) };
 }
+// All Channels views drop language-hidden and (setting on) 24/7 channels.
+async function filterAllChannelsView(results: StoredChannel[], englishScandinavianOnly: boolean, hide247: boolean): Promise<StoredChannel[]> {
+  if (!englishScandinavianOnly && !hide247) return results;
+  const { language, ids247 } = await viewCategorySets();
+  return results.filter(ch =>
+    !(englishScandinavianOnly && channelInHiddenCategories(ch.category_ids, language))
+    && !(hide247 && isHidden247(ch, ids247)));
+}
+/** Id of the Live TV sidebar's 24/7 tab (all 24/7 channels). */
+export const TAB_247_ID = '__247__';
 // Hook to get enabled source IDs (for filtering data from disabled sources)
 // Returns null during loading to avoid hiding all data
 export function useEnabledSources(): Set<string> | null {
@@ -403,6 +414,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
   // channels in A-Z order (global, per-source, and both modes alike).
   const alwaysSortFavoritesAlphabetically = useSettingsStore((s) => s.alwaysSortFavoritesAlphabetically);
   const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
+  const hide247 = useSettingsStore((s) => s.liveTvHide247);
   const enabledSourceKey = useMemo(
     () => (enabledSourceIds ? Array.from(enabledSourceIds).sort().join(',') : 'loading'),
     [enabledSourceIds]
@@ -429,9 +441,9 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
       tables.push('categories', 'playlist_individual_channels', 'custom_groups', 'custom_group_channels');
     }
     if (epgPreferEpgLogos) tables.push('epg_channels');
-    if (englishScandinavianOnly && !tables.includes('categories')) tables.push('categories');
+    if ((englishScandinavianOnly || hide247 || categoryId === TAB_247_ID) && !tables.includes('categories')) tables.push('categories');
     return tables;
-  }, [categoryId, epgPreferEpgLogos, englishScandinavianOnly]);
+  }, [categoryId, epgPreferEpgLogos, englishScandinavianOnly, hide247]);
   
   const channels = useLiveQuery(
     async () => {
@@ -543,6 +555,14 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
           }
         }
         orderingIsFixed = true;
+      } else if (categoryId === TAB_247_ID) {
+        // SQL narrows to "24"-ish names and 24/7-category members; is247Name decides.
+        const { language, ids247 } = await viewCategorySets();
+        results = await db.query<StoredChannel>(SQL_247_CANDIDATES, [JSON.stringify([...ids247])]).then(rows => rows.map(r => normalizeRow(r, 'channels') as StoredChannel));
+        results = results.filter(ch =>
+          isIn247Tab(ch, ids247)
+          && (!enabledSourceIds || enabledSourceIds.has(ch.source_id))
+          && (!englishScandinavianOnly || !channelInHiddenCategories(ch.category_ids, language)));
       } else if (categoryId && categoryId.startsWith('__plcat_')) {
         const linkId = parseInt(categoryId.replace('__plcat_', ''), 10);
         if (isNaN(linkId)) {
@@ -653,10 +673,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
           `source_id = ? AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))`,
           [sourceId]
         ).toArray();
-        if (englishScandinavianOnly) {
-          const hidden = await languageHiddenCategoryIds();
-          results = results.filter(ch => !channelInHiddenCategories(ch.category_ids, hidden));
-        }
+        results = await filterAllChannelsView(results, englishScandinavianOnly, hide247);
       } else if (!categoryId) {
         // All Channels view
         if (enabledSourceIds) {
@@ -671,10 +688,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
           // We could consider LIMIT 1000? But user expects all.
           results = await db.channels.toArray();
         }
-        if (englishScandinavianOnly) {
-          const hidden = await languageHiddenCategoryIds();
-          results = results.filter(ch => !channelInHiddenCategories(ch.category_ids, hidden));
-        }
+        results = await filterAllChannelsView(results, englishScandinavianOnly, hide247);
       } else {
         // Check if it is a Custom Group
         const customGroup = await db.customGroups.get(categoryId);
@@ -738,6 +752,10 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
               const remainingDynamic = results.filter(ch => !manualStreamIds.has(ch.stream_id));
               results = [...orderedManual, ...remainingDynamic];
               orderingIsFixed = true;
+            }
+            // 24/7-named channels in an ordinary category live in the 24/7 tab instead.
+            if (hide247 && !is247Category(category.category_name)) {
+              results = results.filter(ch => !is247Name(ch.name));
             }
           } else {
             results = [];
@@ -937,7 +955,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
 
       return results;
     },
-    [categoryId, sortOrder, enabledSourceKey, options?.skip, epgPreferEpgLogos, alwaysSortFavoritesAlphabetically, englishScandinavianOnly],
+    [categoryId, sortOrder, enabledSourceKey, options?.skip, epgPreferEpgLogos, alwaysSortFavoritesAlphabetically, englishScandinavianOnly, hide247],
     undefined, // defaultResult  
     15000, // staleTime: 15 seconds - instant switching between recently viewed categories
     // Watch only the tables this category type reads (channels + the lookup
@@ -962,8 +980,9 @@ export function useSyncStatus() {
   return status ?? [];
 }
 
-/** The category to show: a category the language filter hides falls back to All Channels (null). */
-export async function visibleCategoryId(categoryId: string | null, englishScandinavianOnly: boolean): Promise<string | null> {
+/** The category to show: a category the language filter hides, or the 24/7 tab with its setting off, falls back to All Channels (null). */
+export async function visibleCategoryId(categoryId: string | null, englishScandinavianOnly: boolean, hide247 = true): Promise<string | null> {
+  if (categoryId === TAB_247_ID) return hide247 ? categoryId : null;
   if (!categoryId || !englishScandinavianOnly) return categoryId;
   const category = await db.categories.get(categoryId);
   return category && isOtherLanguageCategory(category.category_name) ? null : categoryId;
@@ -974,12 +993,13 @@ export function useSelectedCategory() {
   const [categoryId, setCategoryIdState] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
+  const hide247 = useSettingsStore((s) => s.liveTvHide247);
 
-  // Turning on the language filter while a hidden category is open would leave an empty guide.
+  // Turning on the language filter (or off the 24/7 tab) while a hidden category is open would leave an empty guide.
   useEffect(() => {
-    if (!categoryId || !englishScandinavianOnly) return;
+    if (!categoryId || (!englishScandinavianOnly && (hide247 || categoryId !== TAB_247_ID))) return;
     let cancelled = false;
-    visibleCategoryId(categoryId, englishScandinavianOnly)
+    visibleCategoryId(categoryId, englishScandinavianOnly, hide247)
       .then((visible) => {
         if (!cancelled && visible !== categoryId) setCategoryIdState(visible);
       })
@@ -987,7 +1007,7 @@ export function useSelectedCategory() {
     return () => {
       cancelled = true;
     };
-  }, [categoryId, englishScandinavianOnly]);
+  }, [categoryId, englishScandinavianOnly, hide247]);
 
   // Load the default category on mount. When the user picked a fixed default
   // (Settings -> LiveTV -> Sort & Channels -> Default Category) that wins over

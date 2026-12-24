@@ -348,6 +348,8 @@ export function LiveTVTab({
   const setSearchPanelEnabled = useSearchPanelStore((state) => state.setEnabled);
   const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
   const setEnglishScandinavianOnly = useSettingsStore((s) => s.setLiveTvEnglishScandinavianOnly);
+  const hide247 = useSettingsStore((s) => s.liveTvHide247);
+  const setHide247 = useSettingsStore((s) => s.setLiveTvHide247);
   const [activeSubTab, setActiveSubTab] = useState<LiveTVSubTabId>('epg');
 
   useEffect(() => {
@@ -497,6 +499,23 @@ export function LiveTVTab({
                       data-testid="english-scandinavian-only"
                       checked={englishScandinavianOnly}
                       onChange={(e) => setEnglishScandinavianOnly(e.target.checked)}
+                    />
+                    <span className="slider"></span>
+                  </label>
+                </div>
+
+                {/* 24/7 channels in their own tab */}
+                <div className="timeshift-toggle-row">
+                  <div className="timeshift-toggle-info">
+                    <span className="timeshift-toggle-label">{i18n.t('settings:livetv.hide247')}</span>
+                    <span className="timeshift-toggle-sub">{i18n.t('settings:livetv.hide247Sub')}</span>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      data-testid="hide-247"
+                      checked={hide247}
+                      onChange={(e) => setHide247(e.target.checked)}
                     />
                     <span className="slider"></span>
                   </label>
