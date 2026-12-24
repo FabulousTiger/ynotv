@@ -35,7 +35,7 @@ import { FailoverChannelOverlay } from './FailoverChannelOverlay';
 import type { StoredChannel, StoredProgram, WatchlistItem } from '../db';
 import type { SportsEvent } from '@ynotv/core';
 import { useMatchPanelRows } from './SearchProbePanel/useMatchPanelRows';
-import { mergeMatchRows } from '../services/sports/matchPanel';
+import { matchChannelsFirst, mergeMatchRows } from '../services/sports/matchPanel';
 import { cacheKey as probeCacheKey } from '../services/probeCache';
 import { buildChannelProgramsMap } from '../services/searchPrograms';
 import { db } from '../db';
@@ -981,7 +981,8 @@ export function ChannelPanel({
     previousPanelSearch.current = searchPanelActive;
   }, [searchPanelActive, setInfoPaneTab]);
 
-  const matchPanel = useMatchPanelRows(searchPanelActive ? searchEvent : null);
+  // Without the panel the old probe dialog still gets the match's channels.
+  const matchPanel = useMatchPanelRows(searchPanelActive || onProbeRank ? searchEvent : null);
   const searchPanelRows = useMemo(() => {
     if (!searchPanelActive) return [];
     const nowMs = currentTime.getTime();
@@ -4534,7 +4535,7 @@ export function ChannelPanel({
                     </div>
                     {onProbeRank && (
                       <div className="search-probe-footer">
-                        <button type="button" className="search-probe-btn" onClick={() => onProbeRank(allChannels)}>
+                        <button type="button" className="search-probe-btn" onClick={() => onProbeRank(matchChannelsFirst(matchPanel.rows, allChannels))}>
                           {i18n.t('probe:rankButton')}
                         </button>
                       </div>
@@ -4584,7 +4585,7 @@ export function ChannelPanel({
                     </div>
                     {onProbeRank && (
                       <div className="search-probe-footer">
-                        <button type="button" className="search-probe-btn" onClick={() => onProbeRank()}>
+                        <button type="button" className="search-probe-btn" onClick={() => onProbeRank(matchPanel.rows.length ? matchChannelsFirst(matchPanel.rows, searchChannels ?? []) : undefined)}>
                           {i18n.t('probe:rankButton')}
                         </button>
                       </div>

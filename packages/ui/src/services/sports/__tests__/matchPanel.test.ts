@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StoredChannel } from '../../../db';
 import { collapseStations, type SearchRow } from '../../searchModel';
 import { mergeBroadcasterTables } from '../broadcasters';
-import { buildMatchPanelRows, mergeMatchRows, rowLanguage } from '../matchPanel';
+import { buildMatchPanelRows, matchChannelsFirst, mergeMatchRows, rowLanguage } from '../matchPanel';
 import { rankCandidates, type Candidate, type RankedChannel } from '../streamRanking';
 
 const KICKOFF = Date.parse('2026-12-26T15:00:00Z');
@@ -124,6 +124,18 @@ describe('folded copies of a listed channel', () => {
     const stations = collapseStations(mergeMatchRows([], rows, toRow));
     expect(stations).toHaveLength(1);
     expect(stations[0].variants).toHaveLength(2);
+  });
+});
+
+// Review 2026-12-24: with the Search & probe panel off, the old dialog only got the text search's channels.
+describe('matchChannelsFirst', () => {
+  it('puts the match channels before the text search channels, each once', () => {
+    const rows = [
+      { channel: channel('m1', 'UK: TNT Sports 1'), group: 'showing' as const, rank: 2, reason: 'TV GB' },
+      { channel: channel('t2', 'UK: Sky Sports Mix'), group: 'might' as const, rank: 6, reason: 'Rights' },
+    ];
+    expect(matchChannelsFirst(rows, [channel('t1', 'a'), channel('t2', 'b')]).map((c) => c.stream_id)).toEqual(['m1', 't2', 't1']);
+    expect(matchChannelsFirst([], [channel('t1', 'a')]).map((c) => c.stream_id)).toEqual(['t1']);
   });
 });
 

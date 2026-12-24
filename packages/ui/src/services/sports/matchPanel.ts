@@ -78,6 +78,12 @@ export function rowLanguage(row: Pick<SearchRow, 'channel' | 'categoryLabel' | '
   return row.language ?? languageOf(row.channel, row.categoryLabel || undefined).language;
 }
 
+/** The old probe dialog's list: the match's channels first, then the text search's, each channel once. */
+export function matchChannelsFirst(matchRows: MatchPanelRow[], channels: StoredChannel[]): StoredChannel[] {
+  const seen = new Set<string>();
+  return [...matchRows.map((row) => row.channel), ...channels].filter((ch) => !seen.has(ch.stream_id) && Boolean(seen.add(ch.stream_id)));
+}
+
 // A football match with stoppage time and half-time; long enough for "Airing now" during the game.
 const MATCH_LENGTH_MS = 2 * 60 * 60 * 1000;
 
