@@ -11,6 +11,7 @@ vi.mock('../../../db', () => ({
 }));
 
 import { stationCountries } from '../eventStreamSearch';
+import { dbEvents } from '../../../db/sqlite-adapter';
 
 beforeAll(() => {
   sqlite.exec(`
@@ -38,5 +39,23 @@ describe('station country index cache', () => {
     expect((await stationCountries(['s1'])).get('zebra 9')).toBe('se');
     sqlite.exec(`UPDATE categories SET category_name = 'DK| DENMARK' WHERE category_id = '2'`);
     expect((await stationCountries(['s1'])).get('zebra 9')).toBe('dk');
+  });
+
+  it('is rebuilt when an older source syncs to a time still before the newest source', async () => {
+    sqlite.exec(`
+      INSERT INTO sourcesMeta VALUES ('s0', '2026-12-20T10:00:00Z');
+      INSERT INTO channels VALUES ('d', 'FI: YLE 9', NULL, 's0', '[]', NULL, 1);
+    `);
+    expect((await stationCountries(['s0', 's1'])).get('yle 9')).toBe('fi');
+    sqlite.exec(`UPDATE channels SET name = 'SE: YLE 9' WHERE stream_id = 'd'`);
+    sqlite.exec(`UPDATE sourcesMeta SET last_synced = '2026-12-21T10:00:00Z' WHERE source_id = 's0'`);
+    expect((await stationCountries(['s0', 's1'])).get('yle 9')).toBe('se');
+  });
+
+  it('is rebuilt after an app channel write even when the sync time was not saved', async () => {
+    expect((await stationCountries(['s1'])).get('v sport 1')).toBe('no');
+    sqlite.exec(`UPDATE channels SET name = 'DK: V SPORT 1' WHERE stream_id = 'a'`);
+    dbEvents.notify('channels', 'update');
+    expect((await stationCountries(['s1'])).get('v sport 1')).toBe('dk');
   });
 });

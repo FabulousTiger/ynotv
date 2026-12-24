@@ -4,6 +4,7 @@
 
 import type { SportsEvent } from '@ynotv/core';
 import { db, type StoredChannel } from '../../db';
+import { dbEvents } from '../../db/sqlite-adapter';
 import { parseCategoryIds } from './teamChannelMatcher';
 import { teamAliases, likePatternsFor } from './teamNames';
 import { getEventListings, type EventListing } from './tvListings';
@@ -400,21 +401,27 @@ export async function channelLanguages(channels: StoredChannel[]): Promise<Map<s
   return out;
 }
 
-// Station -> country index of the whole loaded list, rebuilt after a sync (last_synced),
-// a channel count change or any category rename. About 1 s per 60,000 channels,
+// Station -> country index of the whole loaded list, rebuilt after any source's sync, an app
+// channel write, a channel count change or a category rename. About 1 s per 60,000 channels,
 // so it is built once and yields to the UI while it runs.
 let stationsCache: { key: string; index: Promise<StationCountries> } | null = null;
+// Every channel write made in the app bumps this, so a sync whose metadata write failed still rebuilds.
+let channelWrites = 0;
+dbEvents.subscribe('channels', () => { channelWrites++; });
 export async function stationCountries(sourceIds: string[]): Promise<StationCountries> {
   const ids = [...new Set(sourceIds)].sort();
   if (ids.length === 0) return new Map();
   try {
+    const writes = channelWrites;
     const [[count], synced, names] = await Promise.all([
       db.query<{ n: number }>(`SELECT COUNT(*) AS n FROM channels WHERE source_id IN (${inList(ids.length)})`, ids),
-      db.query<{ t: string | null }>(`SELECT MAX(last_synced) AS t FROM sourcesMeta WHERE source_id IN (${inList(ids.length)})`, ids)
-        .catch(() => [] as { t: string | null }[]),
+      db.query<{ s: string; t: string | null }>(
+        `SELECT source_id AS s, last_synced AS t FROM sourcesMeta WHERE source_id IN (${inList(ids.length)}) ORDER BY source_id`, ids
+      ).catch(() => [] as { s: string; t: string | null }[]),
       loadCategoryNames({ sourceIds: ids, categoryIds: [] }),
     ]);
-    const key = `${ids.join(',')}#${count?.n ?? 0}#${synced[0]?.t ?? ''}#${hashCategories(names)}`;
+    const perSource = synced.map((r) => `${r.s}=${r.t ?? ''}`).join(',');
+    const key = `${ids.join(',')}#${count?.n ?? 0}#${perSource}#${writes}#${hashCategories(names)}`;
     if (stationsCache?.key !== key) stationsCache = { key, index: buildStationCountries(ids, names) };
     return await stationsCache.index;
   } catch {
