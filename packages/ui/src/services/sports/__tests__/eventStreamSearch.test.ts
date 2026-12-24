@@ -23,12 +23,12 @@ beforeAll(() => {
   sqlite.exec(`
     CREATE TABLE channels (stream_id TEXT PRIMARY KEY, name TEXT, alias TEXT, source_id TEXT, category_ids TEXT, enabled INTEGER);
     CREATE TABLE programs (id TEXT PRIMARY KEY, stream_id TEXT, title TEXT, subtitle TEXT, description TEXT, start TEXT, end TEXT, source_id TEXT);
-    CREATE TABLE sourcesMeta (source_id TEXT PRIMARY KEY, epg_timeshift_hours REAL);
+    CREATE TABLE sourcesMeta (source_id TEXT PRIMARY KEY, epg_timeshift_hours REAL, last_synced TEXT);
     CREATE TABLE epg_channel_overrides (stream_id TEXT PRIMARY KEY, timeshift_hours REAL);
     CREATE TABLE epg_program_overrides (id TEXT PRIMARY KEY, stream_id TEXT, title TEXT, subtitle TEXT, description TEXT, start TEXT, end TEXT, is_deleted INTEGER DEFAULT 0, is_custom INTEGER DEFAULT 0);
     CREATE TABLE categories (category_id TEXT PRIMARY KEY, source_id TEXT, category_name TEXT);
     INSERT INTO categories VALUES ('10', 'no1', 'NORWAY | SPORT'), ('20', 'uk1', 'UK | SPORTS');
-    INSERT INTO sourcesMeta VALUES ('no1', 1), ('uk1', 0);
+    INSERT INTO sourcesMeta (source_id, epg_timeshift_hours) VALUES ('no1', 1), ('uk1', 0);
     INSERT INTO channels VALUES
       ('A', 'NO| V SPORT PREMIER LEAGUE FHD', NULL, 'no1', '["10"]', 1),
       ('B', 'UK: Sky Sports Premier League HD', NULL, 'uk1', '["20"]', 1),

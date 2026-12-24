@@ -400,30 +400,42 @@ export async function channelLanguages(channels: StoredChannel[]): Promise<Map<s
   return out;
 }
 
-// Station -> country index of the whole loaded list, rebuilt when the list's size changes.
-// About 1 s per 60,000 channels, so it is built once and yields to the UI while it runs.
+// Station -> country index of the whole loaded list, rebuilt after a sync (last_synced),
+// a channel count change or any category rename. About 1 s per 60,000 channels,
+// so it is built once and yields to the UI while it runs.
 let stationsCache: { key: string; index: Promise<StationCountries> } | null = null;
 export async function stationCountries(sourceIds: string[]): Promise<StationCountries> {
   const ids = [...new Set(sourceIds)].sort();
   if (ids.length === 0) return new Map();
   try {
-    const [count] = await db.query<{ n: number }>(`SELECT COUNT(*) AS n FROM channels WHERE source_id IN (${inList(ids.length)})`, ids);
-    const key = `${ids.join(',')}#${count?.n ?? 0}`;
-    if (stationsCache?.key !== key) stationsCache = { key, index: buildStationCountries(ids) };
+    const [[count], synced, names] = await Promise.all([
+      db.query<{ n: number }>(`SELECT COUNT(*) AS n FROM channels WHERE source_id IN (${inList(ids.length)})`, ids),
+      db.query<{ t: string | null }>(`SELECT MAX(last_synced) AS t FROM sourcesMeta WHERE source_id IN (${inList(ids.length)})`, ids)
+        .catch(() => [] as { t: string | null }[]),
+      loadCategoryNames({ sourceIds: ids, categoryIds: [] }),
+    ]);
+    const key = `${ids.join(',')}#${count?.n ?? 0}#${synced[0]?.t ?? ''}#${hashCategories(names)}`;
+    if (stationsCache?.key !== key) stationsCache = { key, index: buildStationCountries(ids, names) };
     return await stationsCache.index;
   } catch {
     return new Map();
   }
 }
 
-async function buildStationCountries(ids: string[]): Promise<StationCountries> {
+function hashCategories(names: Map<string, string>): string {
+  let h = 0;
+  for (const [id, name] of names) {
+    const s = `${id}\u0000${name}\u0001`;
+    for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+  }
+  return `${names.size}:${h >>> 0}`;
+}
+
+async function buildStationCountries(ids: string[], names: Map<string, string>): Promise<StationCountries> {
   try {
-    const [rows, names] = await Promise.all([
-      db.query<{ name: string; category_ids: string; epg_channel_id: string | null }>(
-        `SELECT name, category_ids, epg_channel_id FROM channels WHERE source_id IN (${inList(ids.length)})`, ids
-      ),
-      loadCategoryNames({ sourceIds: ids, categoryIds: [] }),
-    ]);
+    const rows = await db.query<{ name: string; category_ids: string; epg_channel_id: string | null }>(
+      `SELECT name, category_ids, epg_channel_id FROM channels WHERE source_id IN (${inList(ids.length)})`, ids
+    );
     const index: StationCountries = new Map();
     for (let i = 0; i < rows.length; i++) {
       if (i % 5000 === 4999) await new Promise((r) => setTimeout(r, 0));

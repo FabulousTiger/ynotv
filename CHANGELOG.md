@@ -53,6 +53,7 @@
 - **Sports: a copy showing another match is no longer listed as showing this one** - In a match card's search, each quality copy of a station (HD, FHD) is judged on its own guide.
 - **Sports: untagged V Sport copies keep their country** - `V SPORT 1 FHD` whose tagged copy is Swedish counts as Swedish, and `V SPORT+ UHD` stays `NORDIC`, so neither disappears under the Scandinavian filter.
 - **Sports: `Link Current Channel to Team` never ignores a click** - If saved links could not be read, the window says so with `Retry` instead of spinning forever, and a click that cannot link shows `Failed to link channel`.
+- **Sports: language tags follow a provider sync** - A channel renamed from `DE: Eurosport 1` to `UK: Eurosport 1`, or a renamed category, gets its new country right away instead of keeping the old one until the channel count changes.
 
 ## v2.5.8-beta.1 (fork build)
 
