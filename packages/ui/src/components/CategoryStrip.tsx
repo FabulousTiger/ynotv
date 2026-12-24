@@ -13,6 +13,7 @@ import { matchesSearch } from '../utils/searchNormalization';
 import { useModal } from './Modal';
 import { useSettingsStore, type CategorySettings } from '../stores/settingsStore';
 import { createCustomGroup, deleteCustomGroup } from '../services/custom-groups';
+import { isOtherLanguageCategory } from '../services/languageCategories';
 import { CustomGroupManager } from './CustomGroupManager';
 import { CreateCustomOptionModal } from './CreateCustomOptionModal';
 import { CategoryManager } from './settings/CategoryManager';
@@ -1585,7 +1586,15 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
     }
   }, [visible, selectedCategoryId]);
 
-  const groupedCategories = useCategoriesBySource();
+  const allGroupedCategories = useCategoriesBySource();
+  // "English and Scandinavian only": a view filter, the categories' enabled flags stay as they are.
+  const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
+  const groupedCategories = useMemo(
+    () => englishScandinavianOnly
+      ? allGroupedCategories.map((g) => ({ ...g, categories: g.categories.filter((c) => !isOtherLanguageCategory(c.category_name)) }))
+      : allGroupedCategories,
+    [allGroupedCategories, englishScandinavianOnly]
+  );
   const categorySortOrder = useCategorySortOrder();
   const includeAllChannelsToPlaylist = useIncludeAllChannelsToPlaylist();
   const [sortOverridesVersion, setSortOverridesVersion] = useState(0);

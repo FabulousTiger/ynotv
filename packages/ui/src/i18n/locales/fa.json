@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "نمایش پنجره راهنمای برنامه در سمت راست پخش‌کننده به جای زیر آن (بهینه‌شده برای نمایشگرهای فوق عریض).",
       "categorySidebarAutohide": "پنهان‌کردن خودکار نوار کناری دسته‌ها",
       "categorySidebarAutohideSub": "نوار کناری دسته‌ها را پنهان نگه دارید و با حرکت ماوس به لبه چپ، آن را روی راهنما باز کنید. پس از انتخاب یک دسته یا دور شدن ماوس بسته می‌شود.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "اندازه فونت برنامه",
       "programNameExample": "نمونه نام برنامه",
       "epgShowFullChannelPath": "نمایش مسیر کامل کانال",

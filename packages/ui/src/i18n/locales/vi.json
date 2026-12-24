@@ -2772,6 +2772,8 @@
       "threeColumnRowLayoutSub": "Hiển thị cửa sổ EPG ở bên phải trình phát thay vì ở bên dưới (tối ưu cho màn hình siêu rộng).",
       "categorySidebarAutohide": "Tự động ẩn thanh bên danh mục",
       "categorySidebarAutohideSub": "Giữ thanh bên danh mục ẩn và trượt nó lên trên hướng dẫn khi di chuyển chuột đến mép trái. Nó đóng sau khi bạn chọn một danh mục hoặc di chuyển chuột ra xa.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "Cỡ chữ chương trình",
       "programNameExample": "Ví dụ tên chương trình",
       "epgShowFullChannelPath": "Hiển thị đường dẫn kênh đầy đủ",

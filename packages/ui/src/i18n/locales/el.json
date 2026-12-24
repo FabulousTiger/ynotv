@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "Εμφάνιση του παραθύρου EPG στα δεξιά του προγράμματος αναπαραγωγής αντί από κάτω (βελτιστοποιημένο για υπερευρείες οθόνες).",
       "categorySidebarAutohide": "Αυτόματη απόκρυψη πλευρικής γραμμής κατηγοριών",
       "categorySidebarAutohideSub": "Κρατήστε την πλευρική γραμμή κατηγοριών κρυφή και αναδύστε την πάνω από τον οδηγό όταν μετακινήσετε το ποντίκι στην αριστερή άκρη. Κλείνει μετά την επιλογή κατηγορίας ή την απομάκρυνση του ποντικιού.",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "Μέγεθος γραμματοσειράς προγράμματος",
       "programNameExample": "Παράδειγμα ονόματος προγράμματος",
       "epgShowFullChannelPath": "Εμφάνιση πλήρους διαδρομής καναλιού",

@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "ईपीजी विंडो को प्लेयर के नीचे के बजाय दाईं ओर दिखाएं (अल्ट्रावाइड डिस्प्ले के लिए अनुकूलित)।",
       "categorySidebarAutohide": "श्रेणी साइडबार को स्वतः छिपाएँ",
       "categorySidebarAutohideSub": "श्रेणी साइडबार को छिपाकर रखें और माउस को बाएँ किनारे पर ले जाने पर इसे गाइड के ऊपर बाहर निकालें। श्रेणी चुनने या माउस हटाने पर बंद हो जाता है।",
+      "englishScandinavianOnly": "English and Scandinavian categories only",
+      "englishScandinavianOnlySub": "Hide categories in other languages from the category list, All Channels and channel search. Categories with no clear language (4K, PPV, sports events) stay. Your enabled and disabled categories are not changed.",
       "programFontSize": "प्रोग्राम फ़ॉन्ट आकार",
       "programNameExample": "प्रोग्राम नाम उदाहरण",
       "epgShowFullChannelPath": "पूरा चैनल पथ प्रदर्शित करें",

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { useSearchPanelStore } from '../../stores/searchPanelStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { ChannelsTab } from './ChannelsTab';
 import { LiveViewTab } from './LiveViewTab';
 import { WidgetsTab } from './WidgetsTab';
@@ -345,6 +346,8 @@ export function LiveTVTab({
   useTranslation();
   const searchPanelEnabled = useSearchPanelStore((state) => state.enabled);
   const setSearchPanelEnabled = useSearchPanelStore((state) => state.setEnabled);
+  const englishScandinavianOnly = useSettingsStore((s) => s.liveTvEnglishScandinavianOnly);
+  const setEnglishScandinavianOnly = useSettingsStore((s) => s.setLiveTvEnglishScandinavianOnly);
   const [activeSubTab, setActiveSubTab] = useState<LiveTVSubTabId>('epg');
 
   useEffect(() => {
@@ -477,6 +480,23 @@ export function LiveTVTab({
                       type="checkbox"
                       checked={categorySidebarAutohide}
                       onChange={(e) => onCategorySidebarAutohideChange(e.target.checked)}
+                    />
+                    <span className="slider"></span>
+                  </label>
+                </div>
+
+                {/* English and Scandinavian categories only */}
+                <div className="timeshift-toggle-row">
+                  <div className="timeshift-toggle-info">
+                    <span className="timeshift-toggle-label">{i18n.t('settings:livetv.englishScandinavianOnly')}</span>
+                    <span className="timeshift-toggle-sub">{i18n.t('settings:livetv.englishScandinavianOnlySub')}</span>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      data-testid="english-scandinavian-only"
+                      checked={englishScandinavianOnly}
+                      onChange={(e) => setEnglishScandinavianOnly(e.target.checked)}
                     />
                     <span className="slider"></span>
                   </label>

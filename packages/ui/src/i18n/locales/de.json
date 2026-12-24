@@ -1057,6 +1057,8 @@
       "threeColumnRowLayoutSub": "EPG-Fenster rechts neben dem Player statt darunter anzeigen (optimiert für Ultra-Wide-Displays).",
       "categorySidebarAutohide": "Kategorie-Seitenleiste automatisch ausblenden",
       "categorySidebarAutohideSub": "Die Kategorie-Seitenleiste bleibt ausgeblendet und gleitet über den Guide, wenn die Maus an den linken Rand bewegt wird. Sie schließt sich nach Auswahl einer Kategorie oder wenn die Maus weg bewegt wird.",
+      "englishScandinavianOnly": "Nur englische und skandinavische Kategorien",
+      "englishScandinavianOnlySub": "Blendet Kategorien in anderen Sprachen in der Kategorieliste, unter Alle Kanäle und in der Kanalsuche aus. Kategorien ohne klare Sprache (4K, PPV, Sportevents) bleiben. Deine aktivierten und deaktivierten Kategorien bleiben unverändert.",
       "programFontSize": "Programm Schriftgröße",
       "programNameExample": "Programm Name Beispiel",
       "epgShowFullChannelPath": "Vollständigen Kanalpfad anzeigen",
