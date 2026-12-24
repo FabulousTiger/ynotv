@@ -283,7 +283,7 @@ export function SportsProbeRankModal({ isOpen, query, channels, onClose, onPlayC
               {t('rankStopProbing')}
             </button>
           ) : (
-            <button type="button" className="spr-btn spr-btn-primary" onClick={handleStart} disabled={total === 0}>
+            <button type="button" className="spr-btn spr-btn-primary" onClick={() => void handleStart()} disabled={total === 0}>
               {t('rankStart')}
             </button>
           )}

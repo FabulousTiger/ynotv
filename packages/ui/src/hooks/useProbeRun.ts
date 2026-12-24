@@ -91,7 +91,8 @@ export function useProbeRun(channels: StoredChannel[], { enabled = true, onFinis
   const start = useCallback(async (order?: StoredChannel[]) => {
     if (!enabled || bulkRunRef.current || channels.length === 0) return;
     const listed = new Set(channels.map((channel) => channel.stream_id));
-    const first = (order ?? []).filter((channel) => listed.has(channel.stream_id));
+    // A click handler passed straight through hands over its event, not a list.
+    const first = (Array.isArray(order) ? order : []).filter((channel) => listed.has(channel.stream_id));
     const firstIds = new Set(first.map((channel) => channel.stream_id));
     const runChannels = [...first, ...channels.filter((channel) => !firstIds.has(channel.stream_id))];
     runRef.current?.cancel();
