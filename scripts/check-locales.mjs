@@ -113,6 +113,8 @@ for (const code of fileCodes) {
 // Plus an explicit allowlist for brand names / fonts / genres / unit strings.
 // Add keys here only when the English value is intentionally a constant.
 const UNTRANSLATED_ALLOWLIST = new Set([
+  // a bare "+N" count badge
+  'probe.panelCopiesShort',
   // user agents + placeholders
   'settings.sources.uaTivimate', 'settings.sources.uaGse', 'settings.sources.uaIptvSmarters',
   'settings.sources.uaFallbackHintCode', 'settings.sources.uaFallbackHintPost', 'settings.sources.uaPlaceholderEx',
