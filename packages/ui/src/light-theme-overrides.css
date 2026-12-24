@@ -2093,20 +2093,6 @@ html[data-theme="light"] {
   color: var(--lt-text-secondary, #475569) !important;
 }
 
-[data-theme="light"] .favorite-card-inline-streams {
-  background: var(--lt-bg-surface, #ffffff) !important;
-  border-color: var(--lt-bd-color-soft, #e2e8f0) !important;
-}
-
-[data-theme="light"] .favorite-stream-pill-vertical {
-  background: var(--lt-bg-subtle, #f8fafc) !important;
-  border-color: var(--lt-bd-color-soft, #e2e8f0) !important;
-}
-
-[data-theme="light"] .favorite-no-streams-text {
-  color: var(--lt-text-faint, #94a3b8) !important;
-}
-
 [data-theme="light"] .favorite-action-text-btn:hover {
   background: var(--lt-bg-mist, #eef2f7) !important;
   color: var(--lt-text-primary, #0f172a) !important;

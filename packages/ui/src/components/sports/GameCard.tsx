@@ -4,16 +4,14 @@ import type { SportsEvent } from '@ynotv/core';
 import { formatEventTime } from '../../services/sports';
 import { db } from '../../db';
 import type { StoredChannel, TeamChannelLink } from '../../db';
-import { splitTeamName, buildTeamSearchQuery, buildTeamSearchQueries } from '../../services/sports/teamChannelMatcher';
+import { splitTeamName, buildTeamSearchQuery } from '../../services/sports/teamChannelMatcher';
 import { useListedBroadcasters } from './useListedBroadcasters';
-import { searchGameStreams, eventCacheKey, streamCacheTtl, type RankedChannel } from '../../services/sports/gameStreamSearcher';
 import { useTeamChannelLinks, useTeamLinks } from '../../stores/teamChannelLinksStore';
 import { useSportsSelectedChannels, useSetSportsSelectedChannel, useEpgClockFormat } from '../../stores/uiStore';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import './styles/GameCard.css';
 import { FavoriteTeamStar } from './FavoriteTeamStar';
-import { StreamLanguageFilter, StreamLanguageTag, StreamShowAll, streamTitle, useCappedStreams, useLanguageFilteredStreams } from './StreamLanguage';
 
 function getInitials(name: string): string {
   return name
@@ -218,19 +216,6 @@ interface GameCardProps {
   compact?: boolean;
 }
 
-// Last inline search per fixture and kick-off, kept as long as the search cache would keep it.
-const inlineSearchCache = new Map<string, { channels: RankedChannel[]; expiresAt: number }>();
-
-function getInlineSearch(event: SportsEvent): RankedChannel[] | null {
-  const entry = inlineSearchCache.get(eventCacheKey(event));
-  if (!entry || Date.now() >= entry.expiresAt) return null;
-  return entry.channels;
-}
-
-function setInlineSearch(event: SportsEvent, channels: RankedChannel[]): void {
-  inlineSearchCache.set(eventCacheKey(event), { channels, expiresAt: Date.now() + streamCacheTtl(channels) });
-}
-
 // Signature of everything GameCard renders — used by the memo comparator so a
 // poll that didn't change a card's displayed data skips re-rendering it.
 function gameCardSignature(event: SportsEvent): string {
@@ -266,10 +251,6 @@ export const GameCard = memo(
   const isScheduled = event.status === 'scheduled';
   const sport = event.league.sport.toLowerCase();
 
-  const [isSearching, setIsSearching] = useState(false);
-  const [localSearchChannels, setLocalSearchChannels] = useState<RankedChannel[] | null>(() => getInlineSearch(event));
-  const visibleSearchChannels = useLanguageFilteredStreams(localSearchChannels);
-  const cappedSearch = useCappedStreams(visibleSearchChannels);
   // Listed Norwegian (then Swedish/Danish, UK) broadcasters replace ESPN's US chips when there are any.
   const listedBroadcasters = useListedBroadcasters(event);
   const broadcasterChips = listedBroadcasters.length > 0
@@ -310,28 +291,6 @@ export const GameCard = memo(
 
   const homeWinning = isLive || isFinished ? (event.homeScore ?? 0) > (event.awayScore ?? 0) : false;
   const awayWinning = isLive || isFinished ? (event.awayScore ?? 0) > (event.homeScore ?? 0) : false;
-
-  const toggleLocalSearch = useCallback(async () => {
-    if (localSearchChannels && localSearchChannels.length > 0) {
-      setLocalSearchChannels(null);
-      inlineSearchCache.delete(eventCacheKey(event));
-      return;
-    }
-
-    setIsSearching(true);
-    try {
-      const queries = buildTeamSearchQueries(event.homeTeam.name, event.awayTeam.name, event.league.id, event.title);
-      const results = await searchGameStreams(queries, event.league.id, 15, event);
-      setInlineSearch(event, results);
-      setLocalSearchChannels(results);
-    } catch (err) {
-      console.error('Inline local search failed:', err);
-      setLocalSearchChannels([]);
-      setInlineSearch(event, []);
-    } finally {
-      setIsSearching(false);
-    }
-  }, [event, localSearchChannels]);
 
   const getStatusBelow = (): string => {
     if (isScheduled) return '';
@@ -682,67 +641,7 @@ export const GameCard = memo(
             </svg>
             {i18n.t('sports:search')}
           </button>
-          {onChannelClick && (
-            <button
-              className={`gc-action-text-btn ${localSearchChannels && localSearchChannels.length > 0 ? 'active' : ''}`}
-              title={localSearchChannels && localSearchChannels.length > 0 ? i18n.t('sports:hideSearchResults') : i18n.t('sports:findStreams')}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleLocalSearch();
-              }}
-            >
-              {isSearching ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="gc-spin">
-                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                </svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 2v4" />
-                  <path d="m5 5 2.8 2.8" />
-                  <path d="m19 5-2.8 2.8" />
-                  <path d="M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z" />
-                </svg>
-              )}
-              {i18n.t('sports:listStreamsHere')}
-            </button>
-          )}
         </div>
-      )}
-
-      {/* Inline search results */}
-      {localSearchChannels && localSearchChannels.length > 0 && <StreamLanguageFilter />}
-      {visibleSearchChannels && visibleSearchChannels.length > 0 && (
-        <div className="gc-inline-results">
-          {(cappedSearch.shown ?? []).map((channel, idx) => (
-            <button
-              key={`local-ch-${idx}`}
-              className={`gc-channel-pill ${selectedChannelKey === `local:${channel.stream_id}` ? 'active' : ''}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setSportsSelectedChannel(event.id, `local:${channel.stream_id}`);
-                if (onPlayChannel && channel) {
-                  onPlayChannel(channel);
-                } else {
-                  onChannelClick?.(channel.name);
-                }
-              }}
-              title={streamTitle(channel)}
-            >
-              <span className="gc-channel-pill-name">
-                {channel.name}
-                <StreamLanguageTag language={channel.language} region={channel.region} />
-              </span>
-              {channel.matchReason && <span className="gc-match-reason">{channel.matchReason}</span>}
-            </button>
-          ))}
-          <StreamShowAll hidden={cappedSearch.hidden} onClick={cappedSearch.showAll} />
-        </div>
-      )}
-      {localSearchChannels && localSearchChannels.length > 0 && visibleSearchChannels?.length === 0 && (
-        <div className="gc-no-results">{i18n.t('sports:noStreamsInLanguage')}</div>
-      )}
-      {localSearchChannels && localSearchChannels.length === 0 && !isSearching && (
-        <div className="gc-no-results">{i18n.t('sports:noStreamsFound')}</div>
       )}
     </div>
   );

@@ -597,25 +597,6 @@
   to { transform: rotate(360deg); }
 }
 
-/* ─── Inline Results ─── */
-.gc-inline-results {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 6px 14px 10px;
-  background: rgba(0, 0, 0, 0.15);
-  border-top: 1px dashed rgba(255, 255, 255, 0.06);
-}
-
-.gc-no-results {
-  padding: 6px 14px 10px;
-  font-size: 11px;
-  color: var(--text-muted, #556677);
-  font-style: italic;
-  text-align: center;
-  border-top: 1px dashed rgba(255, 255, 255, 0.06);
-}
-
 /* ─── Compact Variant ─── */
 .game-card.compact {
   padding: 10px 12px;
