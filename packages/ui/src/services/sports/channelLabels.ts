@@ -158,8 +158,13 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   // Head prefixes: "NO:", "NO|", "|NO|", "[NO]", "(NO)", "VIP:", "4K:", "AU (STAN 46) |", "UK-NOWTV|".
   const withService = /^\s*([A-Za-z]{2,3})\s*\([^)]*\)\s*[|:]\s*/.exec(raw);
   let head = canadaEnglish ? null : withService || /^\s*[[(|]*\s*([A-Z]{2,3}-[A-Z0-9+]{4,8}|[^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
-  // "SKY-SPORTS: 1" is a channel name; only "UK-NOWTV|" with a country first is a service prefix.
-  if (head && !withService && /^[A-Z]{2,3}-[A-Z0-9+]{4,8}$/.test(head[1]) && !code(head[1].split('-')[0])) head = null;
+  // "SKY-SPORTS: 1" is a channel name; only "UK-NOWTV|" with a country first is a service prefix,
+  // or "PL-ELEVEN|" when the category names that country ("PL| SPORTOWE").
+  const catRegion = categoryRegion(category);
+  if (head && !withService && /^[A-Z]{2,3}-[A-Z0-9+]{4,8}$/.test(head[1])) {
+    const prefix = head[1].split('-')[0];
+    if (!code(prefix) && !(catRegion && prefix.toLowerCase() === catRegion)) head = null;
+  }
   if (head) {
     const parts = head[1].split(/\s*[-/]\s*/);
     const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null) || SERVICE_REGION[head[1].toLowerCase()];
@@ -167,7 +172,6 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
     if (c && !(c === 'af' && /\bafrica\b/.test(foldedCategory))) regions.push(c);
     raw = raw.slice(head[0].length);
   }
-  const catRegion = categoryRegion(category);
   // "NO V SPORT 1" without a separator, when the category says the same country.
   const bare = /^\s*([A-Za-z]{2})\s+/.exec(raw);
   if (!head && !canadaEnglish && bare && catRegion && code(bare[1]) === catRegion) raw = raw.slice(bare[0].length);

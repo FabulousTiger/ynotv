@@ -184,6 +184,11 @@ describe('provider prefixes and spellings', () => {
     expect(p('beIN-SPORTS: MAX 1').base).not.toBe('max 1');
   });
 
+  it('strips "PL-ELEVEN|" when the category confirms Poland', () => {
+    expect(p('PL-ELEVEN| Eleven Sports 1', 'PL| SPORTOWE')).toMatchObject({ base: 'eleven sports 1', regions: ['pl'] });
+    expect(p('PL-ELEVEN| Eleven Sports 1').base).not.toBe('eleven sports 1');
+  });
+
   it('keeps a brand written with a hyphen, such as "SKY-SPORTS: 1", as the name', () => {
     const sky = p('SKY-SPORTS: 1', 'UK| SPORTS');
     const tnt = p('TNT-SPORTS: 1', 'UK| SPORTS');
