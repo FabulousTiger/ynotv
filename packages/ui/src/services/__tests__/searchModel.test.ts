@@ -25,6 +25,14 @@ function row(id: string, fields: Partial<SearchRow> = {}, probe?: Partial<ProbeC
   };
 }
 
+it('breaks equal probe quality by match evidence before the channel name', () => {
+  const event = row('A Main Event', { matchRank: 1 }, { height: 1080 });
+  const linked = row('B Premier League', { matchRank: 0 }, { height: 1080 });
+  const better = row('C Cricket', { matchRank: 2 }, { height: 2160 });
+  expect(orderRows([event, linked, better], 'quality').map((r) => r.name)).toEqual(['C Cricket', 'B Premier League', 'A Main Event']);
+  expect(orderRows([row('b', {}, { height: 1080 }), row('a', {}, { height: 1080 })], 'quality').map((r) => r.name)).toEqual(['a', 'b']);
+});
+
 it('combines filters while retaining input order and treats empty sets as unrestricted', () => {
   const z = row('z', { match: 'live', official: true }, { fps: 60, height: 720 });
   const a = row('a', { match: 'upcoming', official: true }, { fps: 50, height: 1080 });

@@ -86,7 +86,9 @@ export function orderRows(rows: SearchRow[], order: OrderMode, manual?: string[]
       return [...listed, ...sortByProbe(unlisted, (row) => row.probe)];
     }
     case 'quality':
-      return sortByProbe(rows, (row) => row.probe);
+      // Equal quality falls back to the match evidence (probe name is only the last tie-break).
+      return sortByProbe(rows, (row) => row.probe && row.matchRank !== undefined
+        ? { ...row.probe, name: `${String(row.matchRank).padStart(3, '0')} ${row.probe.name}` } : row.probe);
   }
 }
 
