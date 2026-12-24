@@ -184,3 +184,16 @@ describe('mergeMatchRows', () => {
     expect(rowLanguage({ channel: channel('n', 'V SPORT+ UHD'), categoryLabel: '4K| UHD 3840P' })).toBe('nordic');
   });
 });
+
+describe('folded copies keep their own evidence', () => {
+  it('lists an FHD copy whose guide shows another match under might show it', () => {
+    const ranked = rankCandidates([
+      cand('hd', 'UK: Sky Sports Main Event HD', ['Premier League: Arsenal v Brighton']),
+      cand('fhd', 'UK: Sky Sports Main Event FHD', ['Premier League: Chelsea v Tottenham']),
+    ], event, [{ country: 'gb', broadcasters: ['Sky Sports Main Event'] }], tables);
+    expect(ranked).toHaveLength(1);
+    const byId = new Map(buildMatchPanelRows([], ranked).map((r) => [r.channel.stream_id, r]));
+    expect(byId.get('hd')?.group).toBe('showing');
+    expect(byId.get('fhd')?.group).toBe('might');
+  });
+});

@@ -50,6 +50,7 @@
 - **Sports: a team's linked channel shows in every competition** - A channel linked to Liverpool in the Premier League now also shows on its FA Cup, Carabao Cup and Champions League cards (and the other way round). Existing links are kept as they are; a team with links in several competitions gets them as one ordered list.
 - **Sports: `Unlink all` clears only the league on screen** - It waits until the new league's teams have loaded, and a team missing from the league's team list keeps its links in other competitions.
 - **Sports: unlinked team channels stay unlinked** - Removing two channels of a team quickly no longer brings one back after a restart, and an old saved link no longer turns a backup channel into a second primary.
+- **Sports: a copy showing another match is no longer listed as showing this one** - In a match card's search, each quality copy of a station (HD, FHD) is judged on its own guide.
 - **Sports: `Link Current Channel to Team` never ignores a click** - If saved links could not be read, the window says so with `Retry` instead of spinning forever, and a click that cannot link shows `Failed to link channel`.
 
 ## v2.5.8-beta.1 (fork build)
