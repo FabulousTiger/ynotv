@@ -27,6 +27,8 @@ export interface Candidate {
   programs: WindowProgram[];
   /** Came from the old name/title LIKE search (kept as the last fallback). */
   legacyHit?: boolean;
+  /** Title of a live airing of the match in the football guide (Virgin Media, Allente); counts like an EPG hit. */
+  guideTitle?: string;
 }
 
 export interface RankEvent {
@@ -208,6 +210,9 @@ export function rankCandidates(
       else if (isFootballTitle(t)) epgFootball = true;
       else epgOther = true;
     }
+    // The football guide stands in for a provider EPG that is missing or generic.
+    const fromGuide = !epgBoth && Boolean(cand.guideTitle);
+    if (fromGuide) epgBoth = cand.guideTitle!;
     const nameText = norms.map((n) => n.base).join(' | ');
     const nameBoth = Boolean(textMentionsTeam(nameText, homeAliases) && textMentionsTeam(nameText, awayAliases));
 
@@ -240,7 +245,7 @@ export function rankCandidates(
     } else if (family && epgBoth) {
       score = 950;
       evidence = 'epg';
-      reason = `TV ${family.country.toUpperCase()}: ${family.label} · EPG`;
+      reason = `TV ${family.country.toUpperCase()}: ${family.label} · ${fromGuide ? 'Guide' : 'EPG'}`;
     } else if (family && !contradicted) {
       // Same broadcaster but another of its channels: weaker than an EPG naming both teams.
       score = 520;
@@ -249,7 +254,7 @@ export function rankCandidates(
     } else if (epgBoth) {
       score = 600;
       evidence = 'epg';
-      reason = `EPG: ${epgBoth}`;
+      reason = `${fromGuide ? 'Guide' : 'EPG'}: ${epgBoth}`;
     } else if (nameBoth) {
       score = 550;
       evidence = 'name';

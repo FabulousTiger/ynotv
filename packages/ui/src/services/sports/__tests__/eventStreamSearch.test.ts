@@ -1,7 +1,9 @@
 // Runs the fixture search SQL against a real SQLite (node:sqlite) with the app's table
 // shapes, to check timeshift, title overrides and tombstones end to end.
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const sqlite = new DatabaseSync(':memory:');
 vi.mock('../../../db', () => ({
@@ -14,6 +16,8 @@ vi.mock('../../../db', () => ({
 import type { SportsEvent } from '@ynotv/core';
 import { channelLanguages, rankEventStreams, resetBroadcasterTables, listingCountries, searchListingCountries, withEspnUsListing } from '../eventStreamSearch';
 import { mergeBroadcasterTables } from '../broadcasters';
+import { clearFootballGuideCache } from '../footballGuide';
+import { buildMatchPanelRows } from '../matchPanel';
 
 beforeAll(() => {
   sqlite.exec(`
@@ -155,5 +159,53 @@ describe('rankEventStreams on SQLite', () => {
     const legacy = [{ stream_id: 'X', name: 'X' } as any];
     const ranked = await rankEventStreams(event, legacy, { sourceIds: [], categoryIds: [] }, 5, []);
     expect(ranked.map((c) => c.stream_id)).toEqual(['X']);
+  });
+});
+
+describe('rankEventStreams with the football guide', () => {
+  const FIX = join(__dirname, 'fixtures');
+  const fixtureFetcher = async (url: string): Promise<string | null> => {
+    const virgin = /segments\/(\d{10})0000$/.exec(url);
+    const allente = /allente\.(no|se|dk)\/api\/epg\/refetch-epg-data\?Start=(\d{4}-\d\d-\d\d)$/.exec(url);
+    const file = virgin ? `virgin-${virgin[1]}.json` : allente ? `allente-${allente[1]}-${allente[2]}.json` : '';
+    return file && existsSync(join(FIX, file)) ? readFileSync(join(FIX, file), 'utf-8') : null;
+  };
+  const scope = { sourceIds: ['uk1'], categoryIds: ['20'] };
+  const now = Date.parse('2026-12-24T02:00:00Z');
+
+  beforeAll(() => {
+    // Added here, after the tests above, which insert rows without the column.
+    sqlite.exec(`ALTER TABLE channels ADD COLUMN epg_channel_id TEXT;
+      INSERT INTO channels VALUES ('ME', 'UK: SKY SPORTS MAIN EVENT ᴿᴬᵂ', NULL, 'uk1', '["20"]', 1, 'SkySportsMainEvent.uk');
+      INSERT INTO channels VALUES ('GEN', 'UK: TNT SPORTS 1', NULL, 'uk1', '["20"]', 1, NULL);
+      INSERT INTO programs VALUES ('pME', 'ME', 'Sky Sports Main Event', '', '', '2026-12-26T12:00:00Z', '2026-12-26T23:00:00Z', 'uk1');`);
+  });
+  beforeEach(() => clearFootballGuideCache());
+
+  it('a live guide airing counts like an EPG hit with its own reason, even when the provider EPG is generic', async () => {
+    const hull = { ...event, homeTeam: { id: '306', name: 'Hull City', shortName: 'Hull' } } as unknown as SportsEvent;
+    const ranked = await rankEventStreams(hull, [], scope, 10, [], { guide: { fetcher: fixtureFetcher, now } });
+    const me = ranked.find((c) => c.stream_id === 'ME');
+    expect(me?.evidence).toBe('epg');
+    expect(me?.matchReason).toMatch(/^Guide: Live: Saturday Night Football/);
+    expect(buildMatchPanelRows([], ranked)[0]).toMatchObject({ group: 'showing', rank: 1 });
+  });
+
+  it('a guide airing that is not live never counts', async () => {
+    // Virgin marks Ipswich v Brentford as not live.
+    const ipswich = {
+      ...event, homeTeam: { id: '1', name: 'Ipswich Town', shortName: 'Ipswich' }, awayTeam: { id: '2', name: 'Brentford' },
+      startTime: new Date('2026-12-26T15:00:00Z'),
+    } as unknown as SportsEvent;
+    const ranked = await rankEventStreams(ipswich, [], scope, 10, [], { guide: { fetcher: fixtureFetcher, now } });
+    expect(ranked.some((c) => c.matchReason?.startsWith('Guide'))).toBe(false);
+  });
+
+  it('a slow guide does not hold the results back', async () => {
+    const t0 = Date.now();
+    const legacy = [{ stream_id: 'GEN', name: 'UK: TNT SPORTS 1', source_id: 'uk1', category_ids: '["20"]' } as any];
+    const ranked = await rankEventStreams(event, legacy, scope, 10, [], { guide: { fetcher: () => new Promise(() => {}), now }, guideWaitMs: 50 });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(ranked.some((c) => c.matchReason?.startsWith('Guide'))).toBe(false);
   });
 });

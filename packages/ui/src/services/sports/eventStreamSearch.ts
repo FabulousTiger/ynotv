@@ -19,6 +19,7 @@ import {
 import { rankCandidates, regionOrder, withLanguageReserve, type Candidate, type RankedChannel, type WindowProgram } from './streamRanking';
 import { channelLanguage, parseChannelLabel } from './channelLabels';
 import { broadcasterForChannel } from './broadcasters';
+import { GUIDE_CHANNELS, footballGuideMatches, guideChannelFor, type GuideOptions } from './footballGuide';
 
 export interface SearchScope {
   sourceIds: string[];
@@ -231,24 +232,88 @@ export function withEspnUsListing(listings: EventListing[], event: SportsEvent, 
   return names.length > 0 ? [...listings, { country: 'us', broadcasters: names }] : listings;
 }
 
+// Extra time the search waits for the football guide once its own results are ready; a slower guide is skipped.
+export const GUIDE_WAIT_MS = 1200;
+
+// Owner channels that may be football guide channels: by guide id prefix or by name (checked again by guideChannelFor).
+async function guideOwnerChannels(scope: SearchScope, categoryNames: Map<string, string>): Promise<StoredChannel[]> {
+  const idLikes = [...new Set(GUIDE_CHANNELS.flatMap((d) => d.guideIds.map((g) => `${g.toLowerCase().replace(/\.[a-z]{2}$/, '')}%`)))];
+  const nameLikes = [...new Set(GUIDE_CHANNELS.flatMap((d) => d.names.map((n) => `%${n.replace(/\s+/g, '%')}%`)))];
+  const s = scopeSql(scope);
+  const rows = await db.query<StoredChannel>(
+    `SELECT c.* FROM channels c WHERE (${[...idLikes.map(() => 'LOWER(c.epg_channel_id) LIKE ?'), ...nameLikes.map(() => 'c.name LIKE ?')].join(' OR ')})
+     AND ${s.sql} LIMIT ${MAX_PRESELECT}`,
+    [...idLikes, ...nameLikes, ...s.params]
+  );
+  return rows.filter((ch) => {
+    const first = parseCategoryIds(ch.category_ids as any)[0];
+    return guideChannelFor({ ...ch, categoryName: first ? categoryNames.get(first) : undefined }) !== null;
+  });
+}
+
+/** Live football guide airings of the fixture on the owner's channels; never throws, [] when the guide has nothing. */
+async function liveGuideHits(
+  event: SportsEvent,
+  scope: SearchScope,
+  categoryNames: Map<string, string>,
+  guide: GuideOptions
+): Promise<{ hits: Map<string, string>; channels: StoredChannel[] }> {
+  const empty = { hits: new Map<string, string>(), channels: [] as StoredChannel[] };
+  if (event.league?.sport !== 'soccer') return empty;
+  try {
+    const owners = await guideOwnerChannels(scope, categoryNames);
+    if (owners.length === 0) return empty;
+    const fx = {
+      start: new Date(event.startTime).getTime(), home: event.homeTeam.name, away: event.awayTeam.name,
+      homeShort: event.homeTeam.shortName, awayShort: event.awayTeam.shortName,
+    };
+    const owned = owners.map((ch) => {
+      const first = parseCategoryIds(ch.category_ids as any)[0];
+      return { stream_id: ch.stream_id, name: ch.name, epg_channel_id: ch.epg_channel_id, categoryName: first ? categoryNames.get(first) : undefined };
+    });
+    const matches = await footballGuideMatches(fx, owned, guide);
+    const hits = new Map<string, string>();
+    // Only a live airing counts; replays, highlights and studio shows never do.
+    for (const m of matches) if (m.live && !hits.has(m.stream_id)) hits.set(m.stream_id, m.title);
+    return { hits, channels: owners.filter((ch) => hits.has(ch.stream_id)) };
+  } catch {
+    return empty;
+  }
+}
+
+export interface RankOptions {
+  /** Football guide fetch options, or false to leave the guide out. */
+  guide?: GuideOptions | false;
+  guideWaitMs?: number;
+}
+
 export async function rankEventStreams(
   event: SportsEvent,
   legacy: StoredChannel[],
   scope: SearchScope,
   limit: number,
-  listingsOverride?: EventListing[]
+  listingsOverride?: EventListing[],
+  options: RankOptions = {}
 ): Promise<RankedChannel[]> {
   try {
     const tables = await loadBroadcasterTables();
     const kickoff = new Date(event.startTime).getTime();
-    const ev = { start: kickoff, home: event.homeTeam.name, away: event.awayTeam.name, leagueId: event.league?.id };
+    const ev = {
+      start: kickoff, home: event.homeTeam.name, away: event.awayTeam.name, leagueId: event.league?.id,
+      homeShort: event.homeTeam.shortName, awayShort: event.awayTeam.shortName,
+    };
+    // The guide starts at once and runs beside the rest of the search.
+    const categoryNamesP = loadCategoryNames(scope);
+    const guideP = options.guide === false
+      ? Promise.resolve({ hits: new Map<string, string>(), channels: [] as StoredChannel[] })
+      : categoryNamesP.then((names) => liveGuideHits(event, scope, names, options.guide || {}));
     const listings = listingsOverride ?? withEspnUsListing(await getEventListings(ev, searchListingCountries(event, tables)), event, tables);
 
     // Every broadcaster that may carry the match.
     const familyIds = new Set<string>();
     for (const l of listings) for (const n of l.broadcasters) for (const b of broadcastersForListingName(n, l.country, tables)) familyIds.add(b.id);
     for (const row of Object.values(tables.competitions[event.league?.id || ''] || {})) for (const id of row) familyIds.add(id);
-    const categoryNames = await loadCategoryNames(scope);
+    const categoryNames = await categoryNamesP;
     const listedBases = new Set(listings.flatMap((l) => l.broadcasters.flatMap((n) => channelNameForms(normaliseListingName(n)))));
 
     const shiftH = await maxShiftHours();
@@ -281,6 +346,26 @@ export async function rankEventStreams(
     for (const r of progRows) {
       const wp = toWindowProgram(r);
       if (wp) byId.get(r.stream_id)?.programs.push(wp);
+    }
+
+    // The guide gets a short grace period; when it is slower the results go out without it.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const guide = await Promise.race([
+      guideP,
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), options.guideWaitMs ?? GUIDE_WAIT_MS); }),
+    ]).finally(() => clearTimeout(timer));
+    if (guide && guide.hits.size > 0) {
+      const added = guide.channels.filter((ch) => !byId.has(ch.stream_id));
+      for (const ch of added) byId.set(ch.stream_id, { channel: ch, programs: [] });
+      const extra = await windowPrograms(from, to, shiftH, { streamIds: added.map((c) => c.stream_id), scope }).catch(() => [] as ProgramRow[]);
+      for (const r of extra) {
+        const wp = toWindowProgram(r);
+        if (wp) byId.get(r.stream_id)?.programs.push(wp);
+      }
+      for (const [id, title] of guide.hits) {
+        const cand = byId.get(id);
+        if (cand) cand.guideTitle = title;
+      }
     }
 
     for (const cand of byId.values()) {
