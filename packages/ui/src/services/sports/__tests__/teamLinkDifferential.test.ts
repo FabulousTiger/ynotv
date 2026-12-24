@@ -1,6 +1,6 @@
-// Differential check: team links (teamChannelMatcher) behave exactly as before the listings work.
-// Snapshot recorded from the unchanged base files (no diff in teamChannelMatcher.ts or
-// searchNormalization.ts against the branch base). Approved differences: none.
+// Differential check for team links (teamChannelMatcher). Search queries are unchanged.
+// Approved differences (2026-12-24 matcher rework): club TV channels score 0.99, lone "City"/"United"
+// no longer match, a lone name with an extra word needs a sports context ("MSG Knicks" here has none).
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../db', () => ({ db: {} }));
