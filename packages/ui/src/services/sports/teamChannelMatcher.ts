@@ -633,6 +633,23 @@ function buildUnionMatchClause(
   return { sql: clauses.join(' OR '), params };
 }
 
+/** One team's clause: a channel must contain every word of a name variant ("MAN" and "UNITED", "MUTV"). */
+function buildTeamMatchClause(team: SportsTeam, config?: LeagueAutoLinkConfig): { sql: string; params: string[] } {
+  const clauses: string[] = [];
+  const params: string[] = [];
+  const like = (column: string, words: string[]) => {
+    clauses.push(words.map((w) => `(${getSearchVariants(w).map(() => `${column} LIKE ?`).join(' OR ')})`).join(' AND '));
+    for (const w of words) for (const v of getSearchVariants(w)) params.push(`%${v}%`);
+  };
+  const raw = [team.name, team.shortName].flatMap((name) => rawTokens(name).filter((t) => /[øæ]/.test(t)).map((t) => [t]));
+  for (const words of [...teamNameVariants(team, config).map((v) => v.tokens), ...raw]) {
+    like('c.name', words);
+    like('c.alias', words);
+  }
+  if (clauses.length === 0) return { sql: '0', params: [] };
+  return { sql: clauses.map((c) => `(${c})`).join(' OR '), params };
+}
+
 /** Category names by id for the given sources, so 24/7, film and radio groups can be skipped. */
 async function loadCategoryNames(sourceIds: string[]): Promise<Map<string, string>> {
   try {
@@ -665,11 +682,11 @@ async function findCandidatesForTeams(
   }
 
   // One query for the whole league; when it hits the row cap a broad term may have crowded
-  // other teams out, so each team gets its own query instead.
-  const leagueRows = await prefilterChannels(teams, targetSourceIds, config);
+  // other teams out, so each team gets its own query on all words of its names, paged past the cap.
+  const leagueRows = teams.length > 1 ? await prefilterChannels(buildUnionMatchClause(teams, config), targetSourceIds, config) : [];
   const groups: [SportsTeam[], StoredChannel[]][] =
-    leagueRows.length >= PREFILTER_LIMIT && teams.length > 1
-      ? await Promise.all(teams.map(async (t) => [[t], await prefilterChannels([t], targetSourceIds, config)] as [SportsTeam[], StoredChannel[]]))
+    teams.length === 1 || leagueRows.length >= PREFILTER_LIMIT
+      ? await Promise.all(teams.map(async (t) => [[t], await prefilterChannels(buildTeamMatchClause(t, config), targetSourceIds, config, true)] as [SportsTeam[], StoredChannel[]]))
       : [[teams, leagueRows]];
 
   const categoryNames = groups.some(([, rows]) => rows.length > 0) ? await loadCategoryNames(targetSourceIds) : new Map<string, string>();
@@ -699,37 +716,38 @@ async function findCandidatesForTeams(
 }
 
 const PREFILTER_LIMIT = 5000;
+const PREFILTER_MAX_PAGES = 12;
 
-/** Channels whose name or alias contains a pre-filter term of any of `teams`, at most PREFILTER_LIMIT rows. */
+/** Channels matching `match`, PREFILTER_LIMIT rows per page; `paged` reads on past the first page. */
 async function prefilterChannels(
-  teams: SportsTeam[],
+  match: { sql: string; params: string[] },
   targetSourceIds: string[],
-  config?: LeagueAutoLinkConfig
+  config?: LeagueAutoLinkConfig,
+  paged = false
 ): Promise<StoredChannel[]> {
-  const union = buildUnionMatchClause(teams, config);
-  if (union.sql === '0') return [];
+  if (match.sql === '0') return [];
 
   const sourcePlaceholders = targetSourceIds.map(() => '?').join(',');
-  if (config?.categoryIds && config.categoryIds.length > 0) {
-    const catPlaceholders = config.categoryIds.map(() => '?').join(',');
-    return db.query<StoredChannel>(
-      `SELECT DISTINCT c.* FROM channels c CROSS JOIN json_each(c.category_ids) AS cat
+  const byCategory = !!config?.categoryIds && config.categoryIds.length > 0;
+  const sql = byCategory
+    ? `SELECT DISTINCT c.* FROM channels c CROSS JOIN json_each(c.category_ids) AS cat
        WHERE (c.enabled IS NULL OR c.enabled != 0)
          AND c.source_id IN (${sourcePlaceholders})
-         AND cat.value IN (${catPlaceholders})
-         AND (${union.sql})
-       LIMIT ${PREFILTER_LIMIT}`,
-      [...targetSourceIds, ...config.categoryIds, ...union.params]
-    );
+         AND cat.value IN (${config!.categoryIds!.map(() => '?').join(',')})
+         AND (${match.sql})`
+    : `SELECT c.* FROM channels c
+       WHERE (c.enabled IS NULL OR c.enabled != 0)
+         AND c.source_id IN (${sourcePlaceholders})
+         AND (${match.sql})`;
+  const params = [...targetSourceIds, ...(byCategory ? config!.categoryIds! : []), ...match.params];
+  if (!paged) return db.query<StoredChannel>(`${sql} LIMIT ${PREFILTER_LIMIT}`, params);
+  const out: StoredChannel[] = [];
+  for (let page = 0; page < PREFILTER_MAX_PAGES; page++) {
+    const rows = await db.query<StoredChannel>(`${sql} ORDER BY c.stream_id LIMIT ${PREFILTER_LIMIT} OFFSET ${page * PREFILTER_LIMIT}`, params);
+    out.push(...rows);
+    if (rows.length < PREFILTER_LIMIT) break;
   }
-  return db.query<StoredChannel>(
-    `SELECT c.* FROM channels c
-     WHERE (c.enabled IS NULL OR c.enabled != 0)
-       AND c.source_id IN (${sourcePlaceholders})
-       AND (${union.sql})
-     LIMIT ${PREFILTER_LIMIT}`,
-    [...targetSourceIds, ...union.params]
-  );
+  return out;
 }
 
 export async function matchTeamsToChannels(

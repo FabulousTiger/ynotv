@@ -18,6 +18,8 @@ beforeAll(() => {
     const ins = sqlite.prepare('INSERT INTO channels VALUES (?, ?, NULL, ?, ?, 1)');
     for (let i = 0; i < 6000; i++) ins.run(`n${i}`, `US: UNITED NEWS ${i}`, 's1', '["c2"]');
     ins.run('lfc', 'UK: EPL LIVERPOOL', 's1', '["c1"]');
+    ins.run('mutv', 'UK: MUTV', 's1', '["c1"]');
+    ins.run('mufc', 'UK: EPL MAN UNITED', 's1', '["c1"]');
     ins.run('bodo1', 'NO: BODO GLIMT', 's1', '["c1"]');
     ins.run('bodo2', 'NO: BODØ/GLIMT', 's1', '["c1"]');
     ins.run('brondby', 'DK: BRONDBY IF', 's1', '["c1"]');
@@ -30,6 +32,15 @@ describe('team channel pre-filter cap', () => {
     const res = await matchTeamsToChannels('soccer-eng.1', [T('360', 'Manchester United', 'Man United'), T('364', 'Liverpool', 'Liverpool')]);
     const lfc = res.suggestions.find((s) => s.team.id === '364')!;
     expect(lfc.candidates.map((c) => c.channel.name)).toEqual(['UK: EPL LIVERPOOL']);
+  });
+
+  it('finds the club whose own broad word fills the cap (5,000 UNITED NEWS before MUTV)', async () => {
+    const names = (teams: any[]) => matchTeamsToChannels('soccer-eng.1', teams)
+      .then((res) => res.suggestions.find((s) => s.team.id === '360')!.candidates.map((c) => c.channel.name));
+    const manUtd = T('360', 'Manchester United', 'Man United');
+    for (const teams of [[manUtd], [manUtd, T('364', 'Liverpool', 'Liverpool')]]) {
+      expect(await names(teams)).toEqual(expect.arrayContaining(['UK: MUTV', 'UK: EPL MAN UNITED']));
+    }
   });
 });
 
