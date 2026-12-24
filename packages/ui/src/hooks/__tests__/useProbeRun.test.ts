@@ -89,7 +89,7 @@ const ch = (id: string): StoredChannel => ({ stream_id: id, source_id: 's1', nam
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 beforeAll(() => {
-  const win = (globalThis as { window?: Record<string, unknown> }).window;
+  const win = (globalThis as unknown as { window?: Record<string, unknown> }).window;
   vi.stubGlobal('window', { ...win, setInterval: () => 0, clearInterval: () => undefined });
 });
 
