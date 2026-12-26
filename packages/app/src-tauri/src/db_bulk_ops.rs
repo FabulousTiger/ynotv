@@ -4,7 +4,6 @@
 //! significantly reduce IPC overhead compared to individual row operations.
 
 use anyhow::Result;
-use std::collections::HashSet;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use log::info;
@@ -622,23 +621,9 @@ fn bulk_replace_programs_inner(
     })
 }
 
-/// Dates the titles of these sources that have no date, so new ones are not sorted last. Runs after
-/// the upsert, which keeps a stored date.
-fn date_undated_titles(tx: &rusqlite::Transaction, table: &str, sources: HashSet<String>) -> Result<()> {
-    let now = chrono::Utc::now().to_rfc3339();
-    for source in sources {
-        tx.execute(
-            &format!("UPDATE {table} SET added = ?1 WHERE source_id = ?2 AND NULLIF(added, '') IS NULL"),
-            params![now, source],
-        )?;
-    }
-    Ok(())
-}
-
 /// Bulk upsert VOD movies
 pub fn bulk_upsert_movies(db: &DvrDatabase, movies: Vec<BulkMovie>) -> Result<BulkResult> {
     let start = std::time::Instant::now();
-    let sources: HashSet<String> = movies.iter().map(|r| r.source_id.clone()).collect();
     let mut conn = db.get_conn()?;
 
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -649,14 +634,14 @@ pub fn bulk_upsert_movies(db: &DvrDatabase, movies: Vec<BulkMovie>) -> Result<Bu
             backdrop_path, popularity, match_attempted, container_extension,
             rating, director, year, cast, plot, genre, duration_secs, duration,
             stream_icon, direct_url, release_date, title
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, COALESCE(NULLIF(?7, ''), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
         ON CONFLICT(stream_id) DO UPDATE SET
             source_id = excluded.source_id,
             category_ids = COALESCE(NULLIF(excluded.category_ids, '[]'), vodMovies.category_ids),
             name = excluded.name,
             tmdb_id = COALESCE(excluded.tmdb_id, vodMovies.tmdb_id),
             imdb_id = COALESCE(excluded.imdb_id, vodMovies.imdb_id),
-            added = COALESCE(NULLIF(excluded.added, ''), vodMovies.added),
+            added = COALESCE(NULLIF(?7, ''), vodMovies.added),
             backdrop_path = COALESCE(excluded.backdrop_path, vodMovies.backdrop_path),
             popularity = COALESCE(excluded.popularity, vodMovies.popularity),
             match_attempted = COALESCE(excluded.match_attempted, vodMovies.match_attempted),
@@ -716,7 +701,6 @@ pub fn bulk_upsert_movies(db: &DvrDatabase, movies: Vec<BulkMovie>) -> Result<Bu
     }
 
     stmt.finalize()?;
-    date_undated_titles(&tx, "vodMovies", sources)?;
     tx.commit()?;
 
     let duration_ms = start.elapsed().as_millis() as u64;
@@ -737,7 +721,6 @@ pub fn bulk_upsert_movies(db: &DvrDatabase, movies: Vec<BulkMovie>) -> Result<Bu
 /// Bulk upsert VOD series
 pub fn bulk_upsert_series(db: &DvrDatabase, series: Vec<BulkSeries>) -> Result<BulkResult> {
     let start = std::time::Instant::now();
-    let sources: HashSet<String> = series.iter().map(|r| r.source_id.clone()).collect();
     let mut conn = db.get_conn()?;
 
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -749,14 +732,14 @@ pub fn bulk_upsert_series(db: &DvrDatabase, series: Vec<BulkSeries>) -> Result<B
             plot, cast, director, genre, releaseDate, rating, youtube_trailer,
             episode_run_time, title, last_modified, year, stream_type,
             stream_icon, direct_url, rating_5based, category_id, _stalker_raw_id
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, COALESCE(NULLIF(?7, ''), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)
         ON CONFLICT(series_id) DO UPDATE SET
             source_id = excluded.source_id,
             category_ids = COALESCE(NULLIF(excluded.category_ids, '[]'), vodSeries.category_ids),
             name = excluded.name,
             tmdb_id = COALESCE(excluded.tmdb_id, vodSeries.tmdb_id),
             imdb_id = COALESCE(excluded.imdb_id, vodSeries.imdb_id),
-            added = COALESCE(NULLIF(excluded.added, ''), vodSeries.added),
+            added = COALESCE(NULLIF(?7, ''), vodSeries.added),
             backdrop_path = COALESCE(excluded.backdrop_path, vodSeries.backdrop_path),
             popularity = COALESCE(excluded.popularity, vodSeries.popularity),
             match_attempted = COALESCE(excluded.match_attempted, vodSeries.match_attempted),
@@ -822,7 +805,6 @@ pub fn bulk_upsert_series(db: &DvrDatabase, series: Vec<BulkSeries>) -> Result<B
     }
 
     stmt.finalize()?;
-    date_undated_titles(&tx, "vodSeries", sources)?;
     tx.commit()?;
 
     let duration_ms = start.elapsed().as_millis() as u64;
@@ -1346,9 +1328,11 @@ mod tests {
         let db = vod_db(&dir);
         db.get_conn().unwrap().execute_batch(
             "INSERT INTO vodMovies(stream_id, source_id, name, added) VALUES('old', 's', 'n', '1700000000'), ('other', 's2', 'n', NULL);
+             INSERT INTO vodMovies(stream_id, source_id, name) VALUES('unlisted', 's', 'n'), ('undated', 's', 'n');
+             INSERT INTO vodSeries(series_id, source_id, name) VALUES('unlisted', 's', 'n'), ('undated', 's', 'n');
              INSERT INTO vodSeries(series_id, source_id, name, added) VALUES('old', 's', 'n', '1700000000'), ('other', 's2', 'n', NULL);",
         ).unwrap();
-        let rows = |key: &str| ["old", "new"].map(|id| json!({key: id, "source_id": "s", "name": "n"}));
+        let rows = |key: &str| ["old", "new", "undated"].map(|id| json!({key: id, "source_id": "s", "name": "n"}));
         bulk_upsert_movies(&db, rows("stream_id").map(|r| serde_json::from_value(r).unwrap()).into()).unwrap();
         bulk_upsert_series(&db, rows("series_id").map(|r| serde_json::from_value(r).unwrap()).into()).unwrap();
         for (table, key) in [("vodMovies", "stream_id"), ("vodSeries", "series_id")] {
@@ -1360,6 +1344,8 @@ mod tests {
             let new = added("new").expect("a new title gets a date");
             assert!(chrono::DateTime::parse_from_rfc3339(&new).is_ok(), "{new}");
             assert_eq!(added("other"), None, "another source is left alone");
+            assert_eq!(added("unlisted"), None, "unlisted row in the same source");
+            assert_eq!(added("undated"), None, "no provider date on conflict");
         }
     }
 

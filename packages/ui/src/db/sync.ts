@@ -3741,7 +3741,10 @@ export async function syncVodMovies(
       added: movie.added || movie.last_modified || existing?.added,
     };
 
-    return sanitizeMovie(item, existing);
+    const sanitized = sanitizeMovie(item, existing);
+    // SQLite supplies the current time only for inserts, even for rows outside existingMap.
+    if (!movie.added && !movie.last_modified) sanitized.added = undefined;
+    return sanitized;
   });
 
   // Write before deleting: a failed write must not leave the source without categories
@@ -3976,6 +3979,7 @@ export async function syncVodSeries(
     };
 
     const sanitized = sanitizeSeries(item, existing);
+    if (!s.added && !s.last_modified) sanitized.added = undefined;
     debugLog(`Series ${s.series_id} - Input cover: ${s.cover}, Sanitized cover: ${sanitized.cover}`, 'sync');
     return sanitized;
   });

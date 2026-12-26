@@ -558,6 +558,15 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(metaUpdates[0]).toMatchObject({ channel_count: 3, category_count: 2 });
   });
 
+  it('leaves missing title dates to the insert in SQLite', async () => {
+    raw.replies = rows;
+    expect((await syncVodForSource(source('xtream'))).success).toBe(true);
+    for (const table of ['vodMovies', 'vodSeries']) {
+      expect(tables[table][0].name).toBe('a');
+      expect(tables[table][0].added).toBeUndefined();
+    }
+  });
+
   it('a favourite and disabled state changed during fetch survive a rename', async () => {
     raw.replies = rows;
     vi.stubGlobal('fetch', async (url: string) => {
