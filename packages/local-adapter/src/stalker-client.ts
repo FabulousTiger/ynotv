@@ -47,7 +47,8 @@ interface StalkerGenre {
 }
 
 /** Bound for a portal that never ends an adult category; a list cut off here counts as incomplete. */
-const MAX_ADULT_PAGES = 500;
+const MAX_ADULT_PAGES = 24;
+const ADULT_BUDGET_MS = 15_000;
 
 export interface StalkerCatchupOptions {
     startTimeMs: number;
@@ -564,7 +565,8 @@ export class StalkerClient {
         type: string = 'itv',
         extraParams: Record<string, string> = {},
         customHeaders: Record<string, string> | null = null,
-        isRetryAfterAuthRefresh: boolean = false
+        isRetryAfterAuthRefresh: boolean = false,
+        deadline?: number
     ): Promise<T> {
         const params = new URLSearchParams({
             type,
@@ -590,11 +592,14 @@ export class StalkerClient {
 
             for (let attempt = 1; attempt <= STALKER_MAX_RETRIES; attempt++) {
                 try {
+                    const remaining = deadline === undefined ? STALKER_TIMEOUT_MS : deadline - Date.now();
+                    if (remaining <= 0) throw new Error('Adult channel paging deadline reached');
                     const response = await universalFetch(url, {
                         headers,
-                        timeout: STALKER_TIMEOUT_MS,
+                        timeout: Math.min(remaining, STALKER_TIMEOUT_MS),
                     });
 
+                    if (deadline !== undefined && !response.ok) throw new Error(`HTTP ${response.status}`);
                     if (response.status === 206) throw new Error(`${UNEXPECTED_REPLY}: partial HTTP response`);
                     if (!response.ok) {
                         if (response.status === 401 || response.status === 403) {
@@ -615,6 +620,8 @@ export class StalkerClient {
                         }
                         throw new Error(`Stalker API error: ${response.status} ${response.statusText}`);
                     }
+
+                    if (deadline !== undefined) return this.processResponse<T>(JSON.parse(response.text), action);
 
                     // Handle empty response — try next fallback URL if available
                     if (!response.text || response.text.trim() === '') {
@@ -654,6 +661,7 @@ export class StalkerClient {
                     return this.processResponse<T>(parsed, action);
 
                 } catch (error: any) {
+                    if (deadline !== undefined) throw error;
                     lastError = error;
                     if (attempt < STALKER_MAX_RETRIES) {
                         await new Promise(r => setTimeout(r, 500 * Math.pow(2, attempt - 1)));
@@ -838,7 +846,10 @@ export class StalkerClient {
             // CRITICAL: Stalker portals often hide adult channels from get_all_channels even with include_censored=1
             // We must explicitly fetch channels for each adult genre to bypass common-list hiding
             // We must ALSO paginate through them, as get_ordered_list often defaults to returning only 14 items (p=1)
+            const uncertainGenres: string[] = [];
             if (censoredGenreIds.length > 0) {
+                const deadline = Date.now() + ADULT_BUDGET_MS;
+                let remaining = MAX_ADULT_PAGES;
                 console.log(`[Stalker] Fetching explicitly for ${censoredGenreIds.length} adult categories to bypass common-list hiding`);
                 
                 for (const genreId of censoredGenreIds) {
@@ -846,20 +857,26 @@ export class StalkerClient {
                         String(ch.tv_genre_id) === String(genreId) || String(ch.genre_id) === String(genreId));
                     const seenIds = new Set<string>();
                     let total: number | undefined;
+                    let partial = false;
 
                     try {
-                        for (let page = 1; page <= MAX_ADULT_PAGES; page++) {
+                        for (let page = 1; remaining > 0 && Date.now() < deadline; page++) {
+                            remaining--;
                             const resp = await this.fetchStalker<any>('get_ordered_list', 'itv', {
                                 genre: genreId,
                                 force_ch_link_check: '0',
                                 include_censored: '1',
                                 censored: '1',
                                 p: page.toString()
-                            });
+                            }, null, true, deadline);
 
                             const adultChannels = usableRows(this.safeJsonList<any>(resp, 'data'), 'id');
-                            if (adultChannels.incomplete) incomplete = true;
-                            if (resp?.total_items != null) total = Math.max(total ?? 0, Number(resp.total_items));
+                            if (adultChannels.incomplete) partial = true;
+                            if (resp?.total_items != null) {
+                                const count = Number(resp.total_items);
+                                if (!Number.isSafeInteger(count) || count < 0 || (total != null && total !== count)) partial = true;
+                                total = count;
+                            }
 
                             const newChannels = adultChannels.filter(ac => !seenIds.has(String(ac.id)));
                             // Past the end a portal answers with nothing or repeats a page
@@ -868,19 +885,20 @@ export class StalkerClient {
                                 seenIds.add(String(ac.id));
                                 // Force adult flag for these channels just in case the server marked them 0
                                 ac._forced_adult = true;
+                                ac.tv_genre_id ??= genreId;
                             }
                             channelsData.push(...newChannels);
                             if (total && seenIds.size >= total) break;
                         }
                     } catch (e) {
                         console.warn(`[Stalker] Failed to fetch adult category ${genreId}:`, e);
-                        incomplete = true;
+                        partial = true;
                     }
 
                     // Only the portal's own total proves that the list is whole. An empty list is
                     // believed when the main list has the genre: else its channels may just be missing now.
-                    const whole = seenIds.size > 0 ? !!total && seenIds.size >= total : total === 0 && inMainList;
-                    if (!whole) incomplete = true;
+                    const whole = seenIds.size > 0 ? !!total && seenIds.size === total : total === 0 && inMainList;
+                    if (!whole || partial) uncertainGenres.push(`${this.sourceId}_${genreId}`);
                 }
                 console.log(`[Stalker] Total channels after adding adult categories: ${channelsData.length}`);
             }
@@ -955,6 +973,9 @@ export class StalkerClient {
 
             console.log(`[Stalker] Processed ${allChannels.length} live channels`);
             if (!allChannels.length) throw new Error(`${UNEXPECTED_REPLY}: no playable channel`);
+            if (!incomplete && uncertainGenres.length) {
+                return Object.assign(markIncomplete(allChannels, true), { uncertainGenres });
+            }
             return markIncomplete(allChannels, incomplete);
         } catch (error) {
             console.error('[Stalker] Error in getLiveStreams:', error);

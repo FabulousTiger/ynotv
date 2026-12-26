@@ -705,6 +705,26 @@ describe('Stalker replies, parsed by the real client', () => {
     }
   });
 
+  it.each([false, true])('bounds adult pages and scopes uncertain removals (endless %s)', async endless => {
+    let calls = 0;
+    tables.channels[1].category_ids = ['src_1'];
+    tables.channels.push({ stream_id: 'src_hidden', source_id: 'src', category_ids: ['src_9'] });
+    answer = (key, params) => {
+      if (key === 'itv/get_genres') return { js: [{ id: '1', title: 'News' },
+        ...['9','8','7'].map(id => ({ id, title: 'Adult' }))] };
+      if (key === 'itv/get_ordered_list') {
+        calls++;
+        return { js: { data: endless || params.get('p') === '1'
+          ? [{ id: 'adult'+calls, name: 'adult', cmd: 'http://a', tv_genre_id: params.get('genre') }] : [] } };
+      }
+      return portal[key] ?? { js: {} };
+    };
+    await syncSource(source('stalker'));
+    expect(calls).toBeLessThanOrEqual(24);
+    expect(ids('channels','stream_id')).toContain('src_hidden');
+    expect(ids('channels','stream_id')).not.toContain('src_2');
+  });
+
   it('still removes what whole lists no longer have', async () => {
     expect((await syncSource(source('stalker'))).success).toBe(true);
     expect((await syncVodForSource(source('stalker'))).success).toBe(true);

@@ -2927,6 +2927,13 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         { items: channels.length, categories: categories.length },
         { items: existingChannels.length, categories: existingCategories.length }
       );
+      const uncertain = (channels as Channel[] & { uncertainGenres?: string[] }).uncertainGenres;
+      if (uncertain && categories.length && !isIncomplete(categories)) {
+        const protectedGenres = new Set(uncertain);
+        const retained = existingChannels.filter(c => !Array.isArray(c.category_ids) ||
+          !c.category_ids.length || c.category_ids.some(id => protectedGenres.has(id)));
+        channels = withUnlisted(channels, channels, retained as Channel[], 'stream_id');
+      }
       const partial = isIncomplete(channels) ? channels : categories;
       if (categories.length === 0) Object.assign(partial, { incomplete: true });
       channels = withUnlisted(partial, channels, existingChannels as Channel[], 'stream_id');

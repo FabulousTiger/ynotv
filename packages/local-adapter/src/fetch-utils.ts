@@ -45,9 +45,9 @@ export async function universalFetch(
                 signal: controller.signal,
             });
 
-            if (timeoutId) clearTimeout(timeoutId);
-
             const text = await response.text();
+
+            if (timeoutId) clearTimeout(timeoutId);
             return {
                 ok: response.ok,
                 status: response.status,
@@ -65,7 +65,11 @@ export async function universalFetch(
 
     // Tauri fetchProxy polyfill (for CORS bypass)
     if (typeof window !== 'undefined' && window.fetchProxy) {
-        const result = await window.fetchProxy.fetch(url, { headers });
+        const request = window.fetchProxy.fetch(url, { headers });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const result = timeout > 0 ? await Promise.race([request, new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Proxy request timed out')), timeout);
+        })]).finally(() => clearTimeout(timer)) : await request;
 
         if (!result.success || !result.data) {
             throw new Error(result.error || 'Fetch failed');
@@ -91,9 +95,9 @@ export async function universalFetch(
             signal: controller.signal,
         });
 
-        if (timeoutId) clearTimeout(timeoutId);
-
         const text = await response.text();
+
+        if (timeoutId) clearTimeout(timeoutId);
         return {
             ok: response.ok,
             status: response.status,
