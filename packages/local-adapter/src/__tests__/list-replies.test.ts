@@ -178,6 +178,29 @@ describe('StalkerClient lists', () => {
         expect(channels.incomplete).toBeUndefined();
     });
 
+    describe.each([
+        ['vod', 'src_vod_1'],
+        ['series', 'src_series_1'],
+    ] as const)('%s titles', (type, categoryId) => {
+        const answer = (rows: unknown[]) => portal({ [`${type}/get_ordered_list`]: { data: rows, total_items: rows.length } });
+        const bad = [{ name: 'Film' }, { id: '', name: 'Film' }, null];
+
+        it('a category drops the ones without an ID, and gives none when none has one', async () => {
+            const items = await answer([{ id: '7', name: 'Film' }, ...bad]).getCategoryItems(categoryId, type);
+            expect(items.map((i) => i.stream_id)).toEqual([`src_${type}_7`]);
+            const none = answer(bad).getCategoryItems(categoryId, type);
+            // The series request falls back to the VOD list, which is empty here
+            if (type === 'series') expect(await none).toEqual([]);
+            else await expect(none).rejects.toThrow('Unexpected reply');
+        });
+
+        it('a search drops the ones without an ID', async () => {
+            const search = (rows: unknown[]) => type === 'vod' ? answer(rows).searchVod('film') : answer(rows).searchSeries('film');
+            expect((await search([{ id: '7', name: 'Film' }, ...bad])).items.map((i) => i.stream_id)).toEqual([`src_${type}_7`]);
+            expect((await search(bad)).items).toEqual([]);
+        });
+    });
+
     describe('getLiveStreams: adult channel paging', () => {
         const rows = (from: number, count: number) => Array.from({ length: count }, (_, i) => channel(from + i, '9'));
         /** `answer` by page number; the portal gives up after `limit` requests so a runaway walk still ends. */

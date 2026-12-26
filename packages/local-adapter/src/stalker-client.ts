@@ -1383,7 +1383,7 @@ export class StalkerClient {
         console.log(`[Stalker] Fetched ${allItems.length} total VOD items`);
 
         // Filter for movies only (is_series!="1")
-        const filteredMovies = allItems.filter((item: any) => {
+        const filteredMovies = usableRows(allItems, 'id').filter((item: any) => {
             const isSeries = item.is_series;
             return isSeries !== "1" && isSeries !== 1 && isSeries !== true;
         });
@@ -1501,7 +1501,7 @@ export class StalkerClient {
                 extraParams.episode_id = '0';
             }
             try {
-                const res = await this.fetchOrderedListPages(type, extraParams, concurrency, onProgress);
+                const res = usableRows(await this.fetchOrderedListPages(type, extraParams, concurrency, onProgress), 'id');
                 lastError = null;
                 return res;
             } catch (err) {
@@ -2686,7 +2686,7 @@ export class StalkerClient {
             if (page.max_page_items) pageSize = page.max_page_items;
             if (page.total_items != null) total = page.total_items;
 
-            const fresh = page.items.filter((item: any) => item?.id == null || !seen.has(item.id));
+            const fresh = page.items.filter((item: any) => isUsableId(item?.id) && !seen.has(item.id));
             for (const item of fresh) {
                 if (item?.id != null) seen.add(item.id);
             }
@@ -2725,7 +2725,7 @@ export class StalkerClient {
                         this.pageOffset = 0;
                         if (probe.max_page_items) pageSize = probe.max_page_items;
                         if (probe.total_items != null) total = probe.total_items;
-                        const probeFresh = probe.items.filter((item: any) => item?.id == null || !seen.has(item.id));
+                        const probeFresh = probe.items.filter((item: any) => isUsableId(item?.id) && !seen.has(item.id));
                         for (const item of probeFresh) {
                             if (item?.id != null) seen.add(item.id);
                         }
