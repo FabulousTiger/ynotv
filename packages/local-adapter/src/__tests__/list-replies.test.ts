@@ -268,6 +268,19 @@ describe('StalkerClient lists', () => {
         }).getSeriesInfo('55');
         const two = page([season('1'), season('2')], 2);
 
+        it('a duplicate-only retry does not complete a page count', async () => {
+            let attempts = 0;
+            const result = await portal({
+                'series/get_ordered_list': (p: any) => {
+                    if (p.season_id === '0') return page([season('1')], 1);
+                    if (p.p === '2' && ++attempts === 1) return new Error('temporary failure');
+                    return { data: episodes(p.p === '1' ? 14 : 0, 14), pages: 3, max_page_items: 14 };
+                },
+            }).getSeriesInfo('55');
+            expect(attempts).toBe(2);
+            expect(result.incomplete).toBe(true);
+        });
+
         it.each([
             ['everything', two, { '1:0': page(episodes(0, 14), 16), '1:1': page(episodes(14, 2), 16), '2:0': page(episodes(20, 1), 1) }, 17, false],
             ['a failed season', two, { '1:0': page(episodes(0, 2), 2), '2:0': new Error('down') }, 2, true],

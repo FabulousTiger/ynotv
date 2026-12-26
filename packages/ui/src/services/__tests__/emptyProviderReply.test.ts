@@ -745,6 +745,11 @@ describe('Stalker replies, parsed by the real client', () => {
       tables.vodEpisodes = ['src_episode_a', 'src_episode_old'].map((id) => ({ id, series_id: 'src_series_5' }));
     });
 
+    it('normalizes duplicate episode IDs before trusting totals', async () => {
+      await sync({ '0:0': list([season('1')]), '1:0': list([{ id: 1 }, { id: '1' }]) });
+      expect(ids('vodEpisodes', 'id')).toContain('src_episode_old');
+    });
+
     it('removes what a whole reply no longer lists', async () => {
       await sync({ '0:0': list([season('1')]), '1:0': list([{ id: 'a' }]) });
       expect(ids('vodEpisodes', 'id')).toEqual(['src_episode_a']);

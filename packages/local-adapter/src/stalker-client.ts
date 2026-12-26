@@ -1014,7 +1014,8 @@ export class StalkerClient {
         let emptyLaterPage = false;
         const pageItemsMap = new Map<number, any[]>();
         const pendingFailedPages = new Set<number>();
-        const seenItemIds = new Set<string | number>();
+        const seenItemIds = new Set<string>();
+        let contradictory = false;
         // Keys above are always zero-based page *indices*; the page number sent to the portal is
         // `index + pOffset`. pOffset starts from whatever this portal already taught us.
         let pOffset = this.pageOffset ?? 0;
@@ -1073,11 +1074,17 @@ export class StalkerClient {
         if (page0Pages) totalPages = page0Pages;
         else if (page0Total != null) totalPages = Math.max(1, Math.ceil(page0Total / page0Size));
 
+        const laterPage = (raw: unknown) => {
+            const page = this.extractOrderedList(raw);
+            if ((page.total_items != null && page0Total != null && page.total_items !== page0Total) ||
+                (page.pages != null && page0Pages != null && page.pages !== page0Pages)) contradictory = true;
+            return page;
+        };
         let pagesFetched = 0;
         if (page0Items.length > 0) {
             pageItemsMap.set(0, page0Items);
             for (const item of page0Items) {
-                if (item?.id != null) seenItemIds.add(item.id);
+                if (item?.id != null) seenItemIds.add(String(item.id).trim());
             }
             pagesFetched++;
         }
@@ -1108,9 +1115,9 @@ export class StalkerClient {
                 // Offset stays unknown: let the walk hit the page again and decide there.
                 pendingFailedPages.add(1);
             } else {
-                const { items: secondItems, max_page_items: secondMax } = this.extractOrderedList(secondPageResponse);
+                const { items: secondItems, max_page_items: secondMax } = laterPage(secondPageResponse);
                 const secondSize = secondMax || page0Size;
-                const secondDuplicates = secondItems.filter((item: any) => item?.id != null && seenItemIds.has(item.id)).length;
+                const secondDuplicates = secondItems.filter((item: any) => item?.id != null && seenItemIds.has(String(item.id).trim())).length;
 
                 if (secondItems.length > 0 && secondItems.length === page0ItemCount && secondDuplicates === secondItems.length) {
                     // Shift for this walk, but only memoize it once the shifted page proves it
@@ -1126,7 +1133,7 @@ export class StalkerClient {
                     this.pageOffset = 0;
                     pageItemsMap.set(1, secondItems);
                     for (const item of secondItems) {
-                        if (item?.id != null) seenItemIds.add(item.id);
+                        if (item?.id != null) seenItemIds.add(String(item.id).trim());
                     }
                     pagesFetched++;
                     nextIndex = 2;
@@ -1176,7 +1183,7 @@ export class StalkerClient {
                     continue;
                 }
 
-                const { items: pageItems, max_page_items } = this.extractOrderedList(res.value);
+                const { items: pageItems, max_page_items } = laterPage(res.value);
                 const pageSize = max_page_items || page0Size;
 
                 // The page resolved, so it is no longer missing — drop any earlier failure
@@ -1195,7 +1202,7 @@ export class StalkerClient {
                 // Cycle / duplicate detection: a page made up entirely of items we've already
                 // seen means the portal wrapped around or is repeating a default page for an
                 // out-of-range offset — stop instead of appending duplicates.
-                const duplicateCount = pageItems.filter((item: any) => item?.id != null && seenItemIds.has(item.id)).length;
+                const duplicateCount = pageItems.filter((item: any) => item?.id != null && seenItemIds.has(String(item.id).trim())).length;
                 if (duplicateCount === pageItems.length) {
                     // Exception: when the portal's page numbering is still unknown and the first
                     // page after the probe repeats it verbatim, the portal is 1-based and coerced
@@ -1214,11 +1221,12 @@ export class StalkerClient {
 
                 // Drop any individual items already seen on an earlier page so the flattened
                 // result never contains duplicates.
-                const newItems = pageItems.filter((item: any) => item?.id == null || !seenItemIds.has(item.id));
+                const newItems = pageItems.filter((item: any) => item?.id == null || !seenItemIds.has(String(item.id).trim()));
                 for (const item of newItems) {
-                    if (item?.id != null) seenItemIds.add(item.id);
+                    if (item?.id != null) seenItemIds.add(String(item.id).trim());
                 }
 
+                if (newItems.length !== pageItems.length) contradictory = true;
                 pageItemsMap.set(index, newItems);
                 itemsInBatch += newItems.length;
                 pagesFetched++;
@@ -1278,15 +1286,16 @@ export class StalkerClient {
                     const res = retryResults[j];
                     const index = retryBatch[j];
                     if (res.status === 'fulfilled') {
-                        const { items: pageItems } = this.extractOrderedList(res.value);
+                        const { items: pageItems } = laterPage(res.value);
                         if (pageItems.length > 0) {
-                            const newItems = pageItems.filter((item: any) => item?.id == null || !seenItemIds.has(item.id));
+                            const newItems = pageItems.filter((item: any) => item?.id == null || !seenItemIds.has(String(item.id).trim()));
                             for (const item of newItems) {
-                                if (item?.id != null) seenItemIds.add(item.id);
+                                if (item?.id != null) seenItemIds.add(String(item.id).trim());
                             }
                             // Never clobber a page that the walk (or a shifted re-walk) already
                             // stored — a retry can legitimately come back as pure duplicates.
-                            if (!pageItemsMap.has(index) || newItems.length > 0) {
+                            if (newItems.length !== pageItems.length) contradictory = true;
+                            if (!pageItemsMap.has(index) && newItems.length > 0) {
                                 pageItemsMap.set(index, newItems);
                                 pagesFetched++;
                             }
@@ -1324,9 +1333,12 @@ export class StalkerClient {
         }
 
         // Without a total or a page count, a short, empty or repeated page can be the end or a gap
-        const whole = page0Total
-            ? seenItemIds.size >= page0Total
-            : page0Pages ? pagesFetched >= page0Pages && !emptyLaterPage : allItems.length === 0;
+        const whole = !contradictory && !emptyLaterPage &&
+            sortedPages.every((index, i) => index === i && pageItemsMap.get(index)!.length > 0) &&
+            allItems.every(item => isUsableId(item?.id)) && seenItemIds.size === allItems.length &&
+            (page0Total == null || seenItemIds.size === page0Total) &&
+            (page0Pages == null || sortedPages.length === page0Pages) &&
+            (page0Total != null || page0Pages != null || !allItems.length);
         return markIncomplete(allItems, !whole);
     }
 
@@ -1714,6 +1726,7 @@ export class StalkerClient {
         if (seasons.length < seasonsData.length) incomplete = true;
 
         const seasonsList: Season[] = [];
+        const episodeIds = new Set<string>();
 
         for (const season of seasons) {
             const seasonName = season.name || season.season_name || '';
@@ -1786,6 +1799,14 @@ export class StalkerClient {
                 }
             }
             // Also after a failed request: a listed season without episodes says nothing about the cached ones
+            episodes = episodes.filter(episode => {
+                if (episodeIds.has(episode.id)) {
+                    incomplete = true;
+                    return false;
+                }
+                episodeIds.add(episode.id);
+                return true;
+            });
             if (episodes.length === 0) incomplete = true;
 
             seasonsList.push({
