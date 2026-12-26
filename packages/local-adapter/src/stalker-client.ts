@@ -542,6 +542,9 @@ export class StalkerClient {
             }
         }
 
+        if ((action === 'get_all_channels' || action === 'get_ordered_list') && raw?.data != null && !raw.js) {
+            return raw as T;
+        }
         // Stalker API typically returns { js: ... }
         if (raw && raw.js) {
             return raw.js as T;
@@ -798,7 +801,9 @@ export class StalkerClient {
             // Use safeJsonList to handle both {js: []} and {js: {}} responses
             // For get_all_channels, data is often in 'data' key instead of 'js'
             const channelsData = usableRows(this.safeJsonList<any>(rawData, 'data'), 'id');
-            let incomplete = channelsData.incomplete || Number(rawData?.total_items) > channelsData.length;
+            const distinct = new Set(channelsData.map(ch => String(ch.id).trim())).size;
+            let incomplete = channelsData.incomplete || distinct !== channelsData.length ||
+                (rawData?.total_items != null && Number(rawData.total_items) !== distinct);
 
             console.log(`[Stalker] Received ${channelsData.length} channels from get_all_channels`);
 
@@ -885,8 +890,8 @@ export class StalkerClient {
             let providerOrder = 0;
 
             for (const ch of channelsData) {
-                if (seenChannelIds.has(ch.id)) continue;
-                seenChannelIds.add(ch.id);
+                if (seenChannelIds.has(String(ch.id).trim())) continue;
+                seenChannelIds.add(String(ch.id).trim());
 
                 // Extract raw command
                 const rawCmd = ch.cmd || ch.url || '';

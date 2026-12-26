@@ -379,10 +379,11 @@ async function pruneAfterNativeLiveSync(
     { items: existingChannels.length, categories: existingCategories.length }
   );
 
-  const staleChannelIds = result.channels_incomplete
+  const incomplete = result.channels_incomplete || result.categories_incomplete || categoryIds.size === 0;
+  const staleChannelIds = incomplete
     ? [] : findStaleIds(existingChannels.map(c => c.stream_id), channelIds);
   if (staleChannelIds.length > 0) await bulkOps.deleteChannels(staleChannelIds);
-  const staleCategoryIds = result.categories_incomplete
+  const staleCategoryIds = incomplete
     ? [] : findStaleIds(existingCategories.map(c => c.category_id), categoryIds);
   if (staleCategoryIds.length > 0) await bulkOps.deleteCategories(staleCategoryIds);
 
@@ -2935,10 +2936,10 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         { items: channels.length, categories: categories.length },
         { items: existingChannels.length, categories: existingCategories.length }
       );
-      // Channels without any category: keep the ones we have.
-      if (categories.length === 0) categories = existingCategories as Category[];
-      channels = withUnlisted(channels, channels, existingChannels as Channel[], 'stream_id');
-      categories = withUnlisted(categories, categories, existingCategories as Category[], 'category_id');
+      const partial = isIncomplete(channels) ? channels : categories;
+      if (categories.length === 0) Object.assign(partial, { incomplete: true });
+      channels = withUnlisted(partial, channels, existingChannels as Channel[], 'stream_id');
+      categories = withUnlisted(partial, categories, existingCategories as Category[], 'category_id');
     }
 
     // Apply preserved settings to new data
@@ -3621,14 +3622,15 @@ export async function syncVodMovies(
         { items: newMovieIds.size, categories: newCategoryIds.size },
         { items: existingMovies.length, categories: existingCategories.length }
       );
-      const staleCategoryIds = result.categories_incomplete ? [] : findStaleIds(existingCategoryIds, newCategoryIds);
+      const incomplete = result.categories_incomplete || result.content_incomplete || newCategoryIds.size === 0;
+      const staleCategoryIds = incomplete ? [] : findStaleIds(existingCategoryIds, newCategoryIds);
       if (staleCategoryIds.length > 0) {
         debugLog(`[Native VOD] Removing ${staleCategoryIds.length} stale movie categories`, 'vod');
         await db.vodCategories.bulkDelete(staleCategoryIds);
       }
 
       // 2. Delete stale movies
-      const staleMovieIds = result.content_incomplete
+      const staleMovieIds = incomplete
         ? [] : findStaleIds(existingMovies.map(m => m.stream_id), newMovieIds);
       if (staleMovieIds.length > 0) {
         debugLog(`[Native VOD] Removing ${staleMovieIds.length} stale movies`, 'vod');
@@ -3718,7 +3720,7 @@ export async function syncVodMovies(
     };
   });
 
-  vodCategories = withUnlisted(categories, vodCategories, existingCategories, 'category_id');
+  vodCategories = withUnlisted(isIncomplete(movies) ? movies : categories, vodCategories, existingCategories, 'category_id');
 
   // Get only enriched existing movies to preserve tmdb_id and other enrichments
   // This is much faster than loading ALL movies - only movies with enrichments matter
@@ -3795,7 +3797,7 @@ export async function syncVodMovies(
 
   // Remove movies that no longer exist in source using database query (much faster than loading all IDs)
   // Build a list of current stream_ids as a subquery would be ideal, but we use chunked comparison
-  if (movies.length > 0 && !isIncomplete(movies)) {
+  if (movies.length > 0 && categories.length > 0 && !isIncomplete(categories) && !isIncomplete(movies)) {
     const newIds = new Set(movies.map(m => m.stream_id));
     // Get all existing IDs for this source (just the IDs, not full rows)
     const allExistingIds = await db.vodMovies
@@ -3859,14 +3861,15 @@ export async function syncVodSeries(
         { items: newSeriesIds.size, categories: newCategoryIds.size },
         { items: existingSeries.length, categories: existingCategories.length }
       );
-      const staleCategoryIds = result.categories_incomplete ? [] : findStaleIds(existingCategoryIds, newCategoryIds);
+      const incomplete = result.categories_incomplete || result.content_incomplete || newCategoryIds.size === 0;
+      const staleCategoryIds = incomplete ? [] : findStaleIds(existingCategoryIds, newCategoryIds);
       if (staleCategoryIds.length > 0) {
         debugLog(`[Native VOD] Removing ${staleCategoryIds.length} stale series categories`, 'vod');
         await db.vodCategories.bulkDelete(staleCategoryIds);
       }
 
       // 2. Delete stale series
-      const staleSeriesIds = result.content_incomplete
+      const staleSeriesIds = incomplete
         ? [] : findStaleIds(existingSeries.map(s => s.series_id), newSeriesIds);
       if (staleSeriesIds.length > 0) {
         debugLog(`[Native VOD] Removing ${staleSeriesIds.length} stale series`, 'vod');
@@ -3958,7 +3961,7 @@ export async function syncVodSeries(
     };
   });
 
-  vodCategories = withUnlisted(categories, vodCategories, existingSeriesCategories, 'category_id');
+  vodCategories = withUnlisted(isIncomplete(series) ? series : categories, vodCategories, existingSeriesCategories, 'category_id');
 
   // Get only enriched existing series to preserve tmdb_id and other enrichments
   const existingSeries = await db.vodSeries
@@ -4042,7 +4045,7 @@ export async function syncVodSeries(
   }
 
   // Remove series that no longer exist in source (and their episodes)
-  if (series.length > 0 && !isIncomplete(series)) {
+  if (series.length > 0 && categories.length > 0 && !isIncomplete(categories) && !isIncomplete(series)) {
     const newIds = new Set(series.map(s => s.series_id));
     // Get all existing IDs for this source (just the IDs)
     const allExistingIds = await db.vodSeries

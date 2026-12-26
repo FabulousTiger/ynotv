@@ -211,7 +211,7 @@ describe.each([
 
     expect(result.error).toBeUndefined();
     expect(ids('categories', 'category_id')).toEqual(['cat1', 'cat2']);
-    expect(ids('channels', 'stream_id')).toEqual(['ch1', 'ch3', 'other']);
+    expect(ids('channels', 'stream_id')).toEqual(['ch1', 'ch2', 'ch3', 'other']);
   });
 
   it('still removes what a real reply no longer lists', async () => {
@@ -486,13 +486,21 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(metaUpdates[0]).toMatchObject({ channel_count: 3, category_count: 2 });
   });
 
-  it('a mixed channel list still removes categories a whole list no longer has', async () => {
+  it('a mixed channel list protects related categories', async () => {
     raw.replies = {
       ...rows, get_live_streams: [{ stream_id: 1, name: 'a' }, {}], get_live_categories: [{ category_id: '2', category_name: 'd' }],
     };
     await syncSource(source('xtream'));
     expect(ids('channels', 'stream_id')).toEqual(['src_1', 'src_2']);
-    expect(ids('categories', 'category_id')).toEqual(['src_2']);
+    expect(ids('categories', 'category_id')).toEqual(['src_1', 'src_2']);
+  });
+
+  it('an incomplete category list protects live and VOD items', async () => {
+    const cats = [...rows.get_live_categories, {}];
+    raw.replies = { ...rows, get_live_categories: cats, get_series_categories: cats, get_vod_categories: cats };
+    await syncSource(source('xtream'));
+    await syncVodForSource(source('xtream'));
+    for (const key of ['channels', 'vodMovies', 'vodSeries']) expect(tables[key]).toHaveLength(2);
   });
 
   it('mixed VOD lists keep their valid rows and delete nothing', async () => {
@@ -580,26 +588,28 @@ describe('Stalker episodes', () => {
 describe('native Xtream lists that dropped rows', () => {
   beforeEach(() => { (window as any).__TAURI__ = {}; });
 
-  it('deletes nothing from an incomplete live list', async () => {
+  it.each(['categories_incomplete', 'channels_incomplete'])(
+    'deletes nothing from an incomplete live list (%s)', async flag => {
     tables.channels = ['a', 'b'].map((id) => ({ stream_id: id, source_id: 'src', name: id }));
     tables.categories = ['a', 'b'].map((id) => ({ category_id: id, source_id: 'src', category_name: id }));
     reply.items = ['a'];
     reply.categories = ['a'];
-    native.extra = { channels_incomplete: true, categories_incomplete: true };
+    native.extra = { [flag]: true };
     expect((await syncSource(source('xtream'))).success).toBe(true);
     expect(ids('channels', 'stream_id')).toEqual(['a', 'b']);
     expect(ids('categories', 'category_id')).toEqual(['a', 'b']);
     expect(metaUpdates[0]).toMatchObject({ channel_count: 2, category_count: 2 });
   });
 
-  it('deletes nothing from incomplete VOD lists', async () => {
+  it.each(['categories_incomplete', 'content_incomplete'])(
+    'deletes nothing from incomplete VOD lists (%s)', async flag => {
     tables.vodMovies = ['a', 'b'].map((id) => ({ stream_id: id, source_id: 'src', name: id }));
     tables.vodSeries = ['a', 'b'].map((id) => ({ series_id: id, source_id: 'src', name: id }));
     tables.vodCategories = ['movie', 'series'].flatMap((type) =>
       ['a', 'b'].map((id) => ({ category_id: `${type}-${id}`, source_id: 'src', name: id, type })));
     reply.items = ['a'];
     reply.categories = ['a'];
-    native.extra = { content_incomplete: true, categories_incomplete: true };
+    native.extra = { [flag]: true };
     // One at a time: two mocked dynamic imports at once can give the second one the unmocked module
     expect(await syncVodMovies(source('xtream'))).toEqual({ count: 2, categoryCount: 2 });
     expect(await syncVodSeries(source('xtream'))).toEqual({ count: 2, categoryCount: 2 });
@@ -638,6 +648,14 @@ describe('Stalker replies, parsed by the real client', () => {
     })));
   });
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([true, false])('checks distinct IDs against Stalker totals (wrapped %s)', async wrapped => {
+    const row = { id: '1', name: 'a', cmd: 'http://a', tv_genre_id: '1' };
+    answers({ 'itv/get_all_channels': wrapped ? { js: { data: [row, { ...row, id: 1 }], total_items: 2 } }
+      : { data: [row], total_items: 100 } });
+    await syncSource(source('stalker'));
+    expect(tables.channels).toHaveLength(2);
+  });
 
   it('still removes what whole lists no longer have', async () => {
     expect((await syncSource(source('stalker'))).success).toBe(true);
