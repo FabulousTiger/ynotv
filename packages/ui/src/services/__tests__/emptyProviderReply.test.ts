@@ -729,8 +729,9 @@ describe('M3U playlists, parsed by the real parser', () => {
     await syncSource(local);
     expect(ids('channels', 'stream_id')).toEqual(['src_a']);
     // The heading makes the list incomplete, so the kept copy still lacks "c"
-    raw.m3u = `#EXTM3U\n#EXTINF:-1,== UK ==\n${entry('a')}${entry('c')}`;
+    raw.m3u = `#EXTM3U\n#EXTINF:-1,== UK ==\n${entry('a', 'http://new/a').replace(',a', ',Edited')}${entry('c')}`;
     await syncSource(local);
+    tables.categories.find(r => r.category_id === 'src_a')!.category_name = 'Edited group';
     tables.channels.find((r) => r.stream_id === 'src_c')!.is_favorite = 1;
 
     raw.m3u = undefined; // moved or deleted
@@ -738,6 +739,13 @@ describe('M3U playlists, parsed by the real parser', () => {
     expect(ids('channels', 'stream_id')).toEqual(['src_a', 'src_c']);
     expect(ids('categories', 'category_id')).toEqual(['src_a', 'src_c']);
     expect(tables.channels.find((r) => r.stream_id === 'src_c')!.is_favorite).toBe(1);
+    expect(tables.channels.find(r => r.stream_id === 'src_a'))
+      .toMatchObject({ name: 'Edited', direct_url: 'http://new/a' });
+    expect(tables.categories.find(r => r.category_id === 'src_a')!.category_name).toBe('Edited group');
+    tables.channels = tables.channels.filter(r => r.stream_id !== 'src_a');
+    await syncSource(local);
+    expect(ids('channels', 'stream_id')).toEqual(['src_a', 'src_c']);
+    expect(tables.categories.find(r => r.category_id === 'src_a')!.category_name).toBe('Edited group');
   });
 
   it('adding catch-up data keeps the incomplete mark', async () => {

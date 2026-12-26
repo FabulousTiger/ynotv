@@ -2593,6 +2593,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
     let channels: Channel[] = [];
     let categories: Category[] = [];
     let repeatedIds = new Set<string>();
+    let restoringCopy = false;
     let epgUrl: string | undefined;
     // Set when a local playlist couldn't be read as a playlist this time (its
     // file is missing and the kept copy carried it, or neither produced
@@ -2740,9 +2741,11 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
               'sync'
             );
             if (resolved.source !== 'file') {
-              // The kept copy can be older than what is stored: it deletes nothing.
-              Object.assign(channels, { incomplete: true });
-              Object.assign(categories, { incomplete: true });
+              restoringCopy = true;
+              epgUrl = (await db.sourcesMeta.get(source.id))?.epg_url ?? epgUrl;
+              channels = channels.filter(ch => !existingChannelMap.has(ch.stream_id));
+              const cached = new Set(existingCategories.map(cat => cat.category_id));
+              categories = categories.filter(cat => !cached.has(cat.category_id));
             }
             if (plan.refreshCopy && !isIncomplete(channels)) {
               // Keep the copy current so a later restore has the latest edit.
@@ -2806,6 +2809,11 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
       // Enrich M3U channels with Xtream catchup data (for both remote and imported M3U)
       channels = await enrichM3uWithXtreamCatchup(source, channels, onProgress);
+      if (restoringCopy) {
+        // Only missing rows come from the snapshot. Keep cached rows out of enrichment too.
+        channels = [...channels, ...existingChannels] as Channel[];
+        categories = [...categories, ...existingCategories] as Category[];
+      }
 
     } else if (source.type === 'xtream') {
       // Xtream source - use client
