@@ -353,6 +353,7 @@ function skippedIds(list: unknown[]): string[] {
  * `reply`, else those the provider lists without a name.
  */
 function withUnlisted<T>(reply: unknown[], rows: T[], existing: T[], key: keyof T, skipped = skippedIds(rows)): T[] {
+  // The returned copy drops the incomplete flag on purpose: what was uncertain has been merged back in
   const listed = new Set<unknown>(rows.map(r => r[key]));
   const kept = new Set<unknown>(skipped);
   return [...rows, ...existing.filter(r => !listed.has(r[key]) && (isIncomplete(reply) || kept.has(r[key])))];
