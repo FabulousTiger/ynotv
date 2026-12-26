@@ -235,6 +235,64 @@ describe('StalkerClient lists', () => {
             expect(incomplete).toBe(true);
         });
 
+        describe('with several adult genres', () => {
+            const many = (n: number) => [genres[0], ...Array.from({ length: n }, (_, i) => ({ id: `${90 + i}`, title: 'Adult' }))];
+            /** Channel IDs are unique per genre: 9000 and up for genre 90. */
+            const page = (p: any, count: number) =>
+                Array.from({ length: count }, (_, i) => channel(Number(p.genre) * 1000 + Number(p.p) * 20 + i, p.genre));
+
+            it('reads every genre to the total the portal reports', async () => {
+                const channels = await live({
+                    'itv/get_genres': many(3),
+                    'itv/get_ordered_list': (p: any) => adultPage(page(p, p.p === '15' ? 4 : 14), 200),
+                });
+                expect(channels).toHaveLength(601);
+                expect(channels.incomplete).toBeUndefined();
+            });
+
+            it('asks for the first page of every genre, however long the ones without a total are', async () => {
+                const asked: string[] = [];
+                const channels = await live({
+                    'itv/get_genres': many(30),
+                    'itv/get_ordered_list': (p: any) => { asked.push(p.genre); return adultPage(page(p, 14)); },
+                });
+                expect(new Set(asked).size).toBe(30);
+                expect(asked).toHaveLength(30);
+                expect(channels.incomplete).toBe(true);
+            });
+
+            it('a genre with a total leaves the page limit of the others alone', async () => {
+                const asked: string[] = [];
+                await live({
+                    'itv/get_genres': many(2),
+                    'itv/get_ordered_list': (p: any) => {
+                        asked.push(p.genre);
+                        return p.genre === '90' ? adultPage(page(p, 14), 14 * 40) : adultPage(page(p, 14));
+                    },
+                });
+                expect(asked.filter((genre) => genre === '90')).toHaveLength(40);
+                expect(asked.filter((genre) => genre === '91').length).toBeGreaterThan(20);
+            });
+
+            it('ends when the time is up, but still asks each genre once', async () => {
+                let now = Date.now();
+                vi.spyOn(Date, 'now').mockImplementation(() => now);
+                const asked: string[] = [];
+                await live({
+                    'itv/get_genres': many(3),
+                    'itv/get_ordered_list': (p: any) => { asked.push(p.genre); now += 10_000; return adultPage(page(p, 14)); },
+                });
+                expect(asked).toEqual(['90', '90', '91', '92']);
+                // A total that is never reached is bounded too
+                asked.length = 0;
+                await live({
+                    'itv/get_genres': many(1),
+                    'itv/get_ordered_list': (p: any) => { asked.push(p.genre); now += 10_000; return adultPage(page(p, 14), 1e6); },
+                });
+                expect(asked).toHaveLength(6);
+            });
+        });
+
         it('walks past short pages to the total', async () => {
             const { count, incomplete, pages } = await walk((p) => ({ data: rows(p * 100, 10), total_items: '30' }));
             expect({ count, incomplete, pages }).toEqual({ count: 30, incomplete: false, pages: [1, 2, 3] });

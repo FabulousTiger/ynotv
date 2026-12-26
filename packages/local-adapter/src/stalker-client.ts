@@ -46,9 +46,14 @@ interface StalkerGenre {
     censored?: string | number;
 }
 
-/** Bound for a portal that never ends an adult category; a list cut off here counts as incomplete. */
+/** Shared by the adult genres without a total, which may never end; a list cut off here counts as incomplete. */
 const MAX_ADULT_PAGES = 24;
 const ADULT_BUDGET_MS = 15_000;
+/** Per adult genre with a total. */
+const MAX_ADULT_GENRE_PAGES = 500;
+const ADULT_GENRE_BUDGET_MS = 60_000;
+/** The first page of a genre is always asked for, and gets at least this long. */
+const ADULT_FIRST_PAGE_MS = 5_000;
 
 export interface StalkerCatchupOptions {
     startTimeMs: number;
@@ -848,8 +853,8 @@ export class StalkerClient {
             // We must ALSO paginate through them, as get_ordered_list often defaults to returning only 14 items (p=1)
             const uncertainGenres: string[] = [];
             if (censoredGenreIds.length > 0) {
-                const deadline = Date.now() + ADULT_BUDGET_MS;
-                let remaining = MAX_ADULT_PAGES;
+                let pagesLeft = MAX_ADULT_PAGES - censoredGenreIds.length;
+                let msLeft = ADULT_BUDGET_MS;
                 console.log(`[Stalker] Fetching explicitly for ${censoredGenreIds.length} adult categories to bypass common-list hiding`);
                 
                 for (const genreId of censoredGenreIds) {
@@ -858,17 +863,21 @@ export class StalkerClient {
                     const seenIds = new Set<string>();
                     let total: number | undefined;
                     let partial = false;
+                    let started = Date.now();
+                    const genreDeadline = started + ADULT_GENRE_BUDGET_MS;
 
                     try {
-                        for (let page = 1; remaining > 0 && Date.now() < deadline; page++) {
-                            remaining--;
+                        for (let page = 1; page <= MAX_ADULT_GENRE_PAGES; page++) {
+                            started = Date.now();
+                            const hasTotal = !!total && total > 0;
+                            if (hasTotal ? started >= genreDeadline : page > 1 && (pagesLeft-- <= 0 || msLeft <= 0)) break;
                             const resp = await this.fetchStalker<any>('get_ordered_list', 'itv', {
                                 genre: genreId,
                                 force_ch_link_check: '0',
                                 include_censored: '1',
                                 censored: '1',
                                 p: page.toString()
-                            }, null, true, deadline);
+                            }, null, true, hasTotal ? genreDeadline : started + Math.max(msLeft, ADULT_FIRST_PAGE_MS));
 
                             const adultChannels = usableRows(this.safeJsonList<any>(resp, 'data'), 'id');
                             if (adultChannels.incomplete) partial = true;
@@ -877,6 +886,7 @@ export class StalkerClient {
                                 if (!Number.isSafeInteger(count) || count < 0 || (total != null && total !== count)) partial = true;
                                 total = count;
                             }
+                            if (!total) msLeft -= Date.now() - started;
 
                             const newChannels = adultChannels.filter(ac => !seenIds.has(String(ac.id)));
                             // Past the end a portal answers with nothing or repeats a page
@@ -893,6 +903,7 @@ export class StalkerClient {
                     } catch (e) {
                         console.warn(`[Stalker] Failed to fetch adult category ${genreId}:`, e);
                         partial = true;
+                        if (!total) msLeft -= Date.now() - started;
                     }
 
                     // Only the portal's own total proves that the list is whole. An empty list is
