@@ -1311,9 +1311,11 @@ export class StalkerClient {
             if (pItems) allItems.push(...pItems);
         }
 
-        // Without a total, an empty page after a full one can be the end or a gap
-        const missing = page0Total ? allItems.length < page0Total : emptyLaterPage;
-        return markIncomplete(allItems, missing);
+        // Without a total or a page count, a short, empty or repeated page can be the end or a gap
+        const whole = page0Total
+            ? seenItemIds.size >= page0Total
+            : page0Pages ? pagesFetched >= page0Pages && !emptyLaterPage : allItems.length === 0;
+        return markIncomplete(allItems, !whole);
     }
 
     /**

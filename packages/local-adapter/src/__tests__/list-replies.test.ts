@@ -245,6 +245,13 @@ describe('StalkerClient lists', () => {
             ['an episode without ID', page([season('1')], 1), { '1:0': page([{ id: 'e1' }, { name: 'x' }], 2) }, 1, true],
             ['only episodes without ID', two, { '1:0': page(episodes(0, 2), 2), '2:0': page([{ name: 'x' }], 1) }, 2, true],
             ['embedded episodes', page([{ id: '1', is_series: 1, series: [1, 2] }], 1), {}, 2, false],
+            ['a short episode page without a total', page([season('1')], 1), { '1:0': page(episodes(0, 5)) }, 5, true],
+            ['a short second page without a total', page([season('1')], 1), { '1:0': page(episodes(0, 14)), '1:1': page(episodes(14, 3)) }, 17, true],
+            ['a repeated page without a total', page([season('1')], 1), { '1:0': page(episodes(0, 14)), '1:1': page(episodes(0, 14)), '1:2': page(episodes(0, 14)) }, 14, true],
+            ['a season list without a total', page([season('1')]), { '1:0': page(episodes(0, 2), 2) }, 2, true],
+            ['an episode listed twice', page([season('1')], 1), { '1:0': page([{ id: 'e1' }, { id: 'e1' }], 2) }, 2, true],
+            ['a page count instead of a total', page([season('1')], 1), { '1:0': { data: episodes(0, 5), pages: 1 } }, 5, false],
+            ['fewer pages than the page count', page([season('1')], 1), { '1:0': { data: episodes(0, 5), pages: 2 } }, 5, true],
             ['an unreadable embedded episode', page([{ id: '1', is_series: 1, series: [1, null] }], 1), {}, 1, true],
         ])('with %s', async (_name, seasons, pages, count, incomplete) => {
             const reply = await info(seasons, pages as Record<string, unknown>);

@@ -701,6 +701,11 @@ describe('Stalker replies, parsed by the real client', () => {
       expect(ids('vodEpisodes', 'id')).toEqual(['src_episode_a']);
     });
 
+    it('keeps the cached episodes when a short first page comes without a total', async () => {
+      await sync({ '0:0': list([season('1')]), '1:0': { js: { data: [{ id: 'a' }], max_page_items: 14 } } });
+      expect(ids('vodEpisodes', 'id')).toEqual(['src_episode_a', 'src_episode_old']);
+    });
+
     it('keeps the cached episodes of a season whose request failed', async () => {
       await sync({ '0:0': list([season('1'), season('2')]), '1:0': list([{ id: 'a' }]) });
       expect(ids('vodEpisodes', 'id')).toEqual(['src_episode_a', 'src_episode_old']);
