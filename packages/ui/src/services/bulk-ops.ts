@@ -185,8 +185,6 @@ export async function upsertChannels(channels: BulkChannel[]): Promise<BulkResul
         ? JSON.stringify(ch.category_ids)
         : ch.category_ids,
       // Ensure boolean fields are sent as booleans
-      is_favorite: ch.is_favorite ?? false,
-      enabled: ch.enabled ?? true,
       is_adult: ch.is_adult ?? false,
     }));
 

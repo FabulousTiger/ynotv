@@ -322,8 +322,6 @@ fn bulk_upsert_channels_inner(db: &DvrDatabase, channels: Vec<BulkChannel>) -> R
             category_ids = COALESCE(NULLIF(excluded.category_ids, '[]'), channels.category_ids),
             name = excluded.name,
             channel_num = COALESCE(NULLIF(excluded.channel_num, ''), channels.channel_num),
-            is_favorite = COALESCE(excluded.is_favorite, channels.is_favorite),
-            enabled = COALESCE(excluded.enabled, channels.enabled),
             stream_type = COALESCE(NULLIF(excluded.stream_type, ''), channels.stream_type),
             stream_icon = COALESCE(NULLIF(excluded.stream_icon, ''), channels.stream_icon),
             epg_channel_id = COALESCE(NULLIF(excluded.epg_channel_id, ''), channels.epg_channel_id),
@@ -354,8 +352,8 @@ fn bulk_upsert_channels_inner(db: &DvrDatabase, channels: Vec<BulkChannel>) -> R
             channel.category_ids,
             channel.name,
             channel.channel_num,
-            channel.is_favorite,
-            channel.enabled,
+            channel.is_favorite.unwrap_or(0),
+            channel.enabled.unwrap_or(1),
             channel.stream_type,
             channel.stream_icon,
             channel.epg_channel_id,
@@ -449,11 +447,7 @@ fn bulk_upsert_categories_inner(
             source_id = excluded.source_id,
             category_name = excluded.category_name,
             parent_id = excluded.parent_id,
-            enabled = COALESCE(categories.enabled, excluded.enabled),
-            display_order = COALESCE(categories.display_order, excluded.display_order),
-            channel_count = excluded.channel_count,
-            filter_words = COALESCE(categories.filter_words, excluded.filter_words),
-            folder_id = COALESCE(categories.folder_id, excluded.folder_id)",
+            channel_count = excluded.channel_count",
     )?;
 
     let mut inserted = 0;
@@ -465,7 +459,7 @@ fn bulk_upsert_categories_inner(
             category.source_id,
             category.category_name,
             category.parent_id,
-            category.enabled,
+            category.enabled.unwrap_or(1),
             category.display_order,
             category.channel_count,
             category.filter_words,
@@ -511,9 +505,7 @@ pub fn bulk_upsert_vod_categories(
         ON CONFLICT(category_id) DO UPDATE SET
             source_id = excluded.source_id,
             name = excluded.name,
-            type = excluded.type,
-            enabled = COALESCE(vodCategories.enabled, excluded.enabled),
-            display_order = COALESCE(vodCategories.display_order, excluded.display_order)",
+            type = excluded.type",
     )?;
 
     let mut inserted = 0;
@@ -525,7 +517,7 @@ pub fn bulk_upsert_vod_categories(
             category.source_id,
             category.name,
             category.type_str,
-            category.enabled,
+            category.enabled.unwrap_or(1),
             category.display_order,
         ])? {
             1 => inserted += 1,

@@ -2578,18 +2578,8 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
     // Get existing categories to preserve settings
     const existingCategories = await db.categories.where('source_id').equals(source.id).toArray();
-    const categorySettingsMap = new Map(existingCategories.map(c => [
-      c.category_id,
-      { enabled: c.enabled, display_order: c.display_order, filter_words: c.filter_words }
-    ]));
-    const existingCategoryIds = new Set(existingCategories.map(c => c.category_id));
-
-    // Get existing channels with their settings (favorites, etc.)
     const existingChannels = await db.channels.where('source_id').equals(source.id).toArray();
     const existingChannelMap = new Map(existingChannels.map(c => [c.stream_id, c]));
-    const favoriteChannelsSet = new Set(
-      existingChannels.filter(c => c.is_favorite).map(c => c.stream_id)
-    );
 
     let channels: Channel[] = [];
     let categories: Category[] = [];
@@ -2942,34 +2932,6 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       categories = withUnlisted(partial, categories, existingCategories as Category[], 'category_id');
     }
 
-    // Apply preserved settings to new data
-    debugLog(`Applying preserved settings: ${favoriteChannelsSet.size} favorites, ${categorySettingsMap.size} category settings`, 'sync');
-    onProgress?.(i18n.t('common:applyingSettings'));
-
-    // Apply channel settings
-    if (favoriteChannelsSet.size > 0) {
-      channels = channels.map(ch => ({
-        ...ch,
-        is_favorite: favoriteChannelsSet.has(ch.stream_id)
-      }));
-    }
-
-    // Apply category settings
-    if (categorySettingsMap.size > 0) {
-      categories = categories.map(cat => {
-        const settings = categorySettingsMap.get(cat.category_id);
-        if (settings) {
-          return {
-            ...cat,
-            enabled: settings.enabled,
-            display_order: settings.display_order,
-            filter_words: settings.filter_words,
-          };
-        }
-        return cat;
-      });
-    }
-
     // Incremental sync: Calculate changes
     debugLog(`Calculating incremental changes for ${channels.length} channels and ${categories.length} categories...`, 'sync');
     onProgress?.(i18n.t('common:calculatingChanges'));
@@ -3005,8 +2967,6 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
           categoriesChanged;
 
         if (hasChanged) {
-          // Preserve user settings using in-place mutation to skip object recreation garbage collection
-          (channel as any).is_favorite = existing.is_favorite;
           channelsToUpdate.push(channel);
         }
       }
@@ -3029,19 +2989,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         categoriesToAdd.push(cat);
       } else {
         const nameChanged = existing.category_name !== cat.category_name;
-        const needsDisplayOrder = existing.display_order === null || existing.display_order === undefined;
-
-        if (nameChanged || needsDisplayOrder) {
-          // Existing category with different name or missing display_order - update while preserving user settings
-          categoriesToUpdate.push({
-            ...cat,
-            enabled: existing.enabled,
-            // Preserve user's manual order if defined, otherwise backfill from the parser
-            display_order: existing.display_order ?? cat.display_order,
-            filter_words: existing.filter_words,
-            folder_id: existing.folder_id,
-          });
-        }
+        if (nameChanged) categoriesToUpdate.push(cat);
       }
     }
 
@@ -3066,8 +3014,6 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       name: ch.name ?? 'Unknown Channel',
       channel_num: ch.channel_num ?? 0,
       provider_order: ch.provider_order ?? null,
-      is_favorite: ch.is_favorite ?? false,
-      enabled: ch.enabled ?? true,
       stream_type: ch.stream_type ?? null,
       stream_icon: ch.stream_icon ?? null,
       epg_channel_id: ch.epg_channel_id ?? null,
@@ -3092,13 +3038,8 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       source_id: cat.source_id ?? '',
       category_name: cat.category_name ?? 'Unknown Category',
       parent_id: cat.parent_id ?? null,
-      enabled: cat.enabled ?? true,
       display_order: cat.display_order ?? null,
       channel_count: cat.channel_count ?? null,
-      filter_words: Array.isArray(cat.filter_words)
-        ? JSON.stringify(cat.filter_words)
-        : (cat.filter_words ?? null),
-      folder_id: cat.folder_id ?? null,
     });
 
     // Combine add and update (upsert handles both)
@@ -3757,7 +3698,7 @@ export async function syncVodMovies(
 
   // Write before deleting: a failed write must not leave the source without categories
   if (vodCategories.length > 0) {
-    await db.vodCategories.bulkPut(vodCategories);
+    await db.vodCategories.bulkPut(vodCategories, true);
     const staleIds = findStaleIds(existingCategories.map(c => c.category_id), new Set(vodCategories.map(c => c.category_id)));
     if (staleIds.length > 0) await db.vodCategories.bulkDelete(staleIds);
   }
@@ -3993,7 +3934,7 @@ export async function syncVodSeries(
 
   // Write before deleting: a failed write must not leave the source without categories
   if (vodCategories.length > 0) {
-    await db.vodCategories.bulkPut(vodCategories);
+    await db.vodCategories.bulkPut(vodCategories, true);
     const staleIds = findStaleIds(existingSeriesCategories.map(c => c.category_id), new Set(vodCategories.map(c => c.category_id)));
     if (staleIds.length > 0) await db.vodCategories.bulkDelete(staleIds);
   }

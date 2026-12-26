@@ -222,8 +222,8 @@ pub async fn sync_xtream_source(
             name: stream.name,
             channel_num,
             provider_order: Some(index as i32),
-            is_favorite: None, // Uses COALESCE in SQL natively!
-            enabled: None,     // Uses COALESCE!
+            is_favorite: None,
+            enabled: None,
             stream_type: stream.stream_type,
             stream_icon: stream.stream_icon,
             epg_channel_id: stream.epg_channel_id,

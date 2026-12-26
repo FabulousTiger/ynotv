@@ -511,6 +511,17 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(tables.channels).toHaveLength(2);
   });
 
+  it('a favourite and disabled state changed during fetch survive a rename', async () => {
+    raw.replies = rows;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const action = new URL(url).searchParams.get('action') as keyof typeof rows;
+      Object.assign(tables.channels[0], { is_favorite: 1, enabled: 0 });
+      return { ok: true, json: async () => action ? rows[action] : { user_info: { auth: 1 } } };
+    });
+    await syncSource(source('xtream'));
+    expect(tables.channels[0]).toMatchObject({ name: 'a', is_favorite: 1, enabled: 0 });
+  });
+
   it('mixed VOD lists keep their valid rows and delete nothing', async () => {
     raw.replies = {
       ...rows,
