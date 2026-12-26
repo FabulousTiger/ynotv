@@ -157,6 +157,7 @@ pub struct Recording {
     pub status: RecordingStatus,
     pub error_message: Option<String>,
     pub auto_delete_policy: String,
+    pub keep_until: Option<i64>,
     pub created_at: i64,
     /// Path to thumbnail image file
     pub thumbnail_path: Option<String>,

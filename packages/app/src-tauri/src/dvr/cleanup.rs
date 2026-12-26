@@ -84,29 +84,22 @@ where
 
     let settings = db.get_settings()?;
 
-    // Get storage path
-    let storage_path = if settings.storage_path.is_empty() {
-        let home = dirs::home_dir()
-            .ok_or_else(|| anyhow::anyhow!("Failed to get home directory"))?;
-        home.join("Videos").join("IPTV-Recordings")
-    } else {
-        std::path::PathBuf::from(&settings.storage_path)
-    };
+    let storage_path = recording_root(&settings.storage_path)?;
 
     // Nothing below may delete a recording unless the user turned auto-cleanup on
     if settings.auto_cleanup_enabled {
         // An unmounted drive leaves no folder, and the disk found instead is the wrong one
         anyhow::ensure!(storage_path.is_dir(), "Recording folder not found: {:?}", storage_path);
 
-        if settings.keep_recordings_days.is_some() {
-            disk_info(&storage_path)?;
-            let deleted = delete_expired(db).await?;
-            if deleted > 0 {
-                info!("Deleted {} old recordings", deleted);
-            }
-        }
+        anyhow::ensure!(storage_path.is_absolute(), "Relative recording folder");
+        let root = storage_path.canonicalize()?;
+        anyhow::ensure!(root.parent().is_some(), "Unsafe recording root");
+        let start = disk_info(&storage_path)?;
+        let freed = if settings.keep_recordings_days.is_some() {
+            delete_expired(db, &root)?
+        } else { 0 };
 
-        let deleted = free_space(db, &storage_path, disk_info).await?;
+        let deleted = free_space(db, &storage_path, disk_info, &root, start, freed)?;
         if deleted > 0 {
             info!("Deleted {} recordings to free disk space", deleted);
         }
@@ -117,6 +110,12 @@ where
 
     info!("Storage cleanup completed");
     Ok(())
+}
+
+fn recording_root(value: &str) -> Result<std::path::PathBuf> {
+    if !value.is_empty() { return Ok(value.into()); }
+    Ok(dirs::home_dir().ok_or_else(|| anyhow::anyhow!("Missing home directory"))?
+        .join("Videos").join("IPTV-Recordings"))
 }
 
 /// Whether `path` is `mount` or inside it, by whole components: `Rec` does not contain `Recordings`
@@ -172,7 +171,11 @@ fn get_disk_info(path: &Path) -> Result<DiskInfo> {
 /// Recordings no cleanup may delete: unfinished ones and those the user keeps
 fn is_protected(recording: &Recording) -> bool {
     !matches!(recording.status, RecordingStatus::Completed | RecordingStatus::Partial)
-        || matches!(recording.auto_delete_policy.as_str(), "never" | "keep_forever")
+        || match (recording.auto_delete_policy.as_str(), recording.keep_until) {
+            ("space_needed", None) => false,
+            ("keep_days", Some(end)) if end > 0 => end > chrono::Utc::now().timestamp(),
+            _ => true,
+        }
 }
 
 fn ended_at(recording: &Recording) -> i64 {
@@ -180,9 +183,9 @@ fn ended_at(recording: &Recording) -> i64 {
 }
 
 /// Delete recordings older than the keep period, which is read again before each deletion
-async fn delete_expired(db: &Arc<DvrDatabase>) -> Result<usize> {
+fn delete_expired(db: &Arc<DvrDatabase>, root: &Path) -> Result<u64> {
     let now = chrono::Utc::now().timestamp();
-    let mut deleted_count = 0;
+    let mut freed = 0u64;
     for recording in db.get_completed_recordings()? {
         let settings = db.get_settings()?;
         let keep_days = match settings.keep_recordings_days {
@@ -193,20 +196,22 @@ async fn delete_expired(db: &Arc<DvrDatabase>) -> Result<usize> {
             }
         };
         let expired = ended_at(&recording) <= now - i64::from(keep_days) * 24 * 3600;
-        if expired && !is_protected(&recording) && delete_recording(db, &recording).await {
-            deleted_count += 1;
+        if expired && !is_protected(&recording) {
+            if let Some(size) = delete_recording(db, &recording, root, &settings)? {
+                freed = freed.saturating_add(size);
+            }
         }
     }
-    Ok(deleted_count)
+    Ok(freed)
 }
 
 /// Delete the oldest recordings one by one until the disk is under the limit: the quota, or for
 /// recordings from the last 24 hours the critical level
-async fn free_space<F>(db: &Arc<DvrDatabase>, storage_path: &Path, disk_info: F) -> Result<usize>
+fn free_space<F>(db: &Arc<DvrDatabase>, storage_path: &Path, disk_info: F,
+    root: &Path, start: DiskInfo, mut freed: u64) -> Result<usize>
 where
     F: Fn(&Path) -> Result<DiskInfo>,
 {
-    let start = disk_info(storage_path)?;
     info!(
         "Disk usage: {:.1}% ({} GB free of {} GB)",
         start.usage_percent,
@@ -227,15 +232,8 @@ where
     candidates.sort_by_key(ended_at);
 
     let now = chrono::Utc::now().timestamp();
-    let mut freed: u64 = 0;
     let mut deleted_count = 0;
     for recording in candidates {
-        let file_path = Path::new(&recording.file_path);
-        let size = match std::fs::metadata(file_path) {
-            Ok(metadata) if metadata.len() > 0 => metadata.len(),
-            _ => continue,
-        };
-
         let disk = disk_info(storage_path)?;
         let settings = db.get_settings()?;
         if !settings.auto_cleanup_enabled {
@@ -254,46 +252,50 @@ where
             break;
         }
 
-        if delete_recording(db, &recording).await {
+        if let Some(size) = delete_recording(db, &recording, root, &settings)? {
             deleted_count += 1;
-        }
-        if !file_path.exists() {
-            freed += size;
+            freed = freed.saturating_add(size);
         }
     }
 
     Ok(deleted_count)
 }
 
-/// Delete the file and database row of a recording; false when either failed. The row stays when
-/// the file cannot be found: that looks the same as a drive that is not connected.
-/// The row is read again first: the user may have marked it as kept since the cleanup listed it.
-async fn delete_recording(db: &Arc<DvrDatabase>, recording: &Recording) -> bool {
-    match db.get_recording(recording.id) {
-        Ok(Some(current)) if !is_protected(&current) && current.file_path == recording.file_path => {}
-        Ok(_) => {
-            info!("Recording {} was changed during the cleanup, keeping it", recording.id);
-            return false;
-        }
-        Err(e) => {
-            warn!("Failed to read recording {} again, keeping it: {}", recording.id, e);
-            return false;
-        }
+/// Hold the SQLite writer lock from the final retention check through unlink.
+fn delete_recording(db: &DvrDatabase, recording: &Recording, root: &Path,
+    expected: &crate::dvr::models::DvrSettings) -> Result<Option<u64>> {
+    let mut conn = db.get_conn()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let settings = DvrDatabase::read_settings(&tx)?;
+    if !settings.auto_cleanup_enabled || settings.storage_path != expected.storage_path
+        || settings.keep_recordings_days != expected.keep_recordings_days
+        || settings.max_disk_usage_percent != expected.max_disk_usage_percent
+        || recording_root(&settings.storage_path)?.canonicalize()? != root {
+        return Ok(None);
     }
-
-    let file_path = Path::new(&recording.file_path);
-    if let Err(e) = tokio::fs::remove_file(file_path).await {
-        warn!("Failed to delete recording file {:?}: {}", file_path, e);
-        return false;
+    let Some(current) = DvrDatabase::read_recording(&tx, recording.id)? else { return Ok(None) };
+    if is_protected(&current) || current.file_path != recording.file_path
+        || current.created_at != recording.created_at || current.actual_end != recording.actual_end
+        || current.schedule_id != recording.schedule_id || current.filename != recording.filename {
+        return Ok(None);
     }
-
-    if let Err(e) = db.delete_recording(recording.id) {
-        warn!("Failed to delete recording {} from DB: {}", recording.id, e);
-        return false;
+    let path = Path::new(&current.file_path);
+    if !path.is_absolute() || path.is_symlink() || path.file_name() != Some(current.filename.as_ref())
+        || path.components().any(|p| p == std::path::Component::ParentDir) {
+        return Ok(None);
     }
-
-    debug!("Deleted recording: {}", recording.program_title);
-    true
+    let Ok(resolved) = path.canonicalize() else { return Ok(None) };
+    if !resolved.starts_with(root) || !resolved.is_file() { return Ok(None); }
+    let size = resolved.metadata()?.len();
+    if !matches!(tx.execute("DELETE FROM dvr_recordings WHERE id=?1", [current.id]), Ok(1)) {
+        return Ok(None);
+    }
+    if let Err(e) = std::fs::remove_file(&resolved) {
+        warn!("Failed to delete recording file {:?}: {}", resolved, e);
+        return Ok(None);
+    }
+    tx.commit()?;
+    Ok(Some(size))
 }
 
 /// Update file sizes in database
@@ -394,6 +396,65 @@ mod tests {
         ("c", 20, "partial", "space_needed"),
         ("d", 10, "completed", "space_needed"),
     ];
+
+    #[test]
+    fn cleanup_rejects_outside_paths() {
+        for settings in [&AGE_ONLY, &QUOTA_ONLY] {
+            let f = Fixture::new(settings, &FOUR);
+            let outside = tempfile::tempdir().unwrap();
+            for name in ["a", "b"] {
+                let path = outside.path().join(name);
+                std::fs::rename(f.dir.path().join(name), &path).unwrap();
+                #[cfg(unix)]
+                let path = if name == "b" {
+                    let link = f.dir.path().join("link");
+                    std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+                    link.join(name)
+                } else { path };
+                f.db.get_conn().unwrap().execute("UPDATE dvr_recordings SET file_path=? WHERE filename=?",
+                    [path.to_str().unwrap(), name]).unwrap();
+            }
+            run_with_usage(&f, |_| 9900);
+            assert!(outside.path().join("a").exists() && outside.path().join("b").exists());
+            assert!(!f.dir.path().join("c").exists());
+        }
+    }
+
+    #[test]
+    fn individual_deadline_and_unknown_policy_protect_files() {
+        for settings in [&AGE_ONLY, &QUOTA_ONLY] {
+            let f = Fixture::new(settings, &[("a", 40, "completed", "keep_days"), ("b", 40, "completed", "unknown")]);
+            let conn = f.db.get_conn().unwrap();
+            conn.execute_batch("ALTER TABLE dvr_recordings ADD COLUMN keep_until INTEGER;
+                UPDATE dvr_recordings SET keep_until=4102444800 WHERE filename='a'").unwrap();
+            assert_eq!(f.run(7800), ["a", "b"]);
+            conn.execute_batch("UPDATE dvr_recordings SET keep_until=1 WHERE filename='a'").unwrap();
+            assert_eq!(f.run(7800), ["b"]);
+        }
+    }
+
+    #[test]
+    fn failed_database_claim_keeps_file() {
+        let f = Fixture::new(&AGE_ONLY, &FOUR);
+        f.db.get_conn().unwrap().execute_batch("CREATE TRIGGER veto BEFORE DELETE ON dvr_recordings
+            BEGIN SELECT RAISE(ABORT,'busy'); END").unwrap();
+        assert_eq!(f.run(0).len(), 4);
+    }
+
+    #[test]
+    fn delayed_age_accounting_stops_quota() {
+        let f = Fixture::new(&[("auto_cleanup_enabled","true"),("keep_recordings_days","25")], &FOUR);
+        assert_eq!(run_with_usage(&f, |_| 9500), ["c","d"]);
+    }
+
+    #[test]
+    fn invalid_quota_disables_disk_deletions() {
+        for quota in ["0", "49", "96", "101"] {
+            let f = Fixture::new(&[("auto_cleanup_enabled","true"),("keep_recordings_days","null"),
+                ("max_disk_usage_percent",quota)], &FOUR);
+            assert_eq!(f.run(5900).len(), 4);
+        }
+    }
 
     #[test]
     fn full_disk_deletes_nothing_when_auto_cleanup_is_off() {

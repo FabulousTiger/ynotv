@@ -912,7 +912,10 @@ impl DvrDatabase {
     /// Get recording by ID
     pub fn get_recording(&self, id: i64) -> Result<Option<Recording>> {
         let conn = self.get_conn()?;
+        Self::read_recording(&conn, id)
+    }
 
+    pub(super) fn read_recording(conn: &rusqlite::Connection, id: i64) -> Result<Option<Recording>> {
         let recording = conn
             .query_row(
                 "SELECT * FROM dvr_recordings WHERE id = ?1",
@@ -934,6 +937,10 @@ impl DvrDatabase {
                         status: status_str.parse().unwrap_or(RecordingStatus::Failed),
                         error_message: row.get("error_message")?,
                         auto_delete_policy: row.get("auto_delete_policy")?,
+                        keep_until: match row.get("keep_until") {
+                            Err(rusqlite::Error::InvalidColumnName(_)) => None,
+                            value => value?,
+                        },
                         created_at: row.get("created_at")?,
                         thumbnail_path: row.get("thumbnail_path")?,
                         stream_type: row.get("stream_type")?,
@@ -974,6 +981,10 @@ impl DvrDatabase {
                 status: status_str.parse().unwrap_or(RecordingStatus::Failed),
                 error_message: row.get("error_message")?,
                 auto_delete_policy: row.get("auto_delete_policy")?,
+                keep_until: match row.get("keep_until") {
+                    Err(rusqlite::Error::InvalidColumnName(_)) => None,
+                    value => value?,
+                },
                 created_at: row.get("created_at")?,
                 thumbnail_path: row.get("thumbnail_path")?,
                 stream_type: row.get("stream_type")?,
@@ -1015,6 +1026,10 @@ impl DvrDatabase {
     pub fn get_settings(&self) -> Result<DvrSettings> {
         let conn = self.get_conn()?;
 
+        Self::read_settings(&conn)
+    }
+
+    pub(super) fn read_settings(conn: &rusqlite::Connection) -> Result<DvrSettings> {
         let mut settings = DvrSettings::default();
 
         let mut stmt = conn.prepare("SELECT key, value FROM dvr_settings")?;
@@ -1030,7 +1045,8 @@ impl DvrDatabase {
                 "storage_path" => settings.storage_path = value,
                 "max_disk_usage_percent" => {
                     // Unreadable means no limit, so cleanup deletes nothing.
-                    settings.max_disk_usage_percent = value.parse().unwrap_or(100);
+                    settings.max_disk_usage_percent = value.parse().ok()
+                        .filter(|v| (50..=95).contains(v)).unwrap_or(100);
                 }
                 "auto_cleanup_enabled" => {
                     settings.auto_cleanup_enabled = value == "true" || value == "1";
