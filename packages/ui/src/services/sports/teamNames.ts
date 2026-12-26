@@ -99,6 +99,19 @@ export function teamAliases(name: string, shortName?: string): string[] {
   return [...out].filter((a) => a.length >= 3);
 }
 
+// Cities whose name means this club once the opponent is named too ("Blackburn v Birmingham").
+// Bristol, Sheffield, Manchester and Dundee stay out: two of their clubs can meet the same opponent.
+const PAIRED_CITIES: Record<string, string> = {
+  'birmingham city': 'birmingham', 'nottingham forest': 'nottingham', 'oxford united': 'oxford', 'cambridge united': 'cambridge',
+};
+
+/** Aliases for a text that must name both teams; never use them for one team alone. */
+export function pairAliases(name: string, shortName?: string): string[] {
+  const out = teamAliases(name, shortName);
+  const city = out.map((a) => PAIRED_CITIES[a]).find(Boolean);
+  return city ? [...out, city] : out;
+}
+
 // First words that belong to more than one club, so they never stand alone.
 const SHARED_CITIES = new Set([
   'manchester', 'sheffield', 'bristol', 'birmingham', 'nottingham', 'notts', 'milton', 'oxford', 'cambridge',

@@ -3,7 +3,7 @@
 // Sources, permissions and live rules: docs/football-guide.md.
 
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
-import { foldName, teamAliases, textMentionsTeam } from './teamNames';
+import { foldName, pairAliases, textMentionsTeam } from './teamNames';
 import { parseChannelLabel } from './channelLabels';
 
 export type GuideSource = 'virgin' | 'allente-no' | 'allente-se' | 'allente-dk';
@@ -204,8 +204,8 @@ const NOT_LIVE = /\b(highlights?|hoydepunkter|hojdpunkter|hoejdepunkter|hojdepun
 /** True when the programme names both teams of the fixture (either order, title or episode name). */
 export function programmeNamesFixture(title: string, fx: GuideFixture): boolean {
   const text = foldName(title);
-  return textMentionsTeam(text, teamAliases(fx.home, fx.homeShort)) !== null
-    && textMentionsTeam(text, teamAliases(fx.away, fx.awayShort)) !== null;
+  return textMentionsTeam(text, pairAliases(fx.home, fx.homeShort)) !== null
+    && textMentionsTeam(text, pairAliases(fx.away, fx.awayShort)) !== null;
 }
 
 /** Live airing: on air at kick-off, not a replay/highlights/studio show, and live by the source's own flag when it has one. */

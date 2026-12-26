@@ -6,7 +6,7 @@ import type { SportsEvent } from '@ynotv/core';
 import { db, type StoredChannel } from '../../db';
 import { dbEvents } from '../../db/sqlite-adapter';
 import { parseCategoryIds } from './teamChannelMatcher';
-import { foldName, teamAliases, likePatternsFor } from './teamNames';
+import { foldName, pairAliases, teamAliases, likePatternsFor } from './teamNames';
 import { CLUB_CONTEXT_LIKES, clubChannelMatcher } from './clubChannels';
 import { getEventListings, type EventListing } from './tvListings';
 import {
@@ -151,13 +151,15 @@ async function broadcasterChannels(
 // Channels named after the match ("SVC 04: 15:00 Alpha vs Beta 26/12") or after one of its clubs. The plain
 // name search misses other spellings of the teams, so they are fetched here; the ranking checks date and order.
 async function teamNamedChannels(ev: RankEvent, scope: SearchScope, categoryNames: Map<string, string>): Promise<StoredChannel[]> {
-  const patterns = (name: string, short?: string) => {
+  const patterns = (name: string, short?: string, names = teamAliases) => {
     const loose = /[^\x00-\x7f]/.test(name) ? 4 : 6; // LIKE does not fold accents, so "Köln" needs its vowels open
-    const aliases = teamAliases(name, short).flatMap((a) => (a.length >= loose ? likePatternsFor(a) : [`%${a.replace(/\s+/g, '%')}%`]));
+    const aliases = names(name, short).flatMap((a) => (a.length >= loose ? likePatternsFor(a) : [`%${a.replace(/\s+/g, '%')}%`]));
     return [...new Set([...aliases, ...(/['’`]/.test(name) ? [`%${foldName(name.replace(/['’`]/g, ' ')).replace(/\s+/g, '%')}%`] : [])])];
   };
   const home = patterns(ev.home, ev.homeShort);
   const away = patterns(ev.away, ev.awayShort);
+  const homePair = patterns(ev.home, ev.homeShort, pairAliases);
+  const awayPair = patterns(ev.away, ev.awayShort, pairAliases);
   if (home.length === 0 || away.length === 0) return [];
   const any = (list: string[]) => `(${list.map(() => 'c.name LIKE ? OR c.alias LIKE ?').join(' OR ')})`;
   const twice = (list: string[]) => list.flatMap((p) => [p, p]);
@@ -174,7 +176,7 @@ async function teamNamedChannels(ev: RankEvent, scope: SearchScope, categoryName
     [...list, ...CLUB_CONTEXT_LIKES, ...CLUB_CONTEXT_LIKES]
   );
   const [both, ...either] = await Promise.all([
-    select(`${any(home)} AND ${any(away)}`, [...twice(home), ...twice(away)]),
+    select(`${any(homePair)} AND ${any(awayPair)}`, [...twice(homePair), ...twice(awayPair)]),
     ...(clubSide ? [club(home), club(away)] : []),
   ]);
   const clubs = either.flat().filter((ch) => {

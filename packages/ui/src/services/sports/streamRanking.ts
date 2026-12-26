@@ -4,7 +4,7 @@
 
 import type { StoredChannel } from '../../db';
 import { clubChannelMatcher, namesAnotherContest } from './clubChannels';
-import { foldName, teamAliases, textMentionsTeam } from './teamNames';
+import { foldName, pairAliases, teamAliases, textMentionsTeam } from './teamNames';
 import type { EventListing } from './tvListings';
 import {
   type BroadcasterTables,
@@ -159,6 +159,8 @@ export function rankCandidates(
 ): RankedChannel[] {
   const homeAliases = teamAliases(event.home, event.homeShort);
   const awayAliases = teamAliases(event.away, event.awayShort);
+  const homePair = pairAliases(event.home, event.homeShort);
+  const awayPair = pairAliases(event.away, event.awayShort);
   const clubSide = clubChannelMatcher(event);
   const countryOrder = tables.countries;
   const listedCountries = new Set(listings.map((l) => l.country));
@@ -234,7 +236,7 @@ export function rankCandidates(
       const t = foldName(p.title);
       const h = textMentionsTeam(t, homeAliases);
       const a = textMentionsTeam(t, awayAliases);
-      if (h && a) epgBoth = epgBoth || p.title;
+      if (textMentionsTeam(t, homePair) && textMentionsTeam(t, awayPair)) epgBoth = epgBoth || p.title;
       else if (h || a) epgOne = epgOne || p.title;
       else if (namesAFixture(p.title)) epgOther = epgOtherMatch = true; // another match is on
       else if (isFootballTitle(t)) epgFootball = true;
@@ -244,10 +246,10 @@ export function rankCandidates(
     const fromGuide = !epgBoth && Boolean(cand.guideTitle);
     if (fromGuide) epgBoth = cand.guideTitle!;
     const nameText = norms.map((n) => n.base).join(' | ');
-    const nameBoth = Boolean(textMentionsTeam(nameText, homeAliases) && textMentionsTeam(nameText, awayAliases))
+    const nameBoth = Boolean(textMentionsTeam(nameText, homePair) && textMentionsTeam(nameText, awayPair))
       && !namesAnotherContest(`${nameText} ${foldName(cand.categoryName)}`, event)
       // Without a date, "Beta v Alpha" is the return fixture of Alpha v Beta.
-      && !(event.leagueId?.startsWith('soccer-') && label.dates.length === 0 && names.some((n) => namesReverse(n, homeAliases, awayAliases)));
+      && !(event.leagueId?.startsWith('soccer-') && label.dates.length === 0 && names.some((n) => namesReverse(n, homePair, awayPair)));
 
     const listedIn = (forms: typeof exactForms) => {
       for (const n of isEvent ? [] : norms) {
