@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 const h = vi.hoisted(() => ({
   sqlite: null as any, leagues: [] as string[], hours: 6, fetch: null as unknown as (url: string) => Promise<unknown>,
+  stored: {} as any, onNameWrite: null as null | (() => void), done: [] as string[],
 }));
 
 vi.mock('@tauri-apps/plugin-sql', async () => {
@@ -15,26 +16,37 @@ vi.mock('@tauri-apps/plugin-sql', async () => {
   return { default: { load: async () => {
     const sqlite = h.sqlite = new Sqlite(':memory:', { enableForeignKeyConstraints: false });
     return {
-      execute: async (sql: string, params?: any[]) =>
-        ({ rowsAffected: Number(sqlite.prepare(sql).run(...bind(sql, params) as any[]).changes) }),
+      execute: async (sql: string, params?: any[]) => {
+        if (h.onNameWrite && sql.includes('SET name = listed.name')) {
+          h.onNameWrite();
+          await new Promise((done) => setTimeout(done, 20));
+          h.done.push('names written');
+        }
+        return { rowsAffected: Number(sqlite.prepare(sql).run(...bind(sql, params) as any[]).changes) };
+      },
       select: async (sql: string, params?: any[]) => sqlite.prepare(sql).all(...bind(sql, params) as any[]),
     };
   } } };
 });
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (url: string) => h.fetch(url) }));
-vi.mock('../../settings-cache', () => ({ getCachedSettings: async () => ({ data: { epgRefreshHours: h.hours } }) }));
+vi.mock('@tauri-apps/plugin-store', () => ({ Store: { load: async () => h.stored } }));
 vi.mock('../../../stores/sportsSettingsStore', () => ({
   useSportsSettingsStore: { getState: () => ({ enabledLeagues: h.leagues }) },
 }));
 
 import { SPORT_CONFIG } from '../config';
+import { mapESPNEvent } from '../mappers';
 
 let NOW = Date.parse('2026-12-26T14:20:00Z');
 const MIN = 60_000;
 const source = (id = 'a', over = {}) =>
   ({ id, name: id, type: 'xtream', url: `http://${id}`, username: 'u', password: 'p', enabled: true, ...over }) as any;
 const match = (minutes: number, over = {}) =>
-  ({ status: 'scheduled', league: { id: 'soccer-eng.2' }, startTime: new Date(NOW + minutes * MIN), ...over }) as any;
+  ({ ...cached(minutes, 'STATUS_SCHEDULED', 'pre'), ...over }) as any;
+/** A match as the sports section caches it, from the reply of ESPN. */
+const cached = (minutes: number, name: string, state: string) => mapESPNEvent({
+  id: '1', name: 'Alpha v Beta', date: new Date(NOW + minutes * MIN).toISOString(), status: { type: { name, state } }, competitions: [],
+} as any, 'soccer-eng.2');
 const espn = (minutes: number, name = 'STATUS_SCHEDULED', league = '3914') =>
   ({ uid: `s:600~l:${league}~e:1`, date: new Date(NOW + minutes * MIN).toISOString(), status: { type: { name } } });
 const RENAMED = [{ stream_id: 1, name: 'EVENT 1: Alpha v Beta' }];
@@ -42,6 +54,7 @@ const RENAMED = [{ stream_id: 1, name: 'EVENT 1: Alpha v Beta' }];
 let mod: typeof import('../kickoffChannelRefresh');
 let adapter: typeof import('../../../db/sqlite-adapter');
 let ui: typeof import('../../../stores/uiStore').useUIStore;
+let bridge: typeof import('../../tauri-bridge').Bridge;
 let sources: any[];
 let reply: () => unknown;
 let scheduleReply: () => any;
@@ -57,6 +70,8 @@ async function load() {
   adapter = await import('../../../db/sqlite-adapter');
   ui = (await import('../../../stores/uiStore')).useUIStore;
   mod = await import('../kickoffChannelRefresh');
+  bridge = (await import('../../tauri-bridge')).Bridge;
+  (window as any).storage = bridge;
 }
 
 function seed() {
@@ -88,6 +103,9 @@ function snapshot(): Record<string, any[]> {
   const tables = h.sqlite.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[];
   return Object.fromEntries(tables.map(({ name }) => [name, h.sqlite.prepare(`SELECT * FROM "${name}"`).all().map((r: any) => ({ ...r }))]));
 }
+/** A string or bytes are sent as they are, anything else as JSON. */
+const bytes = (body: any) =>
+  body instanceof Uint8Array ? body : new TextEncoder().encode(typeof body === 'string' ? body : JSON.stringify(body));
 const nameOf = (id: string) => h.sqlite.prepare('SELECT name FROM channels WHERE stream_id = ?').get(id).name;
 const run = (events: any[] = [match(40)]) => mod.refreshNamesBeforeKickoff(events);
 
@@ -102,11 +120,23 @@ beforeEach(async () => {
   reply = () => RENAMED;
   scheduleReply = () => ({ events: [] });
   requests = [];
-  (window as any).storage = { getSources: async () => ({ data: structuredClone(sources) }) };
+  h.onNameWrite = null;
+  h.done = [];
+  Object.assign(h.stored, {
+    get: async (key: string) => (key === 'sources' ? structuredClone(sources) : { epgRefreshHours: h.hours }),
+    set: async (key: string, value: any) => {
+      await new Promise((done) => setTimeout(done, 5));
+      if (key === 'sources') sources = value;
+      else h.hours = value.epgRefreshHours;
+      h.done.push(`${key} saved`);
+    },
+    save: async () => {},
+  });
   status = 200;
   h.fetch = async (url) => {
     requests.push(url);
-    return { ok: status < 300, status, json: async () => (url.includes('espn') ? scheduleReply() : reply()) };
+    const body = async () => (url.includes('espn') ? scheduleReply() : reply());
+    return { ok: status < 300, status, arrayBuffer: async () => bytes(await body()) };
   };
   await load();
   seed();
@@ -128,7 +158,10 @@ describe('what it writes', () => {
       { stream_id: 3, name: 'NEW', category_id: '77' },
       { stream_id: 4, name: 'NOT YOURS' },
       { stream_id: 5, name: null },
-      { stream_id: 6, name: 'SAME NAME', num: 99 },
+      { stream_id: 5 },
+      { stream_id: null, name: 'NO ID' },
+      { name: 'NO ID EITHER' },
+      { stream_id: 6, name: 'SAME NAME', num: 99, stream_icon: null, tv_archive: null },
     ];
     const before = snapshot();
     expect(Object.values(before.channels[0]).every((v) => v !== null)).toBe(true);
@@ -162,7 +195,19 @@ describe('what it writes', () => {
     ['one bare row', () => RENAMED[0]],
     ['rows keyed by index', () => ({ 0: RENAMED[0] })],
     ['an error object', () => ({ error: 'maintenance' })],
-    ['an HTML page', () => { throw new SyntaxError('Unexpected token <'); }],
+    ['an HTML page', () => '<html></html>'],
+    ['a list that breaks off', () => '[{"stream_id":1,"name":"EVENT 1: Alpha v Beta"},'],
+    ['a row that is null', () => [...RENAMED, null]],
+    ['a row that is a text', () => [...RENAMED, 'x']],
+    ['a row that is a list', () => [...RENAMED, []]],
+    ['a name that is a number', () => [...RENAMED, { stream_id: 2, name: 7 }]],
+    ['a name that is a number in a row without id', () => [...RENAMED, { name: 7 }]],
+    ['a category that is a number', () => [...RENAMED, { stream_id: 2, name: 'x', category_id: 7 }]],
+    ['an archive flag that is a text', () => [...RENAMED, { stream_id: 2, name: 'x', tv_archive: '1' }]],
+    ['an archive flag that is a fraction', () => [...RENAMED, { stream_id: 2, name: 'x', tv_archive: 0.5 }]],
+    ['a name with half a character', () => '[{"stream_id":1,"name":"x\\ud800"}]'],
+    ['a name in another encoding', () => new Uint8Array([...bytes('[{"stream_id":1,"name":"'), 0xe9, ...bytes('"}]')])],
+    ['an id JavaScript rounds', () => '[{"stream_id":1,"name":"x"},{"stream_id":9007199254740993,"name":"ANOTHER CHANNEL"}]'],
     ['a partial reply', () => RENAMED, 206],
     ['an error status', () => RENAMED, 500],
   ] as [string, () => unknown, number?][])('writes nothing for %s', async (_name, bad, code = 200) => {
@@ -173,8 +218,22 @@ describe('what it writes', () => {
     expect(snapshot()).toEqual(before);
   });
 
+  it('never writes to the channel a rounded id points at, but takes a long id sent as text', async () => {
+    h.sqlite.prepare("UPDATE channels SET stream_id = 'a_9007199254740992' WHERE stream_id = 'a_2'").run();
+    h.sqlite.prepare("UPDATE channels SET stream_id = 'a_9007199254740993' WHERE stream_id = 'a_6'").run();
+    reply = () => '[{"stream_id":9007199254740993,"name":"NEW"}]';
+    await run();
+    expect([nameOf('a_9007199254740992'), nameOf('a_9007199254740993')]).toEqual(['EVENT 2', 'SAME NAME']);
+    vi.setSystemTime(NOW + 120 * MIN);
+    reply = () => '[{"stream_id":"9007199254740993","name":"NEW"}]';
+    await run([match(130)]);
+    expect([nameOf('a_9007199254740992'), nameOf('a_9007199254740993')]).toEqual(['EVENT 2', 'NEW']);
+  });
+
   it.each([
     ['deleted', () => { sources = []; }],
+    ['set to manual refresh', () => { sources[0].custom_refresh_interval = 0; }],
+    ['set to manual refresh with all others', () => { h.hours = 0; }],
     ['disabled', () => { sources[0].enabled = false; }],
     ['given another address', () => { sources[0].url = 'http://new'; }],
     ['given another user name', () => { sources[0].username = 'new'; }],
@@ -187,16 +246,39 @@ describe('what it writes', () => {
     expect(console.warn).not.toHaveBeenCalled();
   });
 
-  it('logs why it failed, without the login', async () => {
-    reply = () => RENAMED[0];
+  it('logs only the kind of failure: no address, login, source name or error text', async () => {
+    sources = [source('a', { name: 'My source' })];
+    const failures: [() => unknown, number][] = [
+      [() => RENAMED, 200],
+      [() => RENAMED[0], 200],
+      [() => RENAMED, 403],
+      [() => { throw new Error('no route to (http://a/player_api.php?username=u&password=p)'); }, 200],
+    ];
+    for (const [i, [bad, code]] of failures.entries()) {
+      [reply, status] = [bad, code];
+      vi.setSystemTime(NOW + i * 120 * MIN);
+      await run([match(i * 120 + 30)]);
+    }
+    vi.setSystemTime(NOW + 480 * MIN);
+    [reply, status] = [() => RENAMED, 200];
+    h.onNameWrite = () => { throw new Error('My source at http://a'); };
+    await run([match(510)]);
+    vi.setSystemTime(NOW + 600 * MIN);
+    scheduleReply = () => { throw new Error('http://a'); };
+    await run([]);
+    h.stored.get = async () => { throw new Error('My source at http://a'); };
     await run();
-    reply = () => { throw new Error('no route to (http://a/player_api.php?username=u&password=p)'); };
-    vi.setSystemTime(NOW + 120 * MIN);
-    await run([match(130)]);
+    expect(vi.mocked(console.log).mock.calls.filter(([text]) => String(text).includes('KickoffRefresh')))
+      .toEqual([['[KickoffRefresh] 1 channels renamed']]);
     expect(vi.mocked(console.warn).mock.calls).toEqual([
-      ['[KickoffRefresh] a failed: Error: the reply is not a list'],
-      ['[KickoffRefresh] a failed: Error: no route to (http://a/player_api.php'],
+      ['[KickoffRefresh] channel names failed: invalid reply'],
+      ['[KickoffRefresh] channel names failed: refused'],
+      ['[KickoffRefresh] channel names failed: no answer'],
+      ['[KickoffRefresh] channel names failed: unexpected error'],
+      ['[KickoffRefresh] schedule failed: no answer'],
+      ['[KickoffRefresh] check failed: unexpected error'],
     ]);
+    expect(console.error).not.toHaveBeenCalled();
   });
 });
 
@@ -221,6 +303,43 @@ describe('next to a sync', () => {
     await run();
     expect(toProvider()).toHaveLength(1);
     expect(nameOf('a_1')).toBe('EVENT 1');
+  });
+});
+
+describe('from the last check to the write', () => {
+  it.each([
+    ['source edit', () => bridge.saveSource({ ...source(), url: 'http://new' })],
+    ['source removal', () => bridge.deleteSource('a')],
+    ['settings change', () => bridge.updateSettings({ epgRefreshHours: 0 })],
+  ])('waits for a %s that is still being saved, and then writes nothing', async (_name, save) => {
+    reply = () => { void save(); return RENAMED; };
+    await run();
+    expect(toProvider()).toHaveLength(1);
+    expect(nameOf('a_1')).toBe('EVENT 1');
+  });
+
+  it('keeps edits and syncs that start during the write waiting until it is done', async () => {
+    const started: Promise<unknown>[] = [];
+    h.onNameWrite = () => {
+      started.push(bridge.saveSource({ ...source(), url: 'http://new' }),
+        adapter.withSyncGate(async () => { h.done.push('sync started'); }));
+    };
+    await run();
+    await Promise.all(started);
+    expect(h.done[0]).toBe('names written');
+    expect(h.done.slice(1).sort()).toEqual(['sources saved', 'sync started']);
+  });
+
+  it('lets syncs start again after a write that failed', async () => {
+    h.onNameWrite = () => { throw new Error('locked'); };
+    await run();
+    expect(await adapter.withSyncGate(async () => 'ran')).toBe('ran');
+  });
+
+  it('asks nobody when a sync ran while the schedule was read', async () => {
+    scheduleReply = async () => { await adapter.withSyncGate(async () => {}); return { events: [espn(30)] }; };
+    await run([]);
+    expect([toSchedule().length, toProvider().length]).toEqual([1, 0]);
   });
 });
 
@@ -288,16 +407,20 @@ describe('which matches', () => {
   it.each([
     ['cached, too early', () => match(61), null],
     ['cached, started', () => match(0), null],
-    ['cached, postponed', () => match(30, { status: 'postponed' }), null],
+    ['cached, postponed', () => match(30, { espnStatus: 'STATUS_POSTPONED' }), null],
+    ['cached, postponed but still pre-match', () => cached(30, 'STATUS_POSTPONED', 'pre'), null],
+    ['cached, postponed and closed', () => cached(30, 'STATUS_POSTPONED', 'post'), null],
+    ['cached, cancelled', () => cached(30, 'STATUS_CANCELED', 'pre'), null],
+    ['cached, finished', () => cached(30, 'STATUS_FULL_TIME', 'post'), null],
     ['cached, another league', () => match(30, { league: { id: 'soccer-eng.1' } }), null],
     ['scheduled, too early', null, () => espn(61)],
     ['scheduled, started', null, () => espn(0)],
     ['scheduled, postponed', null, () => espn(30, 'STATUS_POSTPONED')],
     ['scheduled, cancelled', null, () => espn(30, 'STATUS_CANCELED')],
     ['scheduled, another league', null, () => espn(30, 'STATUS_SCHEDULED', '700')],
-  ])('does not refresh for a match that is %s', async (_name, cached, event) => {
+  ])('does not refresh for a match that is %s', async (_name, inCache, event) => {
     scheduleReply = () => ({ events: event ? [event()] : [] });
-    await run(cached ? [cached()] : []);
+    await run(inCache ? [inCache()] : []);
     expect(toSchedule()).toHaveLength(1);
     expect(toProvider()).toEqual([]);
   });
@@ -317,6 +440,23 @@ describe('which matches', () => {
     vi.setSystemTime(NOW + 60 * MIN);
     await run([]);
     expect(toSchedule()).toHaveLength(2);
+  });
+
+  it('keeps the schedule and its hourly limit across a restart', async () => {
+    const restart = async () => { vi.resetModules(); await load(); seed(); };
+    scheduleReply = () => new Promise(() => {}); // the app is closed while it waits for the answer
+    void run([]);
+    await vi.waitFor(() => expect(toSchedule()).toHaveLength(1));
+    await restart();
+    await run([]);
+    expect(toSchedule()).toHaveLength(1);
+    vi.setSystemTime(NOW + 60 * MIN);
+    scheduleReply = () => ({ events: [espn(150)] });
+    await run([]);
+    await restart();
+    vi.setSystemTime(NOW + 100 * MIN);
+    await run([]);
+    expect([toSchedule().length, toProvider().length]).toEqual([2, 1]);
   });
 
   it('asks nobody without a chosen football league', async () => {

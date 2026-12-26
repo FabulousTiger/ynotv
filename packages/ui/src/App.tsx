@@ -69,7 +69,8 @@ import { usePhoneRemoteCompanion } from './hooks/usePhoneRemoteCompanion';
 import { getPrimaryChannelForGroup } from './services/failover-groups';
 import { jellyfinEmbedNotifyPlaybackEnded } from './services/jellyfin';
 import { useSportsSettingsStore } from './stores/sportsSettingsStore';
-import { useSportsPolling, isSportsCacheFresh } from './hooks/useSportsPolling';
+import { useSportsPolling, isSportsCacheFresh, getSportsCacheEvents } from './hooks/useSportsPolling';
+import { refreshNamesBeforeKickoff } from './services/sports/kickoffChannelRefresh';
 import { useActiveTmdbToken } from './hooks/useTmdbLists';
 import { useAutoLocalSync } from './services/local-library/auto-sync';
 import { getTmdbImageUrl, searchMovies, searchTvShows, getMovieDetails, getTvShowDetails } from './services/tmdb';
@@ -5833,8 +5834,10 @@ function useTmdbPresencePoster(
     performSyncCheck(false);
 
     // Set up periodic checking every 10 minutes
-    const intervalId = setInterval(() => {
-      performSyncCheck(true);
+    const intervalId = setInterval(async () => {
+      await performSyncCheck(true);
+      // Event channels get the match in their name only shortly before kick-off
+      await refreshNamesBeforeKickoff(getSportsCacheEvents());
     }, AUTO_SYNC_CHECK_INTERVAL_MS);
 
     // Cleanup interval on unmount

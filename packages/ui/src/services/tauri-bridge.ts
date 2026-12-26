@@ -30,7 +30,8 @@ async function getStore() {
 // Chaining every write through this promise serializes the full read-modify-write
 // cycle so later writes always merge on top of the previous write's result.
 let _writeQueue: Promise<unknown> = Promise.resolve();
-function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+/** Also for work that needs the sources and settings to stay as they are while it runs. */
+export function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
     const run = _writeQueue.then(task);
     // Keep the chain alive even if a task rejects; the error still surfaces to
     // the caller through `run`.

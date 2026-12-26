@@ -109,10 +109,20 @@ export const dbEvents = new DbEvents();
 export async function withSyncGate<T>(fn: () => Promise<T>): Promise<T> {
     dbEvents.openSyncGate();
     try {
+        await heldBy;
         return await fn();
     } finally {
         dbEvents.closeSyncGate();
     }
+}
+
+let heldBy: Promise<unknown> = Promise.resolve();
+
+/** A sync that starts while `write` runs waits for it. Check `syncMark` first, without an await in between. */
+export function holdSyncsDuring<T>(write: () => Promise<T>): Promise<T> {
+    const run = write();
+    heldBy = run.catch(() => {});
+    return run;
 }
 
 // Helper to convert SQLite values to proper JavaScript types

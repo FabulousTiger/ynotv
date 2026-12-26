@@ -9,6 +9,9 @@ import type { SportsEvent, SportsTeam, SportsLeague, SportsBroadcastChannel } fr
 export type { SportsEvent, SportsTeam, SportsLeague, SportsBroadcastChannel };
 
 // ESPN API Response Types
+/** `espnStatus` is ESPN's own status name: `status` is 'scheduled' for every pre-match state, also a postponed one. */
+export type MappedSportsEvent = SportsEvent & { espnStatus?: string };
+
 export interface ESPNEvent {
   id: string;
   uid: string;

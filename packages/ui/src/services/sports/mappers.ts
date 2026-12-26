@@ -7,6 +7,7 @@
 import type {
   ESPNEvent,
   ESPTeam,
+  MappedSportsEvent,
   SportsEvent,
   SportsTeam,
   SportsLeague,
@@ -372,7 +373,7 @@ function mapGolfEvent(event: ESPNEvent, sportKey: string, config: SportConfig): 
   };
 }
 
-function mapStandardEvent(event: ESPNEvent, sportKey: string, config: SportConfig): SportsEvent {
+function mapStandardEvent(event: ESPNEvent, sportKey: string, config: SportConfig): MappedSportsEvent {
   const competition = event.competitions?.[0];
   const competitors = competition?.competitors || [];
 
@@ -404,6 +405,7 @@ function mapStandardEvent(event: ESPNEvent, sportKey: string, config: SportConfi
     league: { id: sportKey, name: config.name, sport: config.sport },
     startTime: new Date(event.date),
     status,
+    espnStatus: event.status?.type?.name,
     homeScore: getScore(homeCompetitor),
     awayScore: getScore(awayCompetitor),
     period: event.status?.period?.toString(),

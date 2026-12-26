@@ -1,18 +1,20 @@
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
-import type { Source, SportsEvent } from '@ynotv/core';
+import type { Source } from '@ynotv/core';
 import { db, updateChannelNames } from '../../db';
-import { dbEvents } from '../../db/sqlite-adapter';
+import { dbEvents, holdSyncsDuring } from '../../db/sqlite-adapter';
 import { resolveSourceUserAgent } from '../../db/sync';
 import { useSportsSettingsStore } from '../../stores/sportsSettingsStore';
 import { useUIStore } from '../../stores/uiStore';
-import { getCachedSettings } from '../settings-cache';
+import { enqueueWrite } from '../tauri-bridge';
 import { ESPN_API_BASE } from './config';
 import { clearCachedGameStreams } from './gameStreamSearcher';
+import type { MappedSportsEvent } from './types';
 
 const HOUR = 60 * 60_000;
 const ATTEMPT_INTERVAL_MS = 2 * HOUR;
 const REQUEST_TIMEOUT_MS = 60_000;
 const ATTEMPTS_KEY = 'ynotv_kickoff_refresh_attempts';
+const SCHEDULE_KEY = 'ynotv_kickoff_refresh_schedule';
 
 /** League ids in ESPN's all-football schedule, where an event only carries the number (checked 2026-12-26). */
 export const ESPN_LEAGUE_NUMBERS: Record<string, string> = {
@@ -37,97 +39,141 @@ const mayRefresh = (s: Source, refreshHours: number) =>
   s.type === 'xtream' && s.enabled && !s.vod_only && !!s.username && !!s.password &&
   refreshHours > 0 && (s.custom_refresh_interval ?? refreshHours) > 0;
 
+/** The only texts that reach the log: other errors can hold an address, a login or a source name. */
+class Failure extends Error {
+  constructor(readonly category: 'no answer' | 'refused' | 'invalid reply') { super(category); }
+}
+const warn = (what: 'channel names' | 'schedule' | 'check', err: unknown) =>
+  console.warn(`[KickoffRefresh] ${what} failed: ${err instanceof Failure ? err.category : 'unexpected error'}`);
+
 /** One request, never repeated. A partial reply (206) counts as a failure, as in the native sync. */
 async function getJson(url: string, userAgent: string): Promise<any> {
   const options = { method: 'GET', headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
   const isTauri = '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
-  const res = isTauri ? await tauriFetch(url, options) : await globalThis.fetch(url, options);
-  if (!res.ok || res.status === 206) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  const noAnswer = () => { throw new Failure('no answer'); };
+  const res = await (isTauri ? tauriFetch : globalThis.fetch)(url, options).catch(noAnswer);
+  if (!res.ok || res.status === 206) throw new Failure('refused');
+  const body = await res.arrayBuffer().catch(noAnswer);
+  try {
+    // Fails on broken UTF-8, as the native sync does; res.json() would put in replacement characters
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body));
+  } catch {
+    throw new Failure('invalid reply');
+  }
 }
 
-/** Logged without the query of a URL, which holds the login. */
-const warn = (what: string, err: unknown) => console.warn(`[KickoffRefresh] ${what} failed: ${String(err).replace(/\?\S*/g, '')}`);
+const isText = (v: unknown) => v == null || (typeof v === 'string' && !/\p{Surrogate}/u.test(v));
+const TEXT_FIELDS = ['name', 'stream_type', 'stream_icon', 'epg_channel_id', 'category_id', 'direct_source', 'added', 'custom_sid'];
+
+/** Whether the native sync's `XtreamStream` accepts the row; it rejects the whole reply for one it does not. */
+const isValidRow = (row: any) =>
+  row !== null && typeof row === 'object' && !Array.isArray(row) && TEXT_FIELDS.every((field) => isText(row[field])) &&
+  (row.tv_archive == null || (row.tv_archive | 0) === row.tv_archive) &&
+  // Not a native rule: JSON.parse has rounded such an id, so it can be another channel's
+  (typeof row.stream_id !== 'number' || Number.isSafeInteger(row.stream_id));
 
 /** Ids and names as `sync_xtream_source` stores them: of rows with the same id the first one with a name. */
 async function fetchNames(source: Source): Promise<{ stream_id: string; name: string }[]> {
   const { url, username, password, user_agent } = await resolveSourceUserAgent(source);
   const reply = await getJson(`${url.replace(/\/+$/, '')}/player_api.php?username=${encodeURIComponent(username)}` +
     `&password=${encodeURIComponent(password)}&action=get_live_streams`, user_agent?.trim() ? user_agent : 'VLC/3.0.18 LibVLC/3.0.18');
-  if (!Array.isArray(reply)) throw new Error('the reply is not a list');
+  if (!Array.isArray(reply) || !reply.every(isValidRow)) throw new Failure('invalid reply');
   const seen = new Set<string>();
   return reply.flatMap((row) => {
-    const id = typeof row?.stream_id === 'string' || Number.isFinite(row?.stream_id) ? String(row.stream_id) : '';
-    if (!id.trim() || typeof row.name !== 'string' || !row.name.trim() || seen.has(id.trim())) return [];
+    const id = typeof row.stream_id === 'string' || typeof row.stream_id === 'number' ? String(row.stream_id) : '';
+    if (!id.trim() || !row.name?.trim() || seen.has(id.trim())) return [];
     seen.add(id.trim());
     return [{ stream_id: `${source.id}_${id}`, name: row.name }];
   });
 }
 
-type ScheduleEvent = { uid?: string; date: string; status?: { type?: { name?: string } } };
-let schedule: { readAt: number; events: Promise<ScheduleEvent[]> } | null = null;
-const fetchSchedule = async (): Promise<ScheduleEvent[]> =>
-  (await getJson(`${ESPN_API_BASE}/soccer/all/scoreboard`, 'Mozilla/5.0')).events ?? [];
+type ScheduleEvent = { uid?: string; date: string; status?: string };
+let scheduleRequest: Promise<ScheduleEvent[]> | null = null;
+
+async function fetchSchedule(): Promise<ScheduleEvent[]> {
+  const events = (await getJson(`${ESPN_API_BASE}/soccer/all/scoreboard`, 'Mozilla/5.0'))?.events;
+  if (!Array.isArray(events)) throw new Failure('invalid reply');
+  return events.map((e) => ({ uid: e?.uid, date: e?.date, status: e?.status?.type?.name }));
+}
+
+/** Stored before the request, so that a failure or a restart does not ask again within the hour. */
+async function readSchedule(): Promise<ScheduleEvent[]> {
+  if (scheduleRequest) return scheduleRequest;
+  const stored = readStored(SCHEDULE_KEY);
+  if (within(stored.readAt, HOUR)) return stored.events ?? [];
+  const readAt = Date.now();
+  if (!store(SCHEDULE_KEY, { readAt })) return [];
+  scheduleRequest = fetchSchedule().catch((err) => { warn('schedule', err); return []; });
+  const events = await scheduleRequest;
+  scheduleRequest = null;
+  store(SCHEDULE_KEY, { readAt, events });
+  return events;
+}
 
 /** Whether a match in the chosen football leagues is about to start: cached events first, then one request an hour at most. */
-async function chosenMatchSoon(cached: SportsEvent[]): Promise<boolean> {
+async function chosenMatchSoon(cached: MappedSportsEvent[]): Promise<boolean> {
   const leagues = useSportsSettingsStore.getState().enabledLeagues.filter((id) => id in ESPN_LEAGUE_NUMBERS);
   if (leagues.length === 0) return false;
-  if (cached.some((e) => e.status === 'scheduled' && leagues.includes(e.league.id) && kicksOffSoon(new Date(e.startTime).getTime()))) return true;
-  if (!within(schedule?.readAt, HOUR)) {
-    schedule = { readAt: Date.now(), events: fetchSchedule().catch((err) => { warn('schedule', err); return []; }) };
-  }
+  if (cached.some((e) => e.espnStatus === 'STATUS_SCHEDULED' && leagues.includes(e.league.id) && kicksOffSoon(new Date(e.startTime).getTime()))) return true;
   const numbers = new Set(leagues.map((id) => `l:${ESPN_LEAGUE_NUMBERS[id]}`));
-  return (await schedule!.events).some((e) => e.status?.type?.name === 'STATUS_SCHEDULED' &&
+  return (await readSchedule()).some((e) => e.status === 'STATUS_SCHEDULED' &&
     e.uid?.split('~').some((part) => numbers.has(part)) && kicksOffSoon(Date.parse(e.date)));
 }
 
-function readAttempts(): Record<string, number> {
+function readStored(key: string): Record<string, any> {
   try {
-    return JSON.parse(localStorage.getItem(ATTEMPTS_KEY) ?? '{}') ?? {};
+    return JSON.parse(localStorage.getItem(key) ?? '{}') ?? {};
   } catch {
     return {};
   }
 }
 
-/** Checks and stores in one go, before the request. False when it cannot be stored: a restart would ask again. */
-function reserveAttempt(sourceId: string): boolean {
-  const attempts = readAttempts();
-  if (within(attempts[sourceId], ATTEMPT_INTERVAL_MS)) return false;
+function store(key: string, value: object): boolean {
   try {
-    localStorage.setItem(ATTEMPTS_KEY, JSON.stringify({ ...attempts, [sourceId]: Date.now() }));
+    localStorage.setItem(key, JSON.stringify(value));
     return true;
   } catch {
     return false;
   }
 }
 
+/** Checks and stores in one go, before the request. False when it cannot be stored: a restart would ask again. */
+function reserveAttempt(sourceId: string): boolean {
+  const attempts = readStored(ATTEMPTS_KEY);
+  return !within(attempts[sourceId], ATTEMPT_INTERVAL_MS) && store(ATTEMPTS_KEY, { ...attempts, [sourceId]: Date.now() });
+}
+
 /** The sync mark, or null while a sync runs; the UI flag also covers the gaps between a sync's sources. */
 const idleMark = () => (useUIStore.getState().channelSyncing ? null : dbEvents.syncMark);
 
-async function refreshNames(source: Source, refreshHours: number): Promise<void> {
-  const mark = idleMark();
-  if (mark === null || !reserveAttempt(source.id)) return;
+const readRefreshHours = async (): Promise<number> => (await window.storage.getSettings()).data?.epgRefreshHours ?? 6;
+
+async function refreshNames(source: Source, mark: number): Promise<void> {
+  // A sync since the source was found due has newer data
+  if (idleMark() !== mark || !reserveAttempt(source.id)) return;
   const channels = await fetchNames(source);
   if (channels.length === 0) return;
 
-  const current = (await window.storage.getSources()).data?.find((s) => s.id === source.id);
-  if (!current || !mayRefresh(current, refreshHours) || current.url !== source.url ||
-    current.username !== source.username || current.password !== source.password) return;
-  // A sync that started meanwhile has newer data
-  if (idleMark() !== mark) return;
-  const renamed = await updateChannelNames(source.id, channels);
+  // In the queue of the source and settings writes: an edit is seen here or waits for the names
+  const renamed = await enqueueWrite(async () => {
+    const [sources, refreshHours] = await Promise.all([window.storage.getSources(), readRefreshHours()]);
+    const current = sources.data?.find((s) => s.id === source.id);
+    if (!current || !mayRefresh(current, refreshHours) || current.url !== source.url ||
+      current.username !== source.username || current.password !== source.password || idleMark() !== mark) return 0;
+    return holdSyncsDuring(() => updateChannelNames(source.id, channels));
+  });
   if (renamed > 0) clearCachedGameStreams();
-  console.log(`[KickoffRefresh] ${source.name}: ${renamed} channels renamed`);
+  console.log(`[KickoffRefresh] ${renamed} channels renamed`);
 }
 
 /** Read the channel names again when a match is about to start. Writes nothing but names; never throws. */
-export async function refreshNamesBeforeKickoff(cachedEvents: SportsEvent[]): Promise<void> {
+export async function refreshNamesBeforeKickoff(cachedEvents: MappedSportsEvent[]): Promise<void> {
   try {
-    if (!window.storage || idleMark() === null) return;
-    const refreshHours = (await getCachedSettings()).data?.epgRefreshHours ?? 6;
+    const mark = idleMark();
+    if (!window.storage || mark === null) return;
+    const refreshHours = await readRefreshHours();
     const synced = new Map((await db.sourcesMeta.toArray()).map((m) => [m.source_id, m.last_synced]));
-    const attempts = readAttempts();
+    const attempts = readStored(ATTEMPTS_KEY);
     const due = ((await window.storage.getSources()).data ?? []).filter((s) => {
       const last = synced.get(s.id);
       return mayRefresh(s, refreshHours) && !within(attempts[s.id], ATTEMPT_INTERVAL_MS) &&
@@ -135,9 +181,9 @@ export async function refreshNamesBeforeKickoff(cachedEvents: SportsEvent[]): Pr
     });
     if (due.length === 0 || !(await chosenMatchSoon(cachedEvents))) return;
     for (const source of due) {
-      await refreshNames(source, refreshHours).catch((err) => warn(source.name, err));
+      await refreshNames(source, mark).catch((err) => warn('channel names', err));
     }
   } catch (err) {
-    console.error('[KickoffRefresh] Failed:', err);
+    warn('check', err);
   }
 }
