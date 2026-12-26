@@ -29,5 +29,13 @@ describe('a shared city counts as the club only beside its opponent', () => {
   it('never for a city whose clubs could meet the same opponent', () => {
     expect(evidence(row('SVC 17: Blackburn vs Sheffield 26/12'), { ...fixture, away: 'Sheffield United' })).toBeUndefined();
     expect(evidence(row('SVC 18: Blackburn vs Bristol 26/12'), { ...fixture, away: 'Bristol City' })).toBeUndefined();
+    expect(programmeNamesFixture('Oxford City v Reading', { ...fixture, home: 'Oxford United', away: 'Reading' } as any)).toBe(false);
+    expect(programmeNamesFixture('Cambridge City v Reading', { ...fixture, home: 'Cambridge United', away: 'Reading' } as any)).toBe(false);
+  });
+
+  it('never for the women\'s side, also when the full club name stands before it', () => {
+    expect(programmeNamesFixture('Blackburn v Birmingham City Women', fixture as any)).toBe(false);
+    expect(programmeNamesFixture('Watford v Swansea City Women', { ...fixture, home: 'Watford', away: 'Swansea City' } as any)).toBe(false);
+    expect(programmeNamesFixture('Watford v Swansea City', { ...fixture, home: 'Watford', away: 'Swansea City' } as any)).toBe(true);
   });
 });

@@ -100,10 +100,8 @@ export function teamAliases(name: string, shortName?: string): string[] {
 }
 
 // Cities whose name means this club once the opponent is named too ("Blackburn v Birmingham").
-// Bristol, Sheffield, Manchester and Dundee stay out: two of their clubs can meet the same opponent.
-const PAIRED_CITIES: Record<string, string> = {
-  'birmingham city': 'birmingham', 'nottingham forest': 'nottingham', 'oxford united': 'oxford', 'cambridge united': 'cambridge',
-};
+// Bristol, Sheffield, Manchester, Dundee, Oxford and Cambridge stay out: two of their clubs can meet the same opponent.
+const PAIRED_CITIES: Record<string, string> = { 'birmingham city': 'birmingham', 'nottingham forest': 'nottingham' };
 
 /** Aliases for a text that must name both teams; never use them for one team alone. */
 export function pairAliases(name: string, shortName?: string): string[] {
@@ -128,6 +126,8 @@ const SIDE_WORDS: Record<string, string> = {
   ii: 'ii', reserves: 'reserves', youth: 'youth', academy: 'youth',
 };
 
+const CLUB_SUFFIXES = new Set(['city', 'united', 'utd', 'town', 'county', 'rovers', 'wanderers', 'athletic', 'albion', 'forest', 'fc', 'afc']);
+
 function sideOf(folded: string): string {
   return folded.split(' ').map((w) => SIDE_WORDS[w]).filter(Boolean).sort().join(' ');
 }
@@ -147,7 +147,8 @@ export function textMentionsTeam(foldedText: string, aliases: string[]): string 
     const needle = ` ${a} `;
     const ownSide = sideOf(a) !== '';
     for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) {
-      const next = text.slice(i + needle.length).split(' ', 1)[0];
+      // "swansea" in "swansea city women" is the women's side too: look past the rest of the club name.
+      const next = text.slice(i + needle.length).split(' ').find((w) => !CLUB_SUFFIXES.has(w)) ?? '';
       if (ownSide || !SIDE_WORDS[next]) {
         best = a;
         break;
