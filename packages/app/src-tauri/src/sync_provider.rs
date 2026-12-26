@@ -919,6 +919,9 @@ pub async fn sync_m3u_source(
         msg
     })?;
 
+    if response.status().as_u16() == 206 {
+        return Err("Unexpected reply from the provider: partial M3U".into());
+    }
     let response = response.error_for_status().map_err(|e| {
         let msg = format!("HTTP error from M3U URL: {}", e);
         error!("[M3U Sync] {}", msg);
@@ -978,7 +981,10 @@ pub async fn sync_m3u_source(
             continue;
         }
 
-        if line.starts_with("#EXTINF:") {
+        if line.starts_with("#EXTINF") {
+            if current_extinf.is_some() || !line.starts_with("#EXTINF:") || !line.contains(',') {
+                return Err("Unexpected reply from the provider: malformed M3U entry".into());
+            }
             current_extinf = Some(line.to_string());
             continue;
         }
@@ -1081,8 +1087,15 @@ pub async fn sync_m3u_source(
                     catchup_source,
                     catchup_days,
                 });
+            } else {
+                return Err("Unexpected reply from the provider: invalid stream URL".into());
             }
+        } else if !bulk_channels.is_empty() {
+            return Err("Unexpected reply from the provider: missing EXTINF".into());
         }
+    }
+    if current_extinf.is_some() {
+        return Err("Unexpected reply from the provider: unfinished M3U entry".into());
     }
 
     let mut parsed_category_ids = Vec::with_capacity(bulk_categories.len());

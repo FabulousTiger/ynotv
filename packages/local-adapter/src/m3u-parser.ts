@@ -196,6 +196,7 @@ function extractHeaderCatchup(line: string): HeaderCatchupDefaults {
  * Parse an M3U playlist content
  */
 export function parseM3U(content: string, sourceId: string): M3UParseResult {
+  const malformed = new Error('Unexpected reply from the provider: incomplete M3U entry');
   const lines = content.split('\n').map(line => line.trim());
   const channels: Channel[] = [];
   const categoriesMap = new Map<string, Category>();
@@ -222,7 +223,8 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
     }
 
     // Parse EXTINF line
-    if (line.startsWith('#EXTINF:')) {
+    if (line.startsWith('#EXTINF')) {
+      if (currentMetadata || !line.startsWith('#EXTINF:') || !line.includes(',')) throw malformed;
       currentMetadata = parseExtInf(line, headerCatchup);
       continue;
     }
@@ -281,8 +283,11 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
 
       channels.push(channel);
       currentMetadata = null;
+    } else if (currentMetadata || channels.length > 0) {
+      throw malformed;
     }
   }
+  if (currentMetadata) throw malformed;
 
   return {
     channels,
@@ -435,8 +440,8 @@ export async function fetchAndParseM3U(url: string, sourceId: string, userAgent?
   // Tauri Environment
   if ((window as any).__TAURI__) {
     const response = await tauriFetch(url, { method: 'GET', headers });
-    if (!response.ok) {
-      throw new Error(`Failed to fetch M3U: ${response.status} ${response.statusText}`);
+    if (!response.ok || response.status === 206) {
+      throw new Error(`Unexpected reply from the provider: failed to fetch M3U: ${response.status} ${response.statusText}`);
     }
     const content = await response.text();
     return parseM3U(content, sourceId);
@@ -448,8 +453,8 @@ export async function fetchAndParseM3U(url: string, sourceId: string, userAgent?
     if (!result.success || !result.data) {
       throw new Error(result.error || 'Failed to fetch M3U');
     }
-    if (!result.data.ok) {
-      throw new Error(`Failed to fetch M3U: ${result.data.status} ${result.data.statusText}`);
+    if (!result.data.ok || result.data.status === 206) {
+      throw new Error(`Unexpected reply from the provider: failed to fetch M3U: ${result.data.status} ${result.data.statusText}`);
     }
     return parseM3U(result.data.text, sourceId);
   }
@@ -457,8 +462,8 @@ export async function fetchAndParseM3U(url: string, sourceId: string, userAgent?
   // Fallback to regular fetch (Node.js or when CORS is not an issue)
   const response = await fetch(url, { headers });
 
-  if (!response.ok) {
-    throw new Error(`Failed to fetch M3U: ${response.status} ${response.statusText}`);
+  if (!response.ok || response.status === 206) {
+    throw new Error(`Unexpected reply from the provider: failed to fetch M3U: ${response.status} ${response.statusText}`);
   }
 
   const content = await response.text();
