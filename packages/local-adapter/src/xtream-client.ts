@@ -321,13 +321,13 @@ export class XtreamClient {
 
     if (typeof data === 'object') {
       if (data.user_info && data.user_info.auth === 0) {
-        throw new Error('Xtream Codes authentication failed');
+        throw new Error(`${UNEXPECTED_REPLY}: Xtream Codes authentication failed`);
       }
       if (data.error) {
-        throw new Error(data.error);
+        throw new Error(`${UNEXPECTED_REPLY}: ${data.error}`);
       }
       if (data.message) {
-        throw new Error(data.message);
+        throw new Error(`${UNEXPECTED_REPLY}: ${data.message}`);
       }
       if (Object.keys(data).length === 0) {
         return [];

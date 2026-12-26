@@ -433,6 +433,9 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     ['get_live_categories', { data: [] }],
     ['get_live_streams', { data: [] }],
     ['get_live_streams', '<html>'],
+    ['get_live_streams', { error: 'maintenance' }],
+    ['get_live_categories', { message: 'maintenance' }],
+    ['get_live_streams', { user_info: { auth: 0 } }],
   ])('%s: %j keeps the counts and leaves the source stale', async (action, bad) => {
     raw.replies = { ...rows, [action]: bad };
     const result = await syncSource(source('xtream'));

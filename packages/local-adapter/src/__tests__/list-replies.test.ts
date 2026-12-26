@@ -46,6 +46,9 @@ describe.each([
 
     it.each([
         [{ data: [] }],
+        [{ error: 'maintenance' }],
+        [{ message: 'maintenance' }],
+        [{ user_info: { auth: 0 } }],
         [{ data: [{ [rawId]: 1 }] }],
         [{ user_info: { auth: 1 }, server_info: {} }],
         [{ 0: { data: [] } }],
