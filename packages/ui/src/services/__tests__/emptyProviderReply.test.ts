@@ -588,6 +588,24 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(metaUpdates).toEqual([{ source_id: 'src', error: expect.any(String) }]);
   });
 
+  it.each([true, false])('encodes guide credentials from server_info (native %s)', async isNative => {
+    (window as any).__TAURI__ = isNative ? {} : undefined;
+    raw.replies = rows;
+    reply.items = ['src_1'];
+    reply.categories = ['src_1'];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const action = new URL(url).searchParams.get('action') as keyof typeof rows;
+      return { ok: true, json: async () => action ? rows[action] : {
+        user_info: { auth: 1 }, server_info: { url: 'guide.test', server_protocol: 'https', port: '443' },
+      } };
+    });
+    const result = await syncSource(source('xtream', { username: 'u+v', password: 'a&b#c' }));
+    expect(result.success).toBe(true);
+    expect(metaUpdates).toContainEqual(expect.objectContaining({
+      epg_url: 'https://guide.test/xmltv.php?username=u%2Bv&password=a%26b%23c',
+    }));
+  });
+
   it.each([true, false])('a wrong password is named as such and preserves counts (native %s)', async isNative => {
     (window as any).__TAURI__ = isNative ? {} : undefined;
     raw.replies = rows;

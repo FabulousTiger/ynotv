@@ -2679,7 +2679,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
             }
             const isStandardPort = (url.startsWith('https://') && port === '443') || (url.startsWith('http://') && port === '80');
             const portSuffix = port && !isStandardPort ? `:${port}` : '';
-            epgUrl = `${url}${portSuffix}/xmltv.php?username=${source.username}&password=${source.password}`;
+            epgUrl = `${url}${portSuffix}/xmltv.php?username=${encodeURIComponent(source.username)}&password=${encodeURIComponent(source.password)}`;
           }
 
           debugLog(`Native Rust Sync for Xtream: ${source.url}`, 'sync');
@@ -2886,7 +2886,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         const isStandardPort = (url.startsWith('https://') && port === '443') || (url.startsWith('http://') && port === '80');
         const portSuffix = port && !isStandardPort ? `:${port}` : '';
         // Xtream typically serves EPG at /xmltv.php
-        epgUrl = `${url}${portSuffix}/xmltv.php?username=${source.username}&password=${source.password}`;
+        epgUrl = `${url}${portSuffix}/xmltv.php?username=${encodeURIComponent(source.username)}&password=${encodeURIComponent(source.password)}`;
         debugLog(`Constructed EPG URL from server_info: ${epgUrl}`, 'sync');
       }
     } else if (source.type === 'stalker') {
