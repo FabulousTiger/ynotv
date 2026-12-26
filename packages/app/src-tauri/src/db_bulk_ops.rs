@@ -655,8 +655,13 @@ pub fn bulk_upsert_movies(db: &DvrDatabase, movies: Vec<BulkMovie>) -> Result<Bu
             duration_secs = COALESCE(NULLIF(excluded.duration_secs, ''), vodMovies.duration_secs),
             duration = COALESCE(NULLIF(excluded.duration, ''), vodMovies.duration),
             stream_icon = COALESCE(NULLIF(excluded.stream_icon, ''), vodMovies.stream_icon),
-            direct_url = CASE WHEN NULLIF(excluded.container_extension, '') IS NULL AND vodMovies.direct_url IS NOT NULL
-                THEN vodMovies.direct_url ELSE COALESCE(NULLIF(excluded.direct_url, ''), vodMovies.direct_url) END,
+            direct_url = CASE
+                -- The list gave no extension, so .mp4 is a guess: the new address with the stored extension
+                WHEN NULLIF(excluded.container_extension, '') IS NULL
+                    AND NULLIF(vodMovies.container_extension, '') IS NOT NULL
+                    AND excluded.direct_url LIKE '%.mp4'
+                THEN substr(excluded.direct_url, 1, length(excluded.direct_url) - 3) || vodMovies.container_extension
+                ELSE COALESCE(NULLIF(excluded.direct_url, ''), vodMovies.direct_url) END,
             release_date = COALESCE(NULLIF(excluded.release_date, ''), vodMovies.release_date),
             title = COALESCE(NULLIF(excluded.title, ''), vodMovies.title)"
     )?;
@@ -1279,6 +1284,39 @@ mod tests {
             rows,
             operation: operation.to_string(),
         }
+    }
+
+    const VOD_TABLES: &str = r#"
+        CREATE TABLE vodMovies ("stream_id" PRIMARY KEY, "source_id", "category_ids", "name", "tmdb_id", "imdb_id", "added",
+            "backdrop_path", "popularity", "match_attempted", "container_extension", "rating", "director", "year", "cast", "plot",
+            "genre", "duration_secs", "duration", "stream_icon", "direct_url", "release_date", "title");
+        CREATE TABLE vodSeries ("series_id" PRIMARY KEY, "source_id", "category_ids", "name", "tmdb_id", "imdb_id", "added",
+            "backdrop_path", "popularity", "match_attempted", "_stalker_category", "cover", "plot", "cast", "director", "genre",
+            "releaseDate", "rating", "youtube_trailer", "episode_run_time", "title", "last_modified", "year", "stream_type",
+            "stream_icon", "direct_url", "rating_5based", "category_id", "_stalker_raw_id");"#;
+
+    fn vod_db(dir: &tempfile::TempDir) -> DvrDatabase {
+        let db = DvrDatabase::open_for_test(&dir.path().join("test.db"));
+        db.get_conn().unwrap().execute_batch(VOD_TABLES).unwrap();
+        db
+    }
+
+    #[test]
+    fn a_movie_without_an_extension_gets_the_new_address_and_keeps_its_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = vod_db(&dir);
+        let upsert = |ext: Option<&str>, url: Option<&str>| {
+            let row = json!({"stream_id": "s_5", "source_id": "s", "name": "n", "container_extension": ext, "direct_url": url});
+            bulk_upsert_movies(&db, vec![serde_json::from_value(row).unwrap()]).unwrap();
+            let conn = db.get_conn().unwrap();
+            conn.query_row("SELECT direct_url FROM vodMovies", [], |r| r.get::<_, String>(0)).unwrap()
+        };
+        upsert(Some("mkv"), Some("http://old/movie/u/p1/5.mkv"));
+        assert_eq!(upsert(None, Some("http://new/movie/u/p2/5.mp4")), "http://new/movie/u/p2/5.mkv");
+        assert_eq!(upsert(None, None), "http://new/movie/u/p2/5.mkv");
+        assert_eq!(upsert(Some("avi"), Some("http://new/movie/u/p2/5.avi")), "http://new/movie/u/p2/5.avi");
+        // Not made from an extension, such as a Stalker command: taken as it is
+        assert_eq!(upsert(None, Some("stalker_vod:9")), "stalker_vod:9");
     }
 
     #[test]

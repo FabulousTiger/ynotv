@@ -1280,7 +1280,7 @@ pub async fn sync_xtream_vod_movies(
             continue;
         }
 
-        let ext = stream.container_extension.clone().unwrap_or_else(|| "mp4".to_string());
+        let ext = stream.container_extension.clone().filter(|e| !e.is_empty()).unwrap_or_else(|| "mp4".to_string());
         let direct_url = format!(
             "{}/movie/{}/{}/{}.{}",
             base_url, username, password, stream_id_str, ext
