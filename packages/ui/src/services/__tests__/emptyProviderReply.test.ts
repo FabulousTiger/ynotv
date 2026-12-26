@@ -665,6 +665,25 @@ describe('M3U playlists, parsed by the real parser', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
+  it('refreshes a shared favourite past a heading but rejects a shifted backup', async () => {
+    const a = entry('a');
+    const b = entry('a', 'http://x/b').replace(',a', ',B');
+    const refresh = async (body: string) => {
+      raw.m3u = '#EXTM3U\n#EXTINF:-1,== UK ==\n' + body;
+      await syncSource(source('m3u'));
+      return tables.channels.find(r => r.stream_id === 'src_a');
+    };
+    Object.assign(tables.channels[0], { direct_url: 'http://x/a', epg_channel_id: 'a' });
+    await refresh(a + b);
+    const rotated = (a + b).replace(/http:\/\/x/g, 'http://new');
+    const saved = { name: 'a', direct_url: 'http://new/a', is_favorite: 1 };
+    expect(await refresh(rotated)).toMatchObject(saved);
+    for (const body of [b, b + a, a + b + 'http://orphan\n', '#EXTINF:broken\n' + a + b,
+      a.replace('/x/a', '/new/b') + b]) {
+      expect(await refresh(body), body).toMatchObject(saved);
+    }
+  });
+
   it('keeps both saved URLs when a shared tvg-id loses its first URL', async () => {
     const b = entry('a', 'http://x/b').replace(',a', ',B');
     raw.m3u = `#EXTM3U\n${entry('a')}${b}`;

@@ -108,7 +108,8 @@ function generateStableStreamId(
 
 
 export interface M3UParseResult {
-  repeatedIds?: Set<string>;
+  missingIds?: Set<string>;
+  unmatched?: boolean;
   channels: ListReply<Channel>;
   categories: ListReply<Category>;
   epgUrl: string | null;
@@ -209,6 +210,12 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
   let currentMetadata: ExtInfMetadata | null = null;
   let channelCounter = 0;
   let incomplete = false;
+  const missingIds = new Set<string>();
+  let unmatched = false;
+  const missing = (id?: string | null) => {
+    incomplete = true;
+    if (id) missingIds.add(sourceId + '_' + id.replace(/[^a-zA-Z0-9._-]/g, '_'));
+  };
 
   // Track seen stream_ids to handle duplicates (e.g., multiple channels with same tvg-id)
   const seenStreamIds = new Set<string>();
@@ -229,7 +236,12 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
     // Parse EXTINF line
     if (line.startsWith('#EXTINF')) {
       const valid = line.startsWith('#EXTINF:') && line.includes(',');
-      if (currentMetadata || !valid) incomplete = true;
+      if (currentMetadata) missing(currentMetadata.tvgId);
+      if (!valid) {
+        const id = extractAttribute(line, ['tvg-id']);
+        missing(id);
+        if (!id) unmatched = true;
+      }
       currentMetadata = valid ? parseExtInf(line, headerCatchup) : null;
       continue;
     }
@@ -289,25 +301,17 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
       channels.push(channel);
       currentMetadata = null;
     } else {
-      if (currentMetadata ? !URL_RE.test(line) : channels.length > 0) incomplete = true;
+      if (!currentMetadata) {
+        unmatched = true;
+        if (channels.length || URL_RE.test(line)) incomplete = true;
+      } else if (!URL_RE.test(line)) missing(currentMetadata.tvgId);
       currentMetadata = null;
     }
   }
-  if (currentMetadata) incomplete = true;
-
-  // Count headers too: a missing URL can move a backup onto the first channel's ID.
-  const repeatedIds = new Set<string>();
-  if (incomplete) {
-    const headers = new Set<string>();
-    for (const line of lines) {
-      if (!line.startsWith('#EXTINF')) continue;
-      const id = extractAttribute(line, ['tvg-id'])?.replace(/[^a-zA-Z0-9._-]/g, '_');
-      if (id && headers.has(id)) repeatedIds.add(sourceId + '_' + id);
-      if (id) headers.add(id);
-    }
-  }
+  if (currentMetadata) missing(currentMetadata.tvgId);
   return {
-    ...(repeatedIds.size && { repeatedIds }),
+    ...(missingIds.size && { missingIds }),
+    ...(unmatched && { unmatched }),
     channels: markIncomplete(channels, incomplete),
     categories: markIncomplete(Array.from(categoriesMap.values()), incomplete),
     epgUrl,

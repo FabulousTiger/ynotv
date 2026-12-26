@@ -987,6 +987,17 @@ pub async fn sync_m3u_source(
     let mut seen_ids = HashSet::new();
 
     let mut current_extinf: Option<String> = None;
+    let base = |id: &str| format!("{}_{}", source_id, id.replace(
+        |c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_' | '-'), "_"));
+    let mut missing_ids = HashSet::new();
+    let mut unmatched = false;
+    let mut missing = |header: &str| {
+        let id = extract_m3u_attr(header, &["tvg-id"]);
+        if !id.is_empty() {
+            missing_ids.insert(base(&id));
+        }
+        id.is_empty()
+    };
     let mut incomplete = false;
     let mut channel_counter = 0;
     let mut epg_url: Option<String> = None;
@@ -1032,6 +1043,12 @@ pub async fn sync_m3u_source(
         if line.starts_with("#EXTINF") {
             let valid = line.starts_with("#EXTINF:") && line.contains(',');
             incomplete |= current_extinf.is_some() || !valid;
+            if let Some(header) = &current_extinf {
+                missing(header);
+            }
+            if !valid {
+                unmatched |= missing(line);
+            }
             current_extinf = valid.then(|| line.to_string());
             continue;
         }
@@ -1137,13 +1154,18 @@ pub async fn sync_m3u_source(
                     catchup_days,
                 });
             } else if !has_url_scheme(line) {
+                missing(&extinf);
                 incomplete = true;
             }
-        } else if !bulk_channels.is_empty() {
-            incomplete = true;
+        } else {
+            unmatched = true;
+            incomplete |= !bulk_channels.is_empty() || has_url_scheme(line);
         }
     }
-    incomplete |= current_extinf.is_some();
+    if let Some(header) = current_extinf {
+        missing(&header);
+        incomplete = true;
+    }
     if incomplete && bulk_channels.is_empty() {
         return Err("Unexpected reply from the provider: no complete M3U entry".into());
     }
@@ -1159,35 +1181,37 @@ pub async fn sync_m3u_source(
         parsed_channel_ids.push(b.stream_id.clone());
     }
     if incomplete {
-        let base = |id: &str| format!("{}_{}", source_id, id.replace(
-            |c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_' | '-'), "_"));
-        let mut repeated = HashSet::new();
-        let mut headers = HashSet::new();
-        for line in content.lines().map(str::trim).filter(|l| l.starts_with("#EXTINF")) {
-            let id = extract_attr(line, &["tvg-id"]);
-            if !id.is_empty() && !headers.insert(base(&id)) {
-                repeated.insert(base(&id));
-            }
-        }
+        let mut previous = HashSet::new();
+        let current: HashSet<_> = bulk_channels.iter().filter_map(|ch| {
+            let id = ch.epg_channel_id.as_deref()?;
+            (!id.is_empty() && ch.stream_id != base(id)).then(|| base(id))
+        }).collect();
         let conn = state.db.get_conn().map_err(|e| e.to_string())?;
-        let mut stmt = conn.prepare("SELECT stream_id, epg_channel_id, direct_url FROM channels WHERE source_id = ?1")
+        let mut stmt = conn.prepare("SELECT stream_id, epg_channel_id, direct_url, name FROM channels WHERE source_id = ?1")
             .map_err(|e| e.to_string())?;
         let mut stored = HashMap::new();
         let rows = stmt.query_map([&source_id], |r| Ok((r.get::<_, String>(0)?,
-            r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get::<_, Option<String>>(2)?)))
+            r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get::<_, Option<String>>(2)?, r.get::<_, String>(3)?)))
             .map_err(|e| e.to_string())?;
         for row in rows {
-            let (key, id, url) = row.map_err(|e| e.to_string())?;
+            let (key, id, url, name) = row.map_err(|e| e.to_string())?;
             if !id.is_empty() && key != base(&id) {
-                repeated.insert(base(&id));
+                previous.insert(base(&id));
             }
-            stored.insert(key, (id, url));
+            stored.insert(key, (id, url, name));
         }
+        let saved_urls: HashSet<_> = stored.values().filter_map(|(_, url, _)| url.as_ref()).collect();
         bulk_channels.retain(|ch| {
-            let Some((old_id, url)) = stored.get(&ch.stream_id) else { return true };
+            let Some((old_id, url, name)) = stored.get(&ch.stream_id) else { return true };
             let id = ch.epg_channel_id.as_deref().unwrap_or_default();
+            let safe = if current.contains(&ch.stream_id) {
+                !unmatched && *name == ch.name
+            } else {
+                !previous.contains(&ch.stream_id)
+            };
             *url == ch.direct_url || (!id.is_empty() && ch.stream_id == base(id)
-                && !repeated.contains(&ch.stream_id) && (old_id.is_empty() || old_id == id))
+                && safe && !missing_ids.contains(&ch.stream_id) && (old_id.is_empty() || old_id == id)
+                && !ch.direct_url.as_ref().is_some_and(|u| saved_urls.contains(u)))
         });
     }
     let result_chans = db_bulk_ops::bulk_upsert_channels(&state.db, bulk_channels).map_err(|e| e.to_string())?;

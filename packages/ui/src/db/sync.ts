@@ -2592,7 +2592,8 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
     let channels: Channel[] = [];
     let categories: Category[] = [];
-    let repeatedIds = new Set<string>();
+    let missingIds: Set<string> | undefined;
+    let unmatched: boolean | undefined;
     let restoringCopy = false;
     let epgUrl: string | undefined;
     // Set when a local playlist couldn't be read as a playlist this time (its
@@ -2731,7 +2732,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
           if (plan.use === 'parsed') {
             channels = parsed!.channels;
-            repeatedIds = parsed!.repeatedIds ?? repeatedIds;
+            ({ missingIds, unmatched } = parsed!);
             categories = parsed!.categories;
             epgUrl = parsed!.epgUrl ?? undefined;
             debugLog(
@@ -2800,7 +2801,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         onProgress?.(i18n.t('common:fetchingM3uPlaylist'));
         const result = await fetchAndParseM3U(source.url, source.id, source.user_agent);
         channels = result.channels;
-        repeatedIds = result.repeatedIds ?? repeatedIds;
+        ({ missingIds, unmatched } = result);
         categories = result.categories;
         epgUrl = result.epgUrl ?? undefined;
         if (channels.length === 0 && isIncomplete(channels)) throw new EmptyProviderReplyError();
@@ -2955,15 +2956,18 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       );
       if (source.type === 'm3u' && isIncomplete(channels)) {
         const base = (id?: string | null) => source.id + '_' + (id ?? '').replace(/[^a-zA-Z0-9._-]/g, '_');
-        for (const old of existingChannels) {
-          if (old.epg_channel_id && old.stream_id !== base(old.epg_channel_id)) repeatedIds.add(base(old.epg_channel_id));
-        }
+        const backups = (rows: { stream_id: string; epg_channel_id?: string }[]) => new Set(rows.filter(c => c.epg_channel_id &&
+          c.stream_id !== base(c.epg_channel_id)).map(c => base(c.epg_channel_id)));
+        const previous = backups(existingChannels);
+        const current = backups(channels);
+        const savedUrls = new Set(existingChannels.map(c => c.direct_url));
         channels = Object.assign(channels.filter(ch => {
           const old = existingChannelMap.get(ch.stream_id);
           if (!old) return true;
           const id = base(ch.epg_channel_id);
           return old.direct_url === ch.direct_url ||
-            (!!ch.epg_channel_id && ch.stream_id === id && !repeatedIds.has(id) &&
+            (!!ch.epg_channel_id && ch.stream_id === id && !missingIds?.has(id) && !savedUrls.has(ch.direct_url) &&
+              (current.has(id) ? !unmatched && old.name === ch.name : !previous.has(id)) &&
               (!old.epg_channel_id || old.epg_channel_id === ch.epg_channel_id));
         }), { incomplete: true });
       }
