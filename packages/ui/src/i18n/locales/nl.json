@@ -343,6 +343,7 @@
     "loadingLocalPlaylist": "Lokale afspeellijst laden...",
     "localPlaylistUnreadable": "Het lokale afspeellijstbestand kon niet worden gelezen ({{path}}). Importeer het opnieuw via Instellingen → Bronnen.",
     "localPlaylistUnknownFile": "onbekend bestand",
+    "emptyProviderReply": "De provider gaf een lege lijst terug. Er is niets verwijderd en de app probeert het later opnieuw.",
     "localImportNeedsReimport": "Deze afspeellijst is uit een bestand geïmporteerd voordat de app vastlegde waar het stond, en de zenders staan niet meer in de cache. Importeer het bestand opnieuw via Instellingen → Bronnen.",
     "fetchingM3uPlaylist": "M3U-afspeellijst ophalen...",
     "fetchingCategories": "Categorieën ophalen...",

@@ -3,6 +3,7 @@
 //! Handles automatic deletion of old recordings and enforces disk quotas.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,13 +13,22 @@ use tokio::time::interval;
 use tracing::{debug, error, info, warn};
 
 use crate::dvr::database::DvrDatabase;
-use crate::dvr::models::DiskInfo;
+use crate::dvr::models::{DiskInfo, Recording, RecordingStatus};
 
 /// Cleanup interval (1 hour)
 const CLEANUP_INTERVAL_HOURS: u64 = 1;
 
 /// Minimum free space percentage before aggressive cleanup
 const MIN_FREE_SPACE_PERCENT: f64 = 10.0;
+
+/// Normal quota cleanup leaves recordings from the last 24 hours alone
+const QUOTA_MIN_AGE_SECS: i64 = 24 * 3600;
+
+/// Windows paths are the same whatever their case
+const PATHS_IGNORE_CASE: bool = cfg!(windows);
+
+/// Set once the cleanup loop runs: `init_dvr` is called again on every webview reload
+static CLEANUP_LOOP_STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Manages storage cleanup
 pub struct CleanupManager {
@@ -34,6 +44,10 @@ impl CleanupManager {
     /// Start periodic cleanup task
     pub async fn start_periodic_cleanup(&self
     ) -> Result<()> {
+        if !claim_once(&CLEANUP_LOOP_STARTED) {
+            debug!("Periodic cleanup task is already running");
+            return Ok(());
+        }
         let db = self.db.clone();
 
         tokio::spawn(async move {
@@ -44,7 +58,7 @@ impl CleanupManager {
             loop {
                 cleanup_interval.tick().await;
 
-                if let Err(e) = run_cleanup(&db).await {
+                if let Err(e) = run_cleanup(&db, get_disk_info).await {
                     error!("Cleanup failed: {}", e);
                 }
             }
@@ -56,8 +70,16 @@ impl CleanupManager {
 
 }
 
-/// Run cleanup operations
-async fn run_cleanup(db: &Arc<DvrDatabase>) -> Result<()> {
+/// True for the first caller only
+fn claim_once(flag: &AtomicBool) -> bool {
+    !flag.swap(true, Ordering::SeqCst)
+}
+
+/// Run cleanup operations. `disk_info` is asked again before each deletion for space.
+async fn run_cleanup<F>(db: &Arc<DvrDatabase>, disk_info: F) -> Result<()>
+where
+    F: Fn(&Path) -> Result<DiskInfo>,
+{
     info!("Running storage cleanup...");
 
     let settings = db.get_settings()?;
@@ -71,38 +93,26 @@ async fn run_cleanup(db: &Arc<DvrDatabase>) -> Result<()> {
         std::path::PathBuf::from(&settings.storage_path)
     };
 
-    // Check disk usage
-    let disk_info = get_disk_info(&storage_path)?;
-    info!(
-        "Disk usage: {:.1}% ({} GB free of {} GB)",
-        disk_info.usage_percent,
-        disk_info.available_bytes / 1_000_000_000,
-        disk_info.total_bytes / 1_000_000_000
-    );
-
-    // Delete old recordings based on age policy
-    if let Some(keep_days) = settings.keep_recordings_days {
-        let deleted = delete_old_recordings(db, &storage_path, keep_days).await?;
-        if deleted > 0 {
-            info!("Deleted {} old recordings ({} days policy)", deleted, keep_days);
+    // Nothing below may delete a recording unless the user turned auto-cleanup on
+    if settings.auto_cleanup_enabled {
+        // Delete old recordings based on age policy
+        if let Some(keep_days) = settings.keep_recordings_days {
+            let now = chrono::Utc::now().timestamp();
+            let expired = expired_recordings(db.get_completed_recordings()?, now, keep_days);
+            let mut deleted = 0;
+            for recording in &expired {
+                if delete_recording(db, recording).await {
+                    deleted += 1;
+                }
+            }
+            if deleted > 0 {
+                info!("Deleted {} old recordings ({} days policy)", deleted, keep_days);
+            }
         }
-    }
 
-    // Enforce disk quota if enabled
-    if settings.auto_cleanup_enabled && disk_info.usage_percent > settings.max_disk_usage_percent as f64 {
-        let target_usage = settings.max_disk_usage_percent as f64;
-        let deleted = enforce_quota(db, &storage_path, disk_info.used_bytes, target_usage).await?;
+        let deleted = free_space(db, &storage_path, disk_info).await?;
         if deleted > 0 {
-            info!("Deleted {} recordings to enforce {:.0}% quota", deleted, target_usage);
-        }
-    }
-
-    // Emergency cleanup if critically low on space
-    if disk_info.usage_percent > (100.0 - MIN_FREE_SPACE_PERCENT) {
-        warn!("CRITICAL: Low disk space ({:.1}% free)!", 100.0 - disk_info.usage_percent);
-        let deleted = emergency_cleanup(db, &storage_path).await?;
-        if deleted > 0 {
-            warn!("Emergency cleanup deleted {} recordings", deleted);
+            info!("Deleted {} recordings to free disk space", deleted);
         }
     }
 
@@ -113,183 +123,157 @@ async fn run_cleanup(db: &Arc<DvrDatabase>) -> Result<()> {
     Ok(())
 }
 
+/// Whether `path` is `mount` or inside it, by whole components: `Rec` does not contain `Recordings`
+fn is_inside(path: &Path, mount: &Path, ignore_case: bool) -> bool {
+    if !ignore_case {
+        return path.starts_with(mount);
+    }
+    let lower = |c: std::path::Component| c.as_os_str().to_string_lossy().to_lowercase();
+    let mut parts = path.components().map(lower);
+    mount.components().map(lower).all(|part| parts.next() == Some(part))
+}
+
+/// The mount a path lives on: the longest match, since `/` matches everything
+fn longest_mount<'a>(path: &Path, mounts: &[&'a Path], ignore_case: bool) -> Option<&'a Path> {
+    mounts
+        .iter()
+        .copied()
+        .filter(|mount| is_inside(path, mount, ignore_case))
+        .max_by_key(|mount| mount.components().count())
+}
+
+/// Whether both paths are on one known mount; false when no mount matches
+fn on_same_mount(a: &Path, b: &Path, mounts: &[&Path], ignore_case: bool) -> bool {
+    let mount = longest_mount(a, mounts, ignore_case);
+    mount.is_some() && mount == longest_mount(b, mounts, ignore_case)
+}
+
 /// Get disk information for a path
 fn get_disk_info(path: &Path) -> Result<DiskInfo> {
     let disks = Disks::new_with_refreshed_list();
+    let mounts: Vec<&Path> = disks.list().iter().map(|d| d.mount_point()).collect();
+    let mount = longest_mount(path, &mounts, PATHS_IGNORE_CASE);
 
-    // Find the disk containing our path
-    for disk in &disks {
-        let mount_point = disk.mount_point();
-        if path.starts_with(mount_point) {
-            let total = disk.total_space();
-            let available = disk.available_space();
-            let used = total - available;
-            let percent = (used as f64 / total as f64) * 100.0;
+    // The last entry wins when something is mounted over an earlier mount
+    let disk = disks
+        .list()
+        .iter()
+        .rfind(|d| Some(d.mount_point()) == mount)
+        .ok_or_else(|| anyhow::anyhow!("Could not determine disk info for path"))?;
 
-            return Ok(DiskInfo {
-                total_bytes: total,
-                available_bytes: available,
-                used_bytes: used,
-                usage_percent: percent,
-            });
-        }
-    }
+    let total = disk.total_space();
+    let available = disk.available_space();
+    let used = total.saturating_sub(available);
 
-    // Could not determine disk info
-    Err(anyhow::anyhow!("Could not determine disk info for path"))
+    Ok(DiskInfo {
+        total_bytes: total,
+        available_bytes: available,
+        used_bytes: used,
+        usage_percent: (used as f64 / total as f64) * 100.0,
+    })
 }
 
-/// Delete recordings older than specified days
-async fn delete_old_recordings(
-    db: &Arc<DvrDatabase>,
-    _storage_path: &Path,
-    max_age_days: i32
-) -> Result<usize> {
-    let cutoff = chrono::Utc::now() - chrono::Duration::days(max_age_days as i64);
-    let cutoff_timestamp = cutoff.timestamp();
-
-    let recordings = db.get_completed_recordings()?;
-    let mut deleted_count = 0;
-
-    for recording in recordings {
-        // Check if recording is old enough
-        let actual_end = recording.actual_end.unwrap_or(recording.created_at);
-        if actual_end > cutoff_timestamp {
-            continue;
-        }
-
-        // Check auto-delete policy
-        match recording.auto_delete_policy.as_str() {
-            "never" => continue,
-            _ => {} // Delete for "space_needed" or invalid policies
-        }
-
-        // Delete file
-        let file_path = std::path::PathBuf::from(&recording.file_path);
-        if file_path.exists() {
-            if let Err(e) = tokio::fs::remove_file(&file_path).await {
-                warn!("Failed to delete old recording file {:?}: {}", file_path, e);
-                continue;
-            }
-        }
-
-        // Delete from database
-        if let Err(e) = db.delete_recording(recording.id) {
-            warn!("Failed to delete recording {} from DB: {}", recording.id, e);
-            continue;
-        }
-
-        deleted_count += 1;
-        debug!(
-            "Deleted old recording: {} (ended {})",
-            recording.program_title,
-            chrono::DateTime::from_timestamp(actual_end, 0)
-                .map(|dt| dt.format("%Y-%m-%d").to_string())
-                .unwrap_or_default()
-        );
-    }
-
-    Ok(deleted_count)
+/// Recordings no cleanup may delete: unfinished ones and those the user keeps
+fn is_protected(recording: &Recording) -> bool {
+    !matches!(recording.status, RecordingStatus::Completed | RecordingStatus::Partial)
+        || matches!(recording.auto_delete_policy.as_str(), "never" | "keep_forever")
 }
 
-/// Enforce disk quota by deleting oldest recordings
-async fn enforce_quota(
-    db: &Arc<DvrDatabase>,
-    storage_path: &Path,
-    current_used: u64,
-    target_percent: f64
-) -> Result<usize> {
-    // Get disk info
-    let disk_info = get_disk_info(storage_path)?;
+fn ended_at(recording: &Recording) -> i64 {
+    recording.actual_end.unwrap_or(recording.created_at)
+}
 
-    // Calculate how much space we need to free
-    let target_bytes = (disk_info.total_bytes as f64 * target_percent / 100.0) as u64;
-    if current_used <= target_bytes {
-        return Ok(0);
+/// Recordings older than `keep_days`
+fn expired_recordings(recordings: Vec<Recording>, now: i64, keep_days: i32) -> Vec<Recording> {
+    let cutoff = now - i64::from(keep_days) * 24 * 3600;
+    recordings
+        .into_iter()
+        .filter(|r| !is_protected(r) && ended_at(r) <= cutoff)
+        .collect()
+}
+
+/// Delete the oldest recordings one by one until the disk is under the limit: the quota, or for
+/// recordings from the last 24 hours the critical level
+async fn free_space<F>(db: &Arc<DvrDatabase>, storage_path: &Path, disk_info: F) -> Result<usize>
+where
+    F: Fn(&Path) -> Result<DiskInfo>,
+{
+    let start = disk_info(storage_path)?;
+    info!(
+        "Disk usage: {:.1}% ({} GB free of {} GB)",
+        start.usage_percent,
+        start.available_bytes / 1_000_000_000,
+        start.total_bytes / 1_000_000_000
+    );
+
+    // Only files on this disk free any space on it
+    let mut candidates = db.get_completed_recordings()?;
+    {
+        let disks = Disks::new_with_refreshed_list();
+        let mounts: Vec<&Path> = disks.list().iter().map(|d| d.mount_point()).collect();
+        candidates.retain(|r| {
+            !is_protected(r)
+                && on_same_mount(Path::new(&r.file_path), storage_path, &mounts, PATHS_IGNORE_CASE)
+        });
     }
+    candidates.sort_by_key(ended_at);
 
-    let bytes_to_free = current_used - target_bytes;
-    let mut bytes_freed: u64 = 0;
-
-    // Get recordings ordered by age (oldest first)
-    let mut recordings = db.get_completed_recordings()?;
-    recordings.sort_by_key(|r| r.actual_end.unwrap_or(r.created_at));
+    let now = chrono::Utc::now().timestamp();
+    let mut freed: u64 = 0;
     let mut deleted_count = 0;
+    for recording in candidates {
+        let file_path = Path::new(&recording.file_path);
+        let size = match std::fs::metadata(file_path) {
+            Ok(metadata) if metadata.len() > 0 => metadata.len(),
+            _ => continue,
+        };
 
-    for recording in recordings {
-        if bytes_freed >= bytes_to_free {
+        let disk = disk_info(storage_path)?;
+        let settings = db.get_settings()?;
+        if !settings.auto_cleanup_enabled {
+            info!("Auto-cleanup was switched off, stopping");
+            break;
+        }
+        let quota = settings.max_disk_usage_percent as f64;
+        let limit = if now - ended_at(&recording) >= QUOTA_MIN_AGE_SECS {
+            quota
+        } else {
+            quota.max(100.0 - MIN_FREE_SPACE_PERCENT)
+        };
+        // Some disks report freed space late, so what was deleted here counts as well
+        let used = disk.used_bytes.min(start.used_bytes.saturating_sub(freed));
+        if used <= (disk.total_bytes as f64 * limit / 100.0) as u64 {
             break;
         }
 
-        // Skip if policy is "never"
-        if recording.auto_delete_policy == "never" {
-            continue;
+        if delete_recording(db, &recording).await {
+            deleted_count += 1;
         }
-
-        // Avoid deleting very recent recordings (e.g. within last 24 hours) in normal auto-cleanup
-        let actual_end = recording.actual_end.unwrap_or(recording.created_at);
-        if chrono::Utc::now().timestamp() - actual_end < 24 * 3600 {
-            continue;
+        if !file_path.exists() {
+            freed += size;
         }
-
-        // Delete file
-        let file_path = std::path::PathBuf::from(&recording.file_path);
-        if file_path.exists() {
-            if let Err(e) = tokio::fs::remove_file(&file_path).await {
-                warn!("Failed to delete recording file {:?}: {}", file_path, e);
-                continue;
-            }
-            bytes_freed += recording.size_bytes.unwrap_or(0) as u64;
-        }
-
-        // Delete from database
-        if let Err(e) = db.delete_recording(recording.id) {
-            warn!("Failed to delete recording {} from DB: {}", recording.id, e);
-            continue;
-        }
-
-        deleted_count += 1;
-        debug!(
-            "Deleted recording for quota: {} (freed {} MB)",
-            recording.program_title,
-            recording.size_bytes.unwrap_or(0) / 1_000_000
-        );
     }
 
     Ok(deleted_count)
 }
 
-/// Emergency cleanup when critically low on space
-async fn emergency_cleanup(
-    db: &Arc<DvrDatabase>,
-    _storage_path: &Path
-) -> Result<usize> {
-    // Get ALL completed recordings, ignore policy
-    let mut recordings = db.get_completed_recordings()?;
-    let mut deleted_count = 0;
-
-    // Delete half of them (oldest first)
-    recordings.sort_by_key(|r| r.actual_end.unwrap_or(r.created_at));
-    let to_delete = recordings.len() / 2;
-
-    for recording in recordings.iter().take(to_delete) {
-        let file_path = std::path::PathBuf::from(&recording.file_path);
-        if file_path.exists() {
-            if let Err(e) = tokio::fs::remove_file(&file_path).await {
-                warn!("Emergency delete failed for {:?}: {}", file_path, e);
-                continue;
-            }
+/// Delete the file and database row of a recording; false when either failed
+async fn delete_recording(db: &Arc<DvrDatabase>, recording: &Recording) -> bool {
+    let file_path = Path::new(&recording.file_path);
+    if file_path.exists() {
+        if let Err(e) = tokio::fs::remove_file(file_path).await {
+            warn!("Failed to delete recording file {:?}: {}", file_path, e);
+            return false;
         }
-
-        if let Err(e) = db.delete_recording(recording.id) {
-            warn!("Failed to delete recording {} from DB: {}", recording.id, e);
-            continue;
-        }
-
-        deleted_count += 1;
     }
 
-    Ok(deleted_count)
+    if let Err(e) = db.delete_recording(recording.id) {
+        warn!("Failed to delete recording {} from DB: {}", recording.id, e);
+        return false;
+    }
+
+    debug!("Deleted recording: {}", recording.program_title);
+    true
 }
 
 /// Update file sizes in database
@@ -312,4 +296,316 @@ async fn update_recording_sizes(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    const DAY: i64 = 24 * 3600;
+
+    struct Fixture {
+        dir: tempfile::TempDir,
+        db: Arc<DvrDatabase>,
+    }
+
+    impl Fixture {
+        /// One 1000-byte recording per `(name, age in days, status, policy)`
+        fn new(settings: &[(&str, &str)], recordings: &[(&str, i64, &str, &str)]) -> Self {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let db = Arc::new(DvrDatabase::open_for_test(&dir.path().join("test.db")));
+            let conn = db.get_conn().unwrap();
+            let storage = dir.path().to_string_lossy().to_string();
+            for (key, value) in settings.iter().copied().chain([("storage_path", storage.as_str())]) {
+                conn.execute("INSERT INTO dvr_settings (key, value) VALUES (?1, ?2)", [key, value])
+                    .unwrap();
+            }
+            let now = chrono::Utc::now().timestamp();
+            for (name, age_days, status, policy) in recordings.iter().copied() {
+                let file = dir.path().join(name);
+                std::fs::write(&file, vec![0u8; 1000]).unwrap();
+                let end = now - age_days * DAY;
+                conn.execute(
+                    "INSERT INTO dvr_recordings (file_path, filename, channel_name, program_title,
+                        size_bytes, scheduled_start, scheduled_end, actual_end, status,
+                        auto_delete_policy, created_at)
+                     VALUES (?1, ?2, 'ch', ?2, 1000, ?3, ?3, ?3, ?4, ?5, ?3)",
+                    rusqlite::params![file.to_string_lossy(), name, end, status, policy],
+                )
+                .unwrap();
+            }
+            drop(conn);
+            Self { dir, db }
+        }
+
+        /// Run cleanup on a 10,000-byte disk that also holds `other_bytes` of other files
+        fn run(&self, other_bytes: u64) -> Vec<String> {
+            let disk = |_: &Path| {
+                let used = other_bytes + 1000 * self.files().len() as u64;
+                Ok(DiskInfo {
+                    total_bytes: 10_000,
+                    available_bytes: 10_000 - used,
+                    used_bytes: used,
+                    usage_percent: used as f64 / 100.0,
+                })
+            };
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(run_cleanup(&self.db, disk))
+                .unwrap();
+            self.files()
+        }
+
+        fn files(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(self.dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+                .filter(|n| !n.starts_with("test.db"))
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    const FOUR: [(&str, i64, &str, &str); 4] = [
+        ("a", 40, "completed", "space_needed"),
+        ("b", 30, "completed", "space_needed"),
+        ("c", 20, "partial", "space_needed"),
+        ("d", 10, "completed", "space_needed"),
+    ];
+
+    #[test]
+    fn full_disk_deletes_nothing_when_auto_cleanup_is_off() {
+        // Off by default, off explicitly
+        for settings in [vec![], vec![("auto_cleanup_enabled", "false")]] {
+            let fixture = Fixture::new(&settings, &FOUR);
+            assert_eq!(fixture.run(5_800), ["a", "b", "c", "d"]);
+        }
+    }
+
+    #[test]
+    fn age_cleanup_keeps_everything_when_kept_indefinitely() {
+        for days in ["null", "garbage", "0"] {
+            let fixture = Fixture::new(
+                &[("auto_cleanup_enabled", "true"), ("keep_recordings_days", days)],
+                &FOUR,
+            );
+            assert_eq!(fixture.run(0), ["a", "b", "c", "d"], "keep_recordings_days = {days}");
+        }
+    }
+
+    #[test]
+    fn age_cleanup_deletes_only_unprotected_expired_recordings() {
+        let fixture = Fixture::new(
+            &[("auto_cleanup_enabled", "true"), ("keep_recordings_days", "15")],
+            &[
+                ("expired", 20, "completed", "space_needed"),
+                ("forever", 20, "completed", "keep_forever"),
+                ("never", 20, "completed", "never"),
+                ("recent", 10, "completed", "space_needed"),
+                ("recording", 20, "recording", "space_needed"),
+            ],
+        );
+        assert_eq!(fixture.run(0), ["forever", "never", "recent", "recording"]);
+    }
+
+    #[test]
+    fn quota_deletes_oldest_first_and_stops_at_the_target() {
+        // 95% used, 80% allowed: two of the four 10% recordings have to go
+        let fixture = Fixture::new(
+            &[("auto_cleanup_enabled", "true"), ("keep_recordings_days", "null")],
+            &FOUR,
+        );
+        assert_eq!(fixture.run(5_500), ["c", "d"]);
+    }
+
+    #[test]
+    fn disk_usage_is_read_again_after_the_age_cleanup() {
+        // 91% used, but the expired recording alone brings it to 81%, under the limit
+        let fixture = Fixture::new(
+            &[
+                ("auto_cleanup_enabled", "true"),
+                ("keep_recordings_days", "35"),
+                ("max_disk_usage_percent", "85"),
+            ],
+            &FOUR,
+        );
+        assert_eq!(fixture.run(5_100), ["b", "c", "d"]);
+    }
+
+    #[test]
+    fn emergency_deletes_recent_recordings_only_until_the_target() {
+        // All from today, so the quota leaves them alone; 99% used, one gets it under 90%
+        let today = FOUR.map(|(name, _, status, policy)| (name, 0, status, policy));
+        let fixture = Fixture::new(&[("auto_cleanup_enabled", "true")], &today);
+        assert_eq!(fixture.run(5_900).len(), 3);
+    }
+
+    #[test]
+    fn emergency_never_deletes_protected_or_unfinished_recordings() {
+        let fixture = Fixture::new(
+            &[("auto_cleanup_enabled", "true")],
+            &[
+                ("forever", 40, "completed", "keep_forever"),
+                ("never", 40, "completed", "never"),
+                ("recording", 40, "recording", "space_needed"),
+            ],
+        );
+        assert_eq!(fixture.run(6_900), ["forever", "never", "recording"]);
+    }
+
+    #[test]
+    fn missing_files_keep_their_row_when_space_is_needed() {
+        let fixture = Fixture::new(
+            &[("auto_cleanup_enabled", "true"), ("keep_recordings_days", "null")],
+            &FOUR,
+        );
+        std::fs::remove_file(fixture.dir.path().join("a")).unwrap();
+        // 85% used: "b" covers the 5% that has to go
+        assert_eq!(fixture.run(5_500), ["c", "d"]);
+        assert_eq!(fixture.db.get_completed_recordings().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn failing_disk_lookup_deletes_nothing_for_space() {
+        let fixture = Fixture::new(
+            &[("auto_cleanup_enabled", "true"), ("keep_recordings_days", "null")],
+            &FOUR,
+        );
+        let calls = Cell::new(0);
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(run_cleanup(&fixture.db, |_| {
+            calls.set(calls.get() + 1);
+            Err(anyhow::anyhow!("no disk"))
+        }));
+        assert!(result.is_err());
+        assert_eq!(calls.get(), 1);
+        assert_eq!(fixture.files().len(), 4);
+    }
+
+    /// Run on a 10,000-byte disk whose used bytes are `used(number of the call)`
+    fn run_with_usage(fixture: &Fixture, used: impl Fn(u32) -> u64) -> Vec<String> {
+        let calls = Cell::new(0);
+        let disk = |_: &Path| {
+            calls.set(calls.get() + 1);
+            let used_bytes = used(calls.get());
+            Ok(DiskInfo {
+                total_bytes: 10_000,
+                available_bytes: 10_000 - used_bytes,
+                used_bytes,
+                usage_percent: used_bytes as f64 / 100.0,
+            })
+        };
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(run_cleanup(&fixture.db, disk))
+            .unwrap();
+        fixture.files()
+    }
+
+    const QUOTA_ONLY: [(&str, &str); 2] =
+        [("auto_cleanup_enabled", "true"), ("keep_recordings_days", "null")];
+
+    #[test]
+    fn stops_when_something_else_frees_the_space() {
+        // 99% used needs two deletions, but the disk is at 50% before the second one
+        let fixture = Fixture::new(&QUOTA_ONLY, &FOUR);
+        assert_eq!(run_with_usage(&fixture, |call| if call <= 2 { 9_900 } else { 5_000 }), ["b", "c", "d"]);
+    }
+
+    #[test]
+    fn stops_when_auto_cleanup_is_switched_off_during_the_run() {
+        let fixture = Fixture::new(&QUOTA_ONLY, &FOUR);
+        let left = run_with_usage(&fixture, |call| {
+            if call == 3 {
+                let conn = fixture.db.get_conn().unwrap();
+                conn.execute(
+                    "UPDATE dvr_settings SET value = 'false' WHERE key = 'auto_cleanup_enabled'",
+                    [],
+                )
+                .unwrap();
+            }
+            9_900
+        });
+        assert_eq!(left, ["b", "c", "d"]);
+    }
+
+    #[test]
+    fn a_disk_that_reports_freed_space_late_does_not_lose_everything() {
+        // Stays at 95%: the two deleted recordings cover the 15% that has to go
+        let fixture = Fixture::new(&QUOTA_ONLY, &FOUR);
+        assert_eq!(run_with_usage(&fixture, |_| 9_500), ["c", "d"]);
+    }
+
+    #[test]
+    fn a_failed_removal_frees_nothing_and_the_next_file_goes() {
+        let fixture = Fixture::new(&QUOTA_ONLY, &FOUR);
+        // A directory cannot be removed as a file
+        let stuck = fixture.dir.path().join("a");
+        std::fs::remove_file(&stuck).unwrap();
+        std::fs::create_dir(&stuck).unwrap();
+        std::fs::write(stuck.join("x"), "x").unwrap();
+        assert_eq!(fixture.run(5_500), ["a", "d"]);
+        assert_eq!(fixture.db.get_completed_recordings().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn ends_when_no_file_can_be_removed() {
+        let fixture = Fixture::new(&QUOTA_ONLY, &FOUR);
+        for name in ["a", "b", "c", "d"] {
+            let stuck = fixture.dir.path().join(name);
+            std::fs::remove_file(&stuck).unwrap();
+            std::fs::create_dir(&stuck).unwrap();
+            std::fs::write(stuck.join("x"), "x").unwrap();
+        }
+        assert_eq!(fixture.run(5_500).len(), 4);
+        assert_eq!(fixture.db.get_completed_recordings().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn picks_the_longest_matching_mount() {
+        let mounts = ["/", "/mnt/rec", "/mnt", "/mnt/recordings-old"].map(Path::new);
+        let find = |path: &str| longest_mount(Path::new(path), &mounts, false);
+        assert_eq!(find("/mnt/rec/IPTV"), Some(Path::new("/mnt/rec")));
+        assert_eq!(find("/mnt/recordings/IPTV"), Some(Path::new("/mnt")));
+        assert_eq!(find("/mnt/Rec/IPTV"), Some(Path::new("/mnt")));
+        assert_eq!(find("/home/me"), Some(Path::new("/")));
+        assert_eq!(longest_mount(Path::new("/x"), &[], false), None);
+    }
+
+    #[test]
+    fn mount_matching_can_ignore_case_but_keeps_whole_components() {
+        let mounts = ["/", "/Mnt", "/Mnt/Rec"].map(Path::new);
+        let find = |path: &str| longest_mount(Path::new(path), &mounts, true);
+        assert_eq!(find("/mnt/rec"), Some(Path::new("/Mnt/Rec")));
+        assert_eq!(find("/MNT/REC/IPTV"), Some(Path::new("/Mnt/Rec")));
+        assert_eq!(find("/mnt/recordings/IPTV"), Some(Path::new("/Mnt")));
+        assert_eq!(find("/mnt"), Some(Path::new("/Mnt")));
+    }
+
+    #[test]
+    fn paths_without_a_known_mount_are_never_on_the_same_disk() {
+        let mounts = ["/data"].map(Path::new);
+        let same = |a: &str, b: &str| on_same_mount(Path::new(a), Path::new(b), &mounts, false);
+        assert!(same("/data/a", "/data/b"));
+        assert!(!same("/data/a", "/other/b"));
+        assert!(!same("/other/a", "/other/b"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_folder_mounts_match_in_any_case() {
+        let mounts = [r"C:\", r"C:\Rec\"].map(Path::new);
+        let find = |path: &str| longest_mount(Path::new(path), &mounts, PATHS_IGNORE_CASE);
+        assert_eq!(find(r"c:\rec\IPTV"), Some(Path::new(r"C:\Rec\")));
+        assert_eq!(find(r"C:\Recordings"), Some(Path::new(r"C:\")));
+    }
+
+    #[test]
+    fn only_the_first_caller_starts_the_loop() {
+        let flag = AtomicBool::new(false);
+        assert!(claim_once(&flag));
+        assert!(!claim_once(&flag));
+        assert!(!claim_once(&flag));
+    }
 }

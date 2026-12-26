@@ -343,6 +343,7 @@
     "loadingLocalPlaylist": "Cargando lista de reproducción local…",
     "localPlaylistUnreadable": "No se pudo leer el archivo de lista local ({{path}}). Impórtalo de nuevo en Ajustes → Fuentes.",
     "localPlaylistUnknownFile": "archivo desconocido",
+    "emptyProviderReply": "El proveedor devolvió una lista vacía. No se eliminó nada y la app lo intentará de nuevo más tarde.",
     "localImportNeedsReimport": "Esta lista se importó desde un archivo antes de que la app registrara dónde estaba, y sus canales ya no están en caché. Importa el archivo otra vez en Ajustes → Fuentes.",
     "fetchingM3uPlaylist": "Obteniendo lista de reproducción M3U…",
     "fetchingCategories": "Obteniendo categorías…",

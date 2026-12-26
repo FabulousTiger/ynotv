@@ -343,6 +343,7 @@
     "loadingLocalPlaylist": "Duke ngarkuar listën lokale të luajtjes...",
     "localPlaylistUnreadable": "Skedari lokal i listës së luajtjes nuk mund të lexohej ({{path}}). Importojeni përsëri te Cilësimet → Burimet.",
     "localPlaylistUnknownFile": "skedar i panjohur",
+    "emptyProviderReply": "Ofruesi ktheu një listë bosh. Asgjë nuk u fshi dhe aplikacioni do të provojë përsëri më vonë.",
     "localImportNeedsReimport": "Kjo listë u importua nga një skedar përpara se aplikacioni të regjistronte se ku ndodhej, dhe kanalet e saj nuk janë më në memorje të përkohshme. Importojeni skedarin përsëri te Cilësimet → Burimet.",
     "fetchingM3uPlaylist": "Duke marrë listën M3U...",
     "fetchingCategories": "Duke marrë kategoritë...",

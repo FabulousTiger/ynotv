@@ -295,6 +295,8 @@ export interface SyncResult {
   programCount: number;
   epgUrl?: string;
   error?: string;
+  /** The provider answered with nothing for a source that has data. */
+  emptyReply?: boolean;
 }
 
 export interface VodSyncResult {
@@ -322,6 +324,47 @@ export function markSourceDeleted(sourceId: string) {
 
 function isSourceDeleted(sourceId: string): boolean {
   return deletedSourceIds.has(sourceId);
+}
+
+/** The provider answered, but with nothing, for a source that has data: nothing was deleted. */
+class EmptyProviderReplyError extends Error {
+  constructor() {
+    super(i18n.t('common:emptyProviderReply'));
+  }
+}
+
+type ItemCounts = { items: number; categories: number };
+
+/** Throws, before anything is deleted, when a reply is empty but the database has rows. */
+function assertReplyNotEmpty(parsed: ItemCounts, existing: ItemCounts): void {
+  if (parsed.items > 0) return;
+  if (existing.items > 0 || (parsed.categories === 0 && existing.categories > 0)) {
+    throw new EmptyProviderReplyError();
+  }
+}
+
+/** Rows the provider no longer lists. An empty list says nothing about them, so none are stale. */
+function findStaleIds(existingIds: string[], parsedIds: Set<string>): string[] {
+  return parsedIds.size === 0 ? [] : existingIds.filter(id => !parsedIds.has(id));
+}
+
+/** Delete the live rows a native sync no longer lists; returns the channels that remain. */
+async function pruneAfterNativeLiveSync(sourceId: string, result: any): Promise<Channel[]> {
+  const channelIds = new Set<string>(result.parsed_channel_ids || []);
+  const categoryIds = new Set<string>(result.parsed_category_ids || []);
+  const existingChannels = await db.channels.where('source_id').equals(sourceId).toArray();
+  const existingCategories = await db.categories.where('source_id').equals(sourceId).toArray();
+  assertReplyNotEmpty(
+    { items: channelIds.size, categories: categoryIds.size },
+    { items: existingChannels.length, categories: existingCategories.length }
+  );
+
+  const staleChannelIds = findStaleIds(existingChannels.map(c => c.stream_id), channelIds);
+  if (staleChannelIds.length > 0) await bulkOps.deleteChannels(staleChannelIds);
+  const staleCategoryIds = findStaleIds(existingCategories.map(c => c.category_id), categoryIds);
+  if (staleCategoryIds.length > 0) await bulkOps.deleteCategories(staleCategoryIds);
+
+  return existingChannels.filter(c => channelIds.has(c.stream_id)) as Channel[];
 }
 
 // Reference counter for concurrent TMDB matching operations
@@ -2418,6 +2461,8 @@ async function syncSourceInternal(source: Source, onProgress?: (msg: string) => 
   // Try primary URL first
   const result = await _doSyncSourceImpl(source, onProgress, staggerAlignment);
   if (result.success) return result;
+  let lastResult = result;
+  let emptyReply = result.emptyReply;
 
   // A playlist imported from a file has no URL to fall back to: a failure means
   // the file and the copy kept in the app are both unavailable, and rotating to
@@ -2435,6 +2480,8 @@ async function syncSourceInternal(source: Source, onProgress?: (msg: string) => 
 
       const backupSource: Source = { ...source, url: trimmedUrl };
       const backupResult = await _doSyncSourceImpl(backupSource, onProgress, staggerAlignment);
+      lastResult = backupResult;
+      emptyReply ||= backupResult.emptyReply;
 
       if (backupResult.success) {
         // Swap: working backup becomes primary, old primary moves to backup list
@@ -2460,10 +2507,30 @@ async function syncSourceInternal(source: Source, onProgress?: (msg: string) => 
     }
   }
 
+  // Written once every URL has failed: only then is it known whether one of them gave an empty reply.
+  // Don't write error if source was deleted during sync
+  if (!isSourceDeleted(source.id)) {
+    try {
+      // Use bulkOps.updateSourceMeta to preserve existing fields
+      await bulkOps.updateSourceMeta({
+        source_id: source.id,
+        // An empty reply deleted nothing: keep the counts and leave the source stale.
+        ...(emptyReply
+          ? {}
+          : { last_synced: new Date().toISOString(), channel_count: 0, category_count: 0 }),
+        error: lastResult.error,
+      });
+    } catch (dbError) {
+      debugLog(`Failed to write error to sourcesMeta: ${dbError}`, 'sync');
+    }
+  } else {
+    debugLog(`Source ${source.id} was deleted during sync, skipping error write`, 'sync');
+  }
+
   return result;
 }
 
-// Internal sync implementation
+// Internal sync implementation. A failure is only returned: the caller records it.
 async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => void, staggerAlignment = false): Promise<SyncResult> {
   debugLog(`Starting sync for source: ${source.name} (${source.type})`, 'sync');
   onProgress?.(`Starting sync for ${source.name}...`);
@@ -2529,22 +2596,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
           // Process fast deletions natively
           onProgress?.(i18n.t('common:cleaningStaleChannels'));
-          const existingChannels = await db.channels.where('source_id').equals(source.id).toArray();
-          const existingChannelIds = existingChannels.map(c => c.stream_id);
-          const newChannelIdSet = new Set(result.parsed_channel_ids || []);
-          const staleChannelIds = (existingChannelIds as string[]).filter(id => !newChannelIdSet.has(id));
-          if (staleChannelIds.length > 0) {
-            await bulkOps.deleteChannels(staleChannelIds);
-            channels = existingChannels.filter(c => newChannelIdSet.has(c.stream_id)) as Channel[];
-          } else {
-            channels = existingChannels as Channel[];
-          }
-
-          const existingCategories = await db.categories.where('source_id').equals(source.id).toArray();
-          const existingCategoryIds = existingCategories.map(c => c.category_id);
-          const newCategoryIdSet = new Set(result.parsed_category_ids || []);
-          const staleCategoryIds = (existingCategoryIds as string[]).filter(id => !newCategoryIdSet.has(id));
-          if (staleCategoryIds.length > 0) await bulkOps.deleteCategories(staleCategoryIds);
+          channels = await pruneAfterNativeLiveSync(source.id, result);
 
           epgUrl = result.epg_url || undefined;
           nativeChannelsCount = result.parsed_channel_ids?.length || 0;
@@ -2612,28 +2664,14 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
           // Process fast deletions
           onProgress?.(i18n.t('common:cleaningStaleChannels'));
-          const existingChannels = await db.channels.where('source_id').equals(source.id).toArray();
-          const existingChannelIds = existingChannels.map(c => c.stream_id);
-          const newChannelIdSet = new Set(result.parsed_channel_ids || []);
-          const staleChannelIds = (existingChannelIds as string[]).filter(id => !newChannelIdSet.has(id));
-          if (staleChannelIds.length > 0) {
-            await bulkOps.deleteChannels(staleChannelIds);
-            channels = existingChannels.filter(c => newChannelIdSet.has(c.stream_id)) as Channel[];
-          } else {
-            channels = existingChannels as Channel[];
-          }
-
-          const existingCategories = await db.categories.where('source_id').equals(source.id).toArray();
-          const existingCategoryIds = existingCategories.map(c => c.category_id);
-          const newCategoryIdSet = new Set(result.parsed_category_ids || []);
-          const staleCategoryIds = (existingCategoryIds as string[]).filter(id => !newCategoryIdSet.has(id));
-          if (staleCategoryIds.length > 0) await bulkOps.deleteCategories(staleCategoryIds);
+          channels = await pruneAfterNativeLiveSync(source.id, result);
 
           nativeChannelsCount = result.parsed_channel_ids?.length || 0;
           nativeCategoriesCount = result.parsed_category_ids?.length || 0;
           nativeSyncComplete = true;
         }
       } catch (err: any) {
+         if (err instanceof EmptyProviderReplyError) throw err;
          // Tauri v2 rejects with a string, not always an Error — extract the
          // real reason so lock failures aren't logged as "undefined".
          const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : JSON.stringify(err ?? 'unknown error');
@@ -2864,6 +2902,13 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       onProgress?.(i18n.t('common:vodOnlySkipping'));
       channels = [];
       categories = [];
+    } else {
+      assertReplyNotEmpty(
+        { items: channels.length, categories: categories.length },
+        { items: existingChannels.length, categories: existingCategories.length }
+      );
+      // Channels without any category: keep the ones we have.
+      if (categories.length === 0) categories = existingCategories as Category[];
     }
 
     // Apply preserved settings to new data
@@ -3257,30 +3302,13 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
     debugLog(`Sync FAILED for ${source.name}: ${errorMsg}`, 'sync');
     debugLog(`Stack trace: ${errorStack}`, 'sync');
 
-    // Don't write error if source was deleted during sync
-    if (!isSourceDeleted(source.id)) {
-      try {
-        // Use bulkOps.updateSourceMeta to preserve existing fields
-        await bulkOps.updateSourceMeta({
-          source_id: source.id,
-          last_synced: new Date().toISOString(),
-          channel_count: 0,
-          category_count: 0,
-          error: errorMsg,
-        });
-      } catch (dbError) {
-        debugLog(`Failed to write error to sourcesMeta: ${dbError}`, 'sync');
-      }
-    } else {
-      debugLog(`Source ${source.id} was deleted during sync, skipping error write`, 'sync');
-    }
-
     return {
       success: false,
       channelCount: 0,
       categoryCount: 0,
       programCount: 0,
       error: errorMsg,
+      emptyReply: error instanceof EmptyProviderReplyError,
     };
   }
 }
@@ -3556,18 +3584,21 @@ export async function syncVodMovies(
       // 1. Delete stale categories
       const existingCategories = await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'movie']).toArray();
       const existingCategoryIds = existingCategories.map(c => c.category_id);
-      const newCategoryIds = new Set(result.parsed_category_ids || []);
-      const staleCategoryIds = existingCategoryIds.filter(id => !newCategoryIds.has(id));
+      const newCategoryIds = new Set<string>(result.parsed_category_ids || []);
+      const existingMovies = await db.vodMovies.where('source_id').equals(source.id).select(['stream_id']).toArray();
+      const newMovieIds = new Set<string>(result.parsed_content_ids || []);
+      assertReplyNotEmpty(
+        { items: newMovieIds.size, categories: newCategoryIds.size },
+        { items: existingMovies.length, categories: existingCategories.length }
+      );
+      const staleCategoryIds = findStaleIds(existingCategoryIds, newCategoryIds);
       if (staleCategoryIds.length > 0) {
         debugLog(`[Native VOD] Removing ${staleCategoryIds.length} stale movie categories`, 'vod');
         await db.vodCategories.bulkDelete(staleCategoryIds);
       }
 
       // 2. Delete stale movies
-      const existingMovies = await db.vodMovies.where('source_id').equals(source.id).select(['stream_id']).toArray();
-      const existingMovieIds = existingMovies.map(m => m.stream_id);
-      const newMovieIds = new Set(result.parsed_content_ids || []);
-      const staleMovieIds = existingMovieIds.filter(id => !newMovieIds.has(id));
+      const staleMovieIds = findStaleIds(existingMovies.map(m => m.stream_id), newMovieIds);
       if (staleMovieIds.length > 0) {
         debugLog(`[Native VOD] Removing ${staleMovieIds.length} stale movies`, 'vod');
         await db.vodMovies.bulkDelete(staleMovieIds);
@@ -3583,6 +3614,7 @@ export async function syncVodMovies(
       };
 
     } catch (err) {
+      if (err instanceof EmptyProviderReplyError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(`[Native VOD] Rust movies sync failed, falling back to JS: ${msg}`);
       // Fall through to JS legacy logic below
@@ -3615,24 +3647,28 @@ export async function syncVodMovies(
     }
   } catch (err) {
     console.warn('[VOD Movies] Fetch failed, keeping existing data:', err);
-    // If backup URLs are configured, throw so the caller can try backups
-    if (source.backup_urls && source.backup_urls.length > 0) {
-      throw err;
-    }
-    return { count: 0, categoryCount: 0, skipped: true };
-  }
-
-  // Check if fetch returned empty when we have existing data
-  const existingCount = await db.vodMovies.where('source_id').equals(source.id).count();
-  if (movies.length === 0 && existingCount > 0) {
-    console.warn('[VOD Movies] Fetch returned empty but we have existing data, keeping it');
-    return { count: existingCount, categoryCount: 0, skipped: true };
+    // The caller tries the backup URLs, if any, and leaves the source stale
+    throw err;
   }
 
   // Fetch existing categories to preserve user settings (enabled, display_order)
   const existingCategories = await db.vodCategories
     .whereRaw('source_id = ? AND type = ?', [source.id, 'movie'])
     .toArray();
+
+  // Check if fetch returned empty when we have existing data
+  const existingCount = await db.vodMovies.where('source_id').equals(source.id).count();
+  // Stalker titles are loaded on demand, so its reply is the category list, but cached ones still count.
+  const lazy = source.type === 'stalker';
+  assertReplyNotEmpty(
+    { items: lazy ? categories.length : movies.length, categories: categories.length },
+    { items: existingCount, categories: existingCategories.length }
+  );
+  if (movies.length === 0 && existingCount > 0) {
+    console.warn('[VOD Movies] Fetch returned empty but we have existing data, keeping it');
+    return { count: existingCount, categoryCount: 0, skipped: true };
+  }
+
   const existingCategorySettings = new Map(existingCategories.map(c => [
     c.category_id, 
     { enabled: c.enabled, display_order: c.display_order }
@@ -3686,8 +3722,8 @@ export async function syncVodMovies(
 
   // Replace categories atomically (delete old, insert new)
   // Use whereRaw for SQL-level filtering instead of loading all into memory
-  await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'movie']).delete();
   if (vodCategories.length > 0) {
+    await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'movie']).delete();
     await db.vodCategories.bulkPut(vodCategories);
   }
 
@@ -3781,18 +3817,21 @@ export async function syncVodSeries(
       // 1. Delete stale categories
       const existingCategories = await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'series']).toArray();
       const existingCategoryIds = existingCategories.map(c => c.category_id);
-      const newCategoryIds = new Set(result.parsed_category_ids || []);
-      const staleCategoryIds = existingCategoryIds.filter(id => !newCategoryIds.has(id));
+      const newCategoryIds = new Set<string>(result.parsed_category_ids || []);
+      const existingSeries = await db.vodSeries.where('source_id').equals(source.id).select(['series_id']).toArray();
+      const newSeriesIds = new Set<string>(result.parsed_content_ids || []);
+      assertReplyNotEmpty(
+        { items: newSeriesIds.size, categories: newCategoryIds.size },
+        { items: existingSeries.length, categories: existingCategories.length }
+      );
+      const staleCategoryIds = findStaleIds(existingCategoryIds, newCategoryIds);
       if (staleCategoryIds.length > 0) {
         debugLog(`[Native VOD] Removing ${staleCategoryIds.length} stale series categories`, 'vod');
         await db.vodCategories.bulkDelete(staleCategoryIds);
       }
 
       // 2. Delete stale series
-      const existingSeries = await db.vodSeries.where('source_id').equals(source.id).select(['series_id']).toArray();
-      const existingSeriesIds = existingSeries.map(s => s.series_id);
-      const newSeriesIds = new Set(result.parsed_content_ids || []);
-      const staleSeriesIds = existingSeriesIds.filter(id => !newSeriesIds.has(id));
+      const staleSeriesIds = findStaleIds(existingSeries.map(s => s.series_id), newSeriesIds);
       if (staleSeriesIds.length > 0) {
         debugLog(`[Native VOD] Removing ${staleSeriesIds.length} stale series`, 'vod');
         await db.vodSeries.bulkDelete(staleSeriesIds);
@@ -3808,6 +3847,7 @@ export async function syncVodSeries(
       };
 
     } catch (err) {
+      if (err instanceof EmptyProviderReplyError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(`[Native VOD] Rust series sync failed, falling back to JS: ${msg}`);
       // Fall through to JS legacy logic below
@@ -3842,24 +3882,28 @@ export async function syncVodSeries(
     }
   } catch (err) {
     console.warn('[VOD Series] Fetch failed, keeping existing data:', err);
-    // If backup URLs are configured, throw so the caller can try backups
-    if (source.backup_urls && source.backup_urls.length > 0) {
-      throw err;
-    }
-    return { count: 0, categoryCount: 0, skipped: true };
-  }
-
-  // Check if fetch returned empty when we have existing data
-  const existingCount = await db.vodSeries.where('source_id').equals(source.id).count();
-  if (series.length === 0 && existingCount > 0) {
-    console.warn('[VOD Series] Fetch returned empty but we have existing data, keeping it');
-    return { count: existingCount, categoryCount: 0, skipped: true };
+    // The caller tries the backup URLs, if any, and leaves the source stale
+    throw err;
   }
 
   // Fetch existing categories to preserve user settings (enabled, display_order)
   const existingSeriesCategories = await db.vodCategories
     .whereRaw('source_id = ? AND type = ?', [source.id, 'series'])
     .toArray();
+
+  // Check if fetch returned empty when we have existing data
+  const existingCount = await db.vodSeries.where('source_id').equals(source.id).count();
+  // Stalker titles are loaded on demand, so its reply is the category list, but cached ones still count.
+  const lazy = source.type === 'stalker';
+  assertReplyNotEmpty(
+    { items: lazy ? categories.length : series.length, categories: categories.length },
+    { items: existingCount, categories: existingSeriesCategories.length }
+  );
+  if (series.length === 0 && existingCount > 0) {
+    console.warn('[VOD Series] Fetch returned empty but we have existing data, keeping it');
+    return { count: existingCount, categoryCount: 0, skipped: true };
+  }
+
   const existingSeriesCategorySettings = new Map(existingSeriesCategories.map(c => [
     c.category_id, 
     { enabled: c.enabled, display_order: c.display_order }
@@ -3909,8 +3953,8 @@ export async function syncVodSeries(
 
   // Replace categories atomically (delete old, insert new)
   // Use whereRaw to delete only series categories for this source directly in SQL
-  await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'series']).delete();
   if (vodCategories.length > 0) {
+    await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'series']).delete();
     await db.vodCategories.bulkPut(vodCategories);
   }
 
@@ -4029,14 +4073,17 @@ export async function syncSeriesEpisodes(source: Source, seriesId: string): Prom
       if (seasons.length === 0 && series && series.direct_url) {
         const parts = series.direct_url.split(':');
         const cmd = parts.slice(2).join(':');
-        if (cmd) {
+        const fallbackId = `${seriesId}_ep_1`;
+        // An empty reply says nothing about cached real episodes: keep those, or storing this one prunes them.
+        const cached = await db.vodEpisodes.where('series_id').equals(seriesId).toArray();
+        if (cmd && cached.every(e => e.id === fallbackId)) {
           console.log(`[Sync episodes] Creating dummy single-video season for series ${seriesId} with cmd: ${cmd}`);
           seasons = [{
             id: '1',
             name: 'Season 1',
             season_number: 1,
             episodes: [{
-              id: `${seriesId}_ep_1`,
+              id: fallbackId,
               title: series.title || series.name || 'Play',
               episode_num: 1,
               season_num: 1,
@@ -4313,10 +4360,15 @@ async function _doSyncVodForSource(source: Source): Promise<VodSyncResult> {
       console.log('[VOD Sync] Created shared StalkerClient for token reuse');
     }
 
-    const [moviesResult, seriesResult] = await Promise.all([
+    // Let both finish before failing, so neither keeps writing after this returns.
+    const [movies, series] = await Promise.allSettled([
       syncVodMovies(source, sharedClient),
       syncVodSeries(source, sharedClient),
     ]);
+    if (movies.status === 'rejected') throw movies.reason;
+    if (series.status === 'rejected') throw series.reason;
+    const moviesResult = movies.value;
+    const seriesResult = series.value;
 
     await bulkOps.updateSourceMeta({
       source_id: source.id,

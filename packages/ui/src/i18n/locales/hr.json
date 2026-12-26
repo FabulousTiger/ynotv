@@ -343,6 +343,7 @@
     "loadingLocalPlaylist": "Učitavanje lokalne playliste...",
     "localPlaylistUnreadable": "Lokalna datoteka playliste nije se mogla pročitati ({{path}}). Uvezite je ponovno u Postavke → Izvori.",
     "localPlaylistUnknownFile": "nepoznata datoteka",
+    "emptyProviderReply": "Pružatelj je vratio prazan popis. Ništa nije izbrisano, a aplikacija će pokušati ponovno kasnije.",
     "localImportNeedsReimport": "Ova je playlista uvezena iz datoteke prije nego što je aplikacija zapisala gdje se nalazi, a njezini kanali više nisu u predmemoriji. Uvezite datoteku ponovno u Postavke → Izvori.",
     "fetchingM3uPlaylist": "Preuzimanje M3U playliste...",
     "fetchingCategories": "Preuzimanje kategorija...",

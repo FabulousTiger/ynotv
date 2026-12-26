@@ -343,6 +343,7 @@
     "loadingLocalPlaylist": "Yerel oynatma listesi yükleniyor…",
     "localPlaylistUnreadable": "Yerel oynatma listesi dosyası okunamadı ({{path}}). Ayarlar → Kaynaklar altından yeniden içe aktarın.",
     "localPlaylistUnknownFile": "bilinmeyen dosya",
+    "emptyProviderReply": "Sağlayıcı boş bir liste döndürdü. Hiçbir şey silinmedi; uygulama daha sonra yeniden deneyecek.",
     "localImportNeedsReimport": "Bu liste, uygulama yerini kaydetmeden önce bir dosyadan içe aktarılmış ve kanalları artık önbellekte değil. Dosyayı Ayarlar → Kaynaklar altından yeniden içe aktarın.",
     "fetchingM3uPlaylist": "M3U oynatma listesi alınıyor…",
     "fetchingCategories": "Kategoriler alınıyor…",

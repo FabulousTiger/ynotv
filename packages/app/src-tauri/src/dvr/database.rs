@@ -31,6 +31,12 @@ impl CustomizeConnection<rusqlite::Connection, rusqlite::Error> for BusyTimeoutC
     }
 }
 
+/// Days to keep recordings. "Keep indefinitely" is stored as the text `null`;
+/// that and anything else that is not a positive number means no limit.
+fn parse_keep_days(value: &str) -> Option<i32> {
+    value.trim().parse().ok().filter(|days| *days > 0)
+}
+
 /// Database connection pool for DVR operations
 #[derive(Clone)]
 pub struct DvrDatabase {
@@ -78,6 +84,15 @@ impl DvrDatabase {
 
         info!("DVR database initialized successfully");
         Ok(db)
+    }
+
+    /// Database at `path` without a Tauri app, for tests.
+    #[cfg(test)]
+    pub(crate) fn open_for_test(path: &std::path::Path) -> Self {
+        let pool = Pool::new(SqliteConnectionManager::file(path)).expect("pool");
+        let db = Self { pool };
+        db.initialize_schema().expect("schema");
+        db
     }
 
     /// Get a connection from the pool
@@ -1014,9 +1029,8 @@ impl DvrDatabase {
             match key.as_str() {
                 "storage_path" => settings.storage_path = value,
                 "max_disk_usage_percent" => {
-                    if let Ok(v) = value.parse() {
-                        settings.max_disk_usage_percent = v;
-                    }
+                    // Unreadable means no limit, so cleanup deletes nothing.
+                    settings.max_disk_usage_percent = value.parse().unwrap_or(100);
                 }
                 "auto_cleanup_enabled" => {
                     settings.auto_cleanup_enabled = value == "true" || value == "1";
@@ -1032,9 +1046,7 @@ impl DvrDatabase {
                     }
                 }
                 "keep_recordings_days" => {
-                    if let Ok(v) = value.parse() {
-                        settings.keep_recordings_days = Some(v);
-                    }
+                    settings.keep_recordings_days = parse_keep_days(&value);
                 }
                 "auto_convert_format" => {
                     settings.auto_convert_format = value;
@@ -1486,6 +1498,35 @@ impl DvrDatabase {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keep_days_without_a_positive_number_means_no_limit() {
+        for stored in ["null", "", "none", "\"null\"", "abc", "30.5", "0", "-1", "99999999999"] {
+            assert_eq!(parse_keep_days(stored), None, "stored value {stored:?}");
+        }
+        assert_eq!(parse_keep_days("30"), Some(30));
+        assert_eq!(parse_keep_days(" 7 "), Some(7));
+    }
+
+    #[test]
+    fn stored_keep_indefinitely_is_read_back_as_no_limit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = DvrDatabase::open_for_test(&dir.path().join("test.db"));
+        assert_eq!(db.get_settings().unwrap().keep_recordings_days, Some(30));
+
+        db.get_conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO dvr_settings (key, value)
+                 VALUES ('keep_recordings_days', 'null'), ('max_disk_usage_percent', 'NaN')",
+                [],
+            )
+            .unwrap();
+
+        let settings = db.get_settings().unwrap();
+        assert_eq!(settings.keep_recordings_days, None);
+        assert_eq!(settings.max_disk_usage_percent, 100);
+    }
 
     // Regression test for the EPG insert busy_timeout leak. r2d2's
     // on_acquire customizer only runs when a connection is first CREATED, so

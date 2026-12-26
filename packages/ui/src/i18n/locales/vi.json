@@ -406,6 +406,7 @@
     "loadingLocalPlaylist": "Đang tải danh sách phát cục bộ...",
     "localPlaylistUnreadable": "Không đọc được tệp danh sách cục bộ ({{path}}). Hãy nhập lại trong Cài đặt → Nguồn.",
     "localPlaylistUnknownFile": "tệp không xác định",
+    "emptyProviderReply": "Nhà cung cấp trả về danh sách trống. Không có gì bị xóa và ứng dụng sẽ thử lại sau.",
     "localImportNeedsReimport": "Danh sách này được nhập từ một tệp trước khi ứng dụng ghi nhớ vị trí của nó, và các kênh của nó không còn trong bộ nhớ đệm. Hãy nhập lại tệp trong Cài đặt → Nguồn.",
     "fetchingM3uPlaylist": "Đang tải danh sách phát M3U...",
     "fetchingCategories": "Đang tải các danh mục...",

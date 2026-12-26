@@ -355,6 +355,7 @@
     "loadingLocalPlaylist": "Loading local playlist...",
     "localPlaylistUnreadable": "The local playlist file could not be read ({{path}}). Import it again under Settings → Sources.",
     "localPlaylistUnknownFile": "unknown file",
+    "emptyProviderReply": "The provider returned an empty list. Nothing was deleted, and the app will try again later.",
     "localImportNeedsReimport": "This playlist was imported from a file before the app recorded where it was, and its channels are no longer cached. Import the file again under Settings → Sources.",
     "fetchingM3uPlaylist": "Fetching M3U playlist...",
     "fetchingCategories": "Fetching categories...",

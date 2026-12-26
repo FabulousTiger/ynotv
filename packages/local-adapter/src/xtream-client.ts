@@ -325,6 +325,26 @@ export class XtreamClient {
     return [data] as T[];
   }
 
+  /**
+   * The rows of a list reply: an array, an object keyed by index, or one bare row.
+   * Throws when a row has no usable ID (an envelope like `{"data":[]}`, an error page):
+   * mapped, it would become a fake item, and a sync would delete every real one.
+   */
+  private parseRows<T>(data: any, idField: keyof T & string): T[] {
+    const keys = data && typeof data === 'object' && !Array.isArray(data) ? Object.keys(data) : [];
+    const rows = keys.length > 0 && keys.every(key => /^\d+$/.test(key))
+      ? (Object.values(data) as T[])
+      : this.ensureArray<T>(data);
+
+    for (const row of rows) {
+      const id: unknown = row?.[idField];
+      if (!(typeof id === 'string' ? id.trim() !== '' : Number.isFinite(id))) {
+        throw new Error(`Unexpected reply from the provider: an entry has no ${idField}`);
+      }
+    }
+    return rows;
+  }
+
   // ===========================================================================
   // Live TV
   // ===========================================================================
@@ -332,7 +352,7 @@ export class XtreamClient {
   async getLiveCategories(): Promise<Category[]> {
     const url = this.buildApiUrl('get_live_categories');
     const rawData = await this.fetchJson<any>(url);
-    const data = this.ensureArray<XtreamCategory>(rawData);
+    const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
     return data.map((cat, index) => ({
       category_id: `${this.sourceId}_${cat.category_id}`,
@@ -351,7 +371,7 @@ export class XtreamClient {
     }
 
     const rawData = await this.fetchJson<any>(url);
-    const data = this.ensureArray<XtreamStream>(rawData);
+    const data = this.parseRows<XtreamStream>(rawData, 'stream_id');
 
     return data.map((stream, index) => ({
       stream_id: `${this.sourceId}_${stream.stream_id}`,
@@ -374,7 +394,7 @@ export class XtreamClient {
   async getVodCategories(): Promise<Category[]> {
     const url = this.buildApiUrl('get_vod_categories');
     const rawData = await this.fetchJson<any>(url);
-    const data = this.ensureArray<XtreamCategory>(rawData);
+    const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
     return data.map((cat, index) => ({
       category_id: `${this.sourceId}_vod_${cat.category_id}`,
@@ -392,7 +412,7 @@ export class XtreamClient {
     }
 
     const rawData = await this.fetchJson<any>(url);
-    const data = this.ensureArray<XtreamVodStream>(rawData);
+    const data = this.parseRows<XtreamVodStream>(rawData, 'stream_id');
 
     return data.map(vod => ({
       stream_id: `${this.sourceId}_${vod.stream_id}`,
@@ -456,7 +476,7 @@ export class XtreamClient {
   async getSeriesCategories(): Promise<Category[]> {
     const url = this.buildApiUrl('get_series_categories');
     const rawData = await this.fetchJson<any>(url);
-    const data = this.ensureArray<XtreamCategory>(rawData);
+    const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
     return data.map((cat, index) => ({
       category_id: `${this.sourceId}_series_${cat.category_id}`,
@@ -474,7 +494,7 @@ export class XtreamClient {
     }
 
     const rawData = await this.fetchJson<any>(url);
-    const data = this.ensureArray<XtreamSeries>(rawData);
+    const data = this.parseRows<XtreamSeries>(rawData, 'series_id');
 
     return data.map(series => ({
       series_id: `${this.sourceId}_${series.series_id}`,
@@ -558,7 +578,7 @@ export class XtreamClient {
     // Episodes are grouped by season number
     const seasons: Season[] = [];
     for (const [seasonNum, episodes] of Object.entries(rawData.episodes)) {
-      const seasonEpisodes = this.ensureArray<XtreamEpisode>(episodes).map(ep => ({
+      const seasonEpisodes = this.parseRows<XtreamEpisode>(episodes, 'id').map(ep => ({
         id: `${this.sourceId}_${ep.id}`,
         title: ep.title,
         episode_num: ep.episode_num,

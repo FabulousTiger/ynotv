@@ -343,6 +343,7 @@
     "loadingLocalPlaylist": "Helyi lejátszási lista betöltése...",
     "localPlaylistUnreadable": "A helyi lejátszási lista fájlja nem olvasható ({{path}}). Importálja újra a Beállítások → Források alatt.",
     "localPlaylistUnknownFile": "ismeretlen fájl",
+    "emptyProviderReply": "A szolgáltató üres listát adott vissza. Semmi sem lett törölve, az alkalmazás később újra megpróbálja.",
     "localImportNeedsReimport": "Ezt a listát még azelőtt importálták fájlból, hogy az alkalmazás rögzítette volna a helyét, és a csatornái már nincsenek gyorsítótárban. Importálja újra a fájlt a Beállítások → Források alatt.",
     "fetchingM3uPlaylist": "M3U lejátszási lista letöltése...",
     "fetchingCategories": "Kategóriák letöltése...",

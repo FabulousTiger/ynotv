@@ -343,6 +343,7 @@
     "loadingLocalPlaylist": "正在加载本地播放列表...",
     "localPlaylistUnreadable": "无法读取本地播放列表文件（{{path}}）。请在“设置 → 源”中重新导入它。",
     "localPlaylistUnknownFile": "未知文件",
+    "emptyProviderReply": "提供商返回了空列表。未删除任何内容，应用稍后会重试。",
     "localImportNeedsReimport": "此列表在应用记录其位置之前就从文件导入，而其频道已不在缓存中。请在“设置 → 源”中重新导入该文件。",
     "fetchingM3uPlaylist": "正在获取 M3U 播放列表...",
     "fetchingCategories": "正在获取分类...",

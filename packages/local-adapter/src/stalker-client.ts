@@ -1388,6 +1388,7 @@ export class StalkerClient {
         await this.ensureToken();
         let categories: StalkerGenre[] = [];
         let isFallback = false;
+        let seriesFailed = false;
 
         // Try type='series' first for series categories
         try {
@@ -1395,6 +1396,7 @@ export class StalkerClient {
             categories = this.safeJsonList<StalkerGenre>(rawData);
             console.log(`[Stalker] Fetched ${categories.length} raw series categories`);
         } catch (err) {
+            seriesFailed = true;
             console.warn('[Stalker] Failed to fetch series categories (type=series), will try falling back to VOD categories:', err);
         }
 
@@ -1409,6 +1411,8 @@ export class StalkerClient {
                 console.log(`[Stalker] Fetched ${categories.length} VOD categories as fallback for series`);
             } catch (err) {
                 console.error('[Stalker] Failed to fetch VOD categories as fallback for series:', err);
+                // Neither request was answered: a failure, not a portal without series
+                if (seriesFailed) throw err;
             }
         }
 
