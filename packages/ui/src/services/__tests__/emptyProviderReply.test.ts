@@ -522,6 +522,16 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(tables.channels[0]).toMatchObject({ name: 'a', is_favorite: 1, enabled: 0 });
   });
 
+  it.each([503, 200])('login error HTTP %i preserves counts', async status => {
+    raw.replies = rows;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.startsWith('http://backup')) throw new Error('offline');
+      return { status, ok: status === 200, json: async () => ({ user_info: {} }) };
+    });
+    await syncSource(source('xtream', { backup_urls: ['http://backup'] }));
+    expect(metaUpdates).toEqual([{ source_id: 'src', error: expect.any(String) }]);
+  });
+
   it('mixed VOD lists keep their valid rows and delete nothing', async () => {
     raw.replies = {
       ...rows,

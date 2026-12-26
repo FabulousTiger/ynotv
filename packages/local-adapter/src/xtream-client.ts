@@ -161,12 +161,16 @@ export class XtreamClient {
     return promise;
   }
 
+  private replyError(message: string) {
+    return Object.assign(new Error(`${UNEXPECTED_REPLY}: ${message}`), { receivedReply: true });
+  }
+
   /** An HTML page or a cut-off body is an unexpected reply, not an unreachable provider. */
   private async parseJson<T>(read: () => T | Promise<T>): Promise<T> {
     try {
       return await read();
     } catch (e) {
-      throw new Error(`${UNEXPECTED_REPLY}: ${e instanceof Error ? e.message : e}`);
+      throw this.replyError(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -186,15 +190,14 @@ export class XtreamClient {
         });
         console.log('[Xtream] Response status:', response.status);
         if (!response.ok || response.status === 206) {
-          const text = await response.text();
-          console.error('[Xtream] Error response body:', text);
-          throw new Error(`Xtream API error: ${response.status} ${response.statusText}`);
+          throw this.replyError(`Xtream API error: ${response.status} ${response.statusText}`);
         }
         const json = await this.parseJson<any>(() => response.json());
         console.log('[Xtream] Success, data length:', JSON.stringify(json).length);
         return json;
       } catch (e: any) {
         console.error('[Xtream] Tauri fetch failed:', e);
+        if (e?.receivedReply) throw e;
         throw new Error(`Tauri fetch failed: ${e.message || e}`);
       }
     }
@@ -206,7 +209,7 @@ export class XtreamClient {
         throw new Error(result.error || 'Fetch failed');
       }
       if (!result.data.ok || result.data.status === 206) {
-        throw new Error(`Xtream API error: ${result.data.status} ${result.data.statusText}`);
+        throw this.replyError(`Xtream API error: ${result.data.status} ${result.data.statusText}`);
       }
       const { text } = result.data;
       return this.parseJson<T>(() => JSON.parse(text));
@@ -215,7 +218,7 @@ export class XtreamClient {
     // Fallback to regular fetch (works in Node.js or when CORS is not an issue)
     const response = await fetch(url, { headers });
     if (!response.ok || response.status === 206) {
-      throw new Error(`Xtream API error: ${response.status} ${response.statusText}`);
+      throw this.replyError(`Xtream API error: ${response.status} ${response.statusText}`);
     }
     return this.parseJson<T>(() => response.json());
   }
@@ -233,7 +236,7 @@ export class XtreamClient {
         throw new Error(result.error || 'Fetch failed');
       }
       if (!result.data.ok || result.data.status === 206) {
-        throw new Error(`Xtream API error: ${result.data.status} ${result.data.statusText}`);
+        throw this.replyError(`Xtream API error: ${result.data.status} ${result.data.statusText}`);
       }
       return result.data.text;
     }
@@ -267,16 +270,17 @@ export class XtreamClient {
     return this.fetchJson<XtreamAuthResponse>(url);
   }
 
-  async testConnection(): Promise<{ success: boolean; error?: string; info?: XtreamAuthResponse }> {
+  async testConnection(): Promise<{ success: boolean; error?: string; receivedReply?: boolean; info?: XtreamAuthResponse }> {
     try {
       const info = await this.authenticate();
-      if (!info?.user_info) throw new Error(`${UNEXPECTED_REPLY}: no user_info`);
+      if (!info?.user_info) throw this.replyError('no user_info');
       if (info.user_info.auth !== 1) {
-        return { success: false, error: 'Authentication failed' };
+        return { success: false, receivedReply: true, error: 'Authentication failed' };
       }
       return { success: true, info };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+      return { success: false, receivedReply: (error as any)?.receivedReply === true,
+        error: error instanceof Error ? error.message : 'Unknown error' };
     }
   }
 

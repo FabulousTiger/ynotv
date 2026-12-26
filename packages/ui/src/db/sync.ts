@@ -335,7 +335,7 @@ class EmptyProviderReplyError extends Error {
 
 /** The provider client could not use the reply. By message: a failed connection test passes on only that. */
 function isUnexpectedReply(error: unknown): boolean {
-  return error instanceof Error && error.message.includes('Unexpected reply from the provider');
+  return error instanceof Error && ('receivedReply' in error || error.message.includes('Unexpected reply from the provider'));
 }
 
 /** Set by the provider clients on a list with rows missing: what it does not list may still exist. */
@@ -2812,6 +2812,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       const connTest = await client.testConnection();
       if (!connTest.success) {
         debugLog(`Connection test failed: ${connTest.error}`, 'sync');
+        if (connTest.receivedReply) throw new EmptyProviderReplyError();
         throw new Error(translateNativeError(connTest.error) || i18n.t('common:connectionFailed'));
       }
       debugLog('Connection test passed', 'sync');
