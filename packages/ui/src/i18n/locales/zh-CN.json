@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "可能的语言：{{tag}}",
     "noStreamsInLanguage": "所选语言没有直播源",
     "streamCopies": "另有 {{count}} 个副本",
+    "streamingOnly": "仅限流媒体",
     "streamShowAll": "显示全部（还有 {{count}} 个）",
     "toggleFavoriteTeam": "最爱球队",
     "noTeamsPlayingToday": "您今天没有收藏球队比赛。请查看下方的即将进行赛程！",

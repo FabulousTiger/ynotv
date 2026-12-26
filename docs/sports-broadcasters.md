@@ -3,13 +3,28 @@
 The sports tab suggests channels for a match in this order:
 
 1. The channel named in the external TV listing for that match. Listings come from FotMob's public `/tv-guide/no`, `/tv-guide/se`, `/tv-guide/da` and `/tv-guide/gb` pages, read from the page's JSON-LD `BroadcastEvent.publishedOn` data. Denmark is `/tv-guide/da`: `/tv-guide/dk` only redirects there, and the app keeps the country code `dk`. The app never uses FotMob's `/api/`. Listings are cached for 6 hours. The countries are fetched in parallel, and each one fails on its own without stopping the others. A failed fetch is retried after 20 minutes, and the last good copy is kept until then.
-2. Other channels of the listed broadcaster, and channels whose guide entry around kick-off names both teams. Guide times include the provider and channel timeshift and the user's title overrides.
-3. The competition's default rights holder in each country (the table below), when no listing is found.
-4. Channel names that contain both teams, then the old name search.
+2. Channels whose guide entry around kick-off names both teams (guide times include the provider and channel timeshift and the user's title overrides), then channels whose own name states the match.
+3. The channels a provider named after one of the two clubs ("Club channels" below), as a suggestion.
+4. Other channels of the listed broadcaster.
+5. The competition's default rights holder in each country (the table below), when no listing is found.
+6. The old name search.
 
 Norway comes first, then Sweden and Denmark, then the UK.
 
 For football, the app also reads the English-speaking countries' guides: `/tv-guide/us`, `/ca`, `/au`, `/nz`, `/ie` and `/za` (all checked on 23 December 2026 and listing every Premier League match of 26 December; Ireland lists only some matches, and South Africa names DStv Now alone for some). When FotMob has no US listing for a match, ESPN's US broadcast names for it (`USA Net`, `Peacock`) count as the US listing. Channels from these countries rank after the user's own countries when no language filter is set, so the order without a filter stays Norway, Scandinavia, the UK, then the rest.
+
+## What a listing proves
+
+- `Sky Sports+` and `Sky Sports+ app` are Sky's stream, which carries up to ten EFL matches at once. Only `Sky Sports+ HD`, or the football guide showing the match live, points to the TV channel. `NOW` is a stream too. The match card shows these names with `(streaming only)`.
+- A channel that one guide names for two different matches starting within 90 minutes of each other proves neither, however the guide spells it, so it is only a suggestion (`TV GB, several matches: ...`). Goals shows and multi-match programmes do not count as a second match.
+
+## Club channels
+
+Some providers have one channel per club, with the league in the prefix or category (`LEAGUE2X: EXAMPLE TOWN`). `clubChannels.ts` suggests the home and the away club's channel when the rest of the name is exactly the club and the league belongs to the club's country. With only a word such as `FOOTBALL`, the country has to be named too. Radio, replay, 24/7, women's, youth and other sports' channels are left out, and so are a fixture that ends in the club (`EFL: Alpha - Example Town`) and a club channel whose own guide names another match. They are listed under `Might show it`.
+
+## Channels named after the match
+
+`SVC 04: 15:00 Alpha vs Beta 26/12` is fetched from the channel list with every known spelling of both teams (`Utd` is `United`; `Swansea` or `Stoke` alone is enough, a city shared by two clubs such as `Bristol` is not), so it does not depend on the plain name search, and the usual limit of 15 never drops it. It ranks above club channels and above other channels of a listed broadcaster. A date in the name (`26/12`, `26.12`, `12-26-2026`) has to be within a day of kick-off; scores, versions and times are not read as dates. Without a date, `Beta vs Alpha` is taken as the return fixture. Women's and youth matches, highlights, replays, studio and goals shows are rejected.
 
 ## Broadcasters per country
 
@@ -44,7 +59,7 @@ English-speaking countries
 
 Some providers offer only event slots for a broadcaster. These slots are suggested only when the channel name or guide names both teams.
 
-A broadcaster of these countries only claims channels that carry a country label (`NZ: SKY SPORT 1`), so an unlabelled `4K: SKY SPORT` stays with the UK. Listing names for apps (`NBC Sports app`, `... online`) and streaming services of TV companies (ESPN+, Paramount+, Fox One, TSN+, Sportsnet+) match no channel family; only a channel named exactly as listed counts. FotMob's 26 December 2026 Championship listings for the US name Paramount+ alone for 5 of 7 matches, so the Championship has no US default row. Each of these countries keeps up to 80 of its own broadcaster channels, the listed ones first, apart from the usual cap of 600, so UK and Norwegian lookalikes cannot crowd them out.
+A broadcaster of these countries only claims channels that carry a country label (`NZ: SKY SPORT 1`), so an unlabelled `4K: SKY SPORT` stays with the UK. Listing names for apps (`NBC Sports app`, `... online`) and streaming services of TV companies (ESPN+, Paramount+, Fox One, TSN+, Sportsnet+) match no channel family and never make a TV channel count as listed, not even one with the same name. FotMob's 26 December 2026 Championship listings for the US name Paramount+ alone for 5 of 7 matches, so the Championship has no US default row. Each of these countries keeps up to 80 of its own broadcaster channels, the listed ones first, apart from the usual cap of 600, so UK and Norwegian lookalikes cannot crowd them out.
 
 Listing names that differ from the channel name are mapped: `V Ultra HD` and `Viasat Ultra HD` to `V Sport Ultra`, and `V Sport Football` to `V Fotboll`. A name listed in more than one country (`V Sport 1`) counts as listed in each of them.
 
@@ -175,7 +190,7 @@ There is no settings screen for it yet.
 
 `channelLabels.ts` reads each provider label before it is compared:
 
-- The country comes from the name prefix (`NO:`, `NO|`, `|NO|`, `[NO]`, `NO V SPORT 1` when the category says NO, `AU (STAN 46) |`), else the category head (`NO| NORWAY`), else the EPG id's ending (`vsportultra.no`). Service prefixes such as `VIP:`, `GOLD:`, `NOW:`, `PRIME:` and `4K:` are dropped and the category decides. When name and category use the same head code, the category's meaning wins (`UK|` for Ukraine).
+- The country comes from the name prefix (`NO:`, `NO|`, `|NO|`, `[NO]`, `NO V SPORT 1` when the category says NO, `AU (STAN 46) |`), else the category head (`NO| NORWAY`), else the EPG id's ending (`vsportultra.no`). `SKY SPORT ...` with a UK label is Sky Sports, `VIAPLAY TV3 MAX` and `TV 3 +` in the Nordic countries are TV3 Max and TV3+, and `SKY SPORTS 1` with a UHD tag is Sky Sports UHD 1. Service prefixes such as `VIP:`, `GOLD:`, `NOW:`, `PRIME:` and `4K:` are dropped and the category decides. When name and category use the same head code, the category's meaning wins (`UK|` for Ukraine).
 - Quality tags are removed, including superscript ones (`ᴴᴰ`, `ᴿᴬᵂ`, `ⱽᴵᴾ`, `³⁸⁴⁰ᴾ`, `ʰᵉᵛᶜ`). Copies of one channel in one country become one row, the best copy first (FHD, HD, RAW, UHD, plain, SD; HEVC and backup copies lower), with the number of other copies kept.
 - Separator rows (`##### NORWAY #####`), empty event slots (`:Arena NO 87`, `NO EVENT STREAMING`), finished events (`End |`, `ENDED |`) and film, series, 24/7, replay, radio and kids categories are never suggested.
 - Event channels (PPV/EVENT categories, or a date in the name) count only when their name or EPG names both teams, and only if a date in the name is within a day of kick-off. A broadcaster's channels for another sport (`V Sport Golf`) do not count as that broadcaster's football.

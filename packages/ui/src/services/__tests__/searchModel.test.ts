@@ -218,3 +218,22 @@ it('Play best picks the best alive row of the first group that has one', () => {
   expect(bestPlayableRow([showing, might])?.channel.stream_id).toBe('hd');
   expect(bestPlayableRow([showing])).toBeUndefined();
 });
+
+// Review 2026-12-26: open copies closed when a probe made another copy the station's lead row.
+it('keeps the key of a station when another copy becomes its best row', () => {
+  const copies = (probed?: string) => ['a', 'b'].map((id) => named(id, 'UK: Sky Sports F1 HD', undefined, id === probed ? { height: 1080 } : { status: 'dead' }));
+  const [before] = collapseStations(copies('a'));
+  const [after] = collapseStations(copies('b'));
+  expect([before.row.channel.stream_id, after.row.channel.stream_id]).toEqual(['a', 'b']);
+  expect(before.key).toBeTruthy();
+  expect(after.key).toBe(before.key);
+});
+
+it('shows the copies of one club channel as one station, whatever league prefix they have', () => {
+  const club = (id: string, name: string, matchReason: string) => ({ ...named(id, name), matchReason });
+  const stations = collapseStations([
+    club('a', 'EFL: MILLWALL FHD', 'Club channel: Millwall'), club('b', 'CHAMPIONSHIP: MILLWALL FC HD', 'Club channel: Millwall'),
+    club('c', 'EFL: SWANSEA', 'Club channel: Swansea City'),
+  ]);
+  expect(stations.map((s) => [s.row, ...s.variants].map((r) => r.channel.stream_id))).toEqual([['a', 'b'], ['c']]);
+});

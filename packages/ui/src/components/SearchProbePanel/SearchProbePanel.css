@@ -302,6 +302,10 @@
   opacity: 0.85;
 }
 
+.spp-show-copies {
+  margin: 0.15rem 0 0.35rem 1.5rem;
+}
+
 .spp-row-main {
   position: relative;
   display: grid;

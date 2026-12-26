@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "اللغة المرجحة: {{tag}}",
     "noStreamsInLanguage": "لا توجد بثوث باللغات المختارة",
     "streamCopies": "{{count}} نسخ أخرى",
+    "streamingOnly": "بث عبر الإنترنت فقط",
     "streamShowAll": "عرض الكل ({{count}} أخرى)",
     "toggleFavoriteTeam": "الفريق المفضل",
     "noTeamsPlayingToday": "لا يلعب أي من فرقك المفضلة اليوم. تحقق من الجداول القادمة أدناه!",

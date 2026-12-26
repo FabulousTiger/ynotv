@@ -89,6 +89,47 @@ describe('guideChannelFor', () => {
   });
 });
 
+describe('Nordic football channels', () => {
+  const siteOf = (name: string, epg_channel_id?: string) => {
+    const def = guideChannelFor({ stream_id: name, name, epg_channel_id })?.def;
+    return def && `${def.source}:${def.siteId}`;
+  };
+
+  it('knows TV3+, TV3 Max, See, V Sport Ultra, V Sport Live and TV4 Fotboll', () => {
+    expect(siteOf('NO: TV 3 +')).toBe('allente-no:50045');
+    expect(siteOf('DK: TV3+ HD')).toBe('allente-dk:30032');
+    expect(siteOf('DK: VIAPLAY TV3 MAX')).toBe('allente-dk:30050');
+    expect(siteOf('DK: SEE HD')).toBe('allente-dk:30056');
+    expect(siteOf('DK: VIAPLAY SPORT NEWS')).toBe('allente-dk:30057');
+    expect(siteOf('SE: V SPORT ULTRA')).toBe('allente-se:50105');
+    expect(siteOf('SE: V SPORT LIVE 3')).toBe('allente-se:50127');
+    expect(siteOf('DK: V SPORT LIVE 5')).toBe('allente-dk:50129');
+    expect(siteOf('SE: TV4 FOTBOLL')).toBe('allente-se:50060');
+  });
+
+  it('maps a feed shared by the Nordic countries without a country in the name, unless the guide id is foreign', () => {
+    expect(siteOf('V SPORT ULTRA')).toBe('allente-no:50105');
+    expect(siteOf('V SPORT ULTRA', 'example.fi')).toBeUndefined();
+    expect(siteOf('TV3 PLUS')).toBeUndefined(); // two different channels
+  });
+
+  it('takes the everyday word "SEE" as the Danish station only with a Danish label', () => {
+    expect(siteOf('VIP: SEE HD')).toBeUndefined();
+    expect(siteOf('VIP: SEE HD', 'See.dk')).toBe('allente-dk:30056');
+  });
+
+  it('a title naming only the competition or one team is no match', async () => {
+    const day = (title: string) => async (url: string) => (url.includes('allente.se') && url.endsWith('2026-12-26')
+      ? JSON.stringify({ channels: [{ id: '50060', programs: [{ title, eventStart: '2026-12-26T12:15:00Z', eventEnd: '2026-12-26T14:30:00Z' }] }] })
+      : '{}');
+    const owned = [{ stream_id: 'x', name: 'SE: TV4 FOTBOLL' }];
+    for (const [title, n] of [['EFL Championship', 0], ['Fotboll: Championship', 0], ['Championship: Sheffield United', 0], ['Championship: Sheffield United - Middlesbrough', 1]] as const) {
+      clearFootballGuideCache();
+      expect(await footballGuideMatches(SHEFF_BORO, owned, { fetcher: day(title), now: NOW })).toHaveLength(n);
+    }
+  });
+});
+
 describe('parsers', () => {
   it('reads Virgin segments with the episode name and the live flag', () => {
     const progs = parseVirginSegment(read('virgin-2026122618.json'));

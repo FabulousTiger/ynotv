@@ -6,9 +6,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const sqlite = new DatabaseSync(':memory:');
+const queries: string[] = [];
 vi.mock('../../../db', () => ({
   db: {
-    query: async (sql: string, params: unknown[] = []) => sqlite.prepare(sql).all(...(params as any[])),
+    query: async (sql: string, params: unknown[] = []) => {
+      queries.push(sql);
+      return sqlite.prepare(sql).all(...(params as any[]));
+    },
     prefs: { get: async () => undefined },
   },
 }));
@@ -18,6 +22,7 @@ import { channelLanguages, rankEventStreams, resetBroadcasterTables, listingCoun
 import { mergeBroadcasterTables } from '../broadcasters';
 import { clearFootballGuideCache } from '../footballGuide';
 import { buildMatchPanelRows } from '../matchPanel';
+import { dbEvents } from '../../../db/sqlite-adapter';
 
 beforeAll(() => {
   sqlite.exec(`
@@ -168,6 +173,99 @@ describe('rankEventStreams on SQLite', () => {
     }
   });
 
+  it('fetches "SKY SPORT ..." and "TV 3 +" spellings of listed stations from the database', async () => {
+    sqlite.exec(`INSERT INTO channels VALUES
+      ('SME', 'UK: SKY SPORT MAIN EVENT', NULL, 'uk1', '["20"]', 1), ('T3', 'NO: TV 3 +', NULL, 'no1', '["10"]', 1)`);
+    try {
+      const listings = [{ country: 'gb', broadcasters: ['Sky Sports Main Event'] }, { country: 'no', broadcasters: ['TV3+ NO'] }];
+      const ranked = await rankEventStreams(event, [], { sourceIds: ['no1', 'uk1'], categoryIds: ['10', '20'] }, 15, listings, { guide: false });
+      expect(ranked.filter((r) => r.evidence === 'listed').map((r) => r.stream_id).sort()).toEqual(['SME', 'T3']);
+    } finally {
+      sqlite.exec(`DELETE FROM channels WHERE stream_id IN ('SME', 'T3')`);
+    }
+  });
+
+  it('finds channels named after the match or a club without help from the name search, past the row limit', async () => {
+    const rows: [string, string][] = [
+      ['m1', 'SVC 04: 17:30 Hull City vs Liverpool 26/12'],
+      ['m2', 'XX (SVC 05) | Hull City v Liverpool League Round 17 (2026-12-27 03:15:00)'],
+      ['m3', 'SVC 06: Hull v Liverpool'],
+      ['h1', 'EFL: HULL CITY'],
+      ['a1', 'EPL | Liverpool'],
+      ['x1', 'SVC 07: Liverpool vs Hull City 14/03'], // the return fixture
+      ['x2', 'SVC 08: Hull City vs Liverpool 26-12-2025'], // an older season
+      ['x3', 'SVC 09: Liverpool vs Hull City - Example League'], // undated, but Liverpool at home
+      ['x4', 'SVC 10: Hull City Women vs Liverpool Women 26/12'],
+      ['x5', 'SVC 11: Hull City vs Liverpool WSL 26/12'],
+      ['x6', 'UK: LIVERPOOL LOCAL NEWS'],
+    ];
+    const ins = sqlite.prepare(`INSERT INTO channels VALUES (?, ?, NULL, 'uk1', '["20"]', 1)`);
+    for (const r of rows) ins.run(...r);
+    try {
+      const ranked = await rankEventStreams(event, [], { sourceIds: ['no1', 'uk1'], categoryIds: ['10', '20'] }, 1,
+        [{ country: 'no', broadcasters: ['V sport Premier League NO'] }], { guide: false });
+      const shown = ranked.filter((r) => !r.languageReserve).map((r) => [r.stream_id, r.evidence]);
+      expect(shown[0]).toEqual(['A', 'listed']);
+      expect(shown.slice(1).sort()).toEqual([['a1', 'club'], ['h1', 'club'], ['m1', 'name'], ['m2', 'name'], ['m3', 'name']]);
+      expect(ranked.some((r) => r.stream_id.startsWith('x'))).toBe(false);
+    } finally {
+      sqlite.exec(`DELETE FROM channels WHERE stream_id IN (${rows.map(([id]) => `'${id}'`).join(',')})`);
+    }
+  });
+
+  describe('channels named after one club', () => {
+    const scope = { sourceIds: ['no1', 'uk1'], categoryIds: ['10', '20', '50'] };
+    const fixture = (home: string, away: string, league = 'soccer-eng.2') =>
+      ({ ...event, homeTeam: { id: 'h', name: home }, awayTeam: { id: 'a', name: away }, league: { id: league, name: '', sport: 'soccer' } }) as unknown as SportsEvent;
+    const search = async (rows: [string, string, string?][], ev: SportsEvent) => {
+      const ins = sqlite.prepare(`INSERT INTO channels VALUES (?, ?, NULL, 'uk1', ?, 1)`);
+      sqlite.exec(`BEGIN; INSERT INTO categories VALUES ('50', 'uk1', 'UK | EXAMPLE FOOTBALL')`);
+      for (const [id, name, category] of rows) ins.run(`q_${id}`, name, `["${category ?? '20'}"]`);
+      sqlite.exec('COMMIT');
+      queries.length = 0;
+      try {
+        const ranked = await rankEventStreams(ev, [], scope, 15, [], { guide: false });
+        return ranked.filter((r) => r.stream_id.startsWith('q_')).map((r) => `${r.stream_id.slice(2)} ${r.evidence}`).sort();
+      } finally {
+        sqlite.exec(`DELETE FROM channels WHERE stream_id LIKE 'q~_%' ESCAPE '~'; DELETE FROM categories WHERE category_id = '50'`);
+      }
+    };
+
+    it('are found behind more lookalikes than the row limit', async () => {
+      const filler = Array.from({ length: 8100 }, (_, i): [string, string] => [`f${i}`, i % 2 ? `RO: ROMANIA ${i}` : `XX: INTERNATIONAL ${i}`]);
+      expect(await search([...filler, ['r', 'SERIE A: ROMA'], ['i', 'SERIE A: INTER']], fixture('AS Roma', 'Internazionale', 'soccer-ita.1')))
+        .toEqual(['i club', 'r club']);
+    });
+
+    it('are not searched for in a competition without club channels', async () => {
+      await search([], fixture('USA', 'Mexico', 'soccer-concacaf.gold'));
+      expect(queries.filter((q) => /WHERE \(c\.name LIKE \? OR c\.name LIKE/.test(q) && !q.includes('c.alias'))).toEqual([]);
+      expect(queries.filter((q) => /FROM channels c WHERE/.test(q)).length).toBeLessThanOrEqual(1);
+    });
+
+    it('are found with every league word the matcher knows, and by category alone', async () => {
+      const leagues: [string, string, string][] = [
+        ...['EPL', 'EFL', 'PREMIER LEAGUE', 'CHAMPIONSHIP', 'CHAMP', 'NATIONAL LEAGUE', 'LEAGUE ONE', 'LEAGUE2X', 'L1', 'FA CUP', 'CARABAO'].map((w): [string, string, string] => [w, 'MILLWALL', 'soccer-eng.2']),
+        ['SPFL', 'MILLWALL', 'soccer-sco.1'], ['SCOTTISH', 'MILLWALL', 'soccer-sco.1'], ['SÉRIE B', 'MILLWALL', 'soccer-ita.2'], ['LALIGA', 'MILLWALL', 'soccer-esp.1'],
+        ['BUNDESLIGA', 'MILLWALL', 'soccer-ger.1'], ['LIGUE 1', 'MILLWALL', 'soccer-fra.1'], ['EREDIVISIE', 'MILLWALL', 'soccer-ned.1'],
+        ['LIGA PORTUGAL', 'MILLWALL', 'soccer-por.1'], ['ELITESERIEN', 'MILLWALL', 'soccer-nor.1'], ['OBOS-LIGAEN', 'MILLWALL', 'soccer-nor.2'],
+        ['ALLSVENSKAN', 'MILLWALL', 'soccer-swe.1'], ['SUPERETTAN', 'MILLWALL', 'soccer-swe.2'], ['SUPERLIGAEN', 'MILLWALL', 'soccer-den.1'], ['MLS', 'MILLWALL', 'soccer-usa.1'],
+        ...['FOOTBALL', 'SOCCER', 'FÚTBOL', 'FOTBALL', 'FOTBOLL', 'FODBOLD', 'FUßBALL', 'VOETBAL', 'CALCIO'].map((w): [string, string, string] => [`UK: ${w}`, 'MILLWALL', 'soccer-eng.2']),
+      ];
+      for (const [prefix, club, league] of leagues) {
+        expect([prefix, await search([['w', `${prefix} | ${club}`]], { ...fixture('Millwall', 'Oxford United', league) })]).toEqual([prefix, ['w club']]);
+      }
+      expect(await search([['c', 'UK: MILLWALL', '50']], fixture('Millwall', 'Oxford United'))).toEqual(['c club']);
+    });
+
+    it('and channels named after the match are found as "Utd", with an apostrophe and with accents', async () => {
+      expect(await search([['o', 'EFL: OXFORD UTD'], ['m', 'SVC 04: Oxford Utd vs Cardiff 26/12']], fixture('Oxford United', 'Cardiff City'))).toEqual(['m name', 'o club']);
+      expect(await search([['q', "SPFL: Queen's Park"]], fixture("Queen's Park", 'Partick Thistle', 'soccer-sco.2'))).toEqual(['q club']);
+      expect(await search([['k', 'BUNDESLIGA: KÖLN']], fixture('1. FC Köln', 'Bayern Munich', 'soccer-ger.1'))).toEqual(['k club']);
+      expect(await search([['s', 'ALLSVENSKAN: MALMÖ']], fixture('Malmö FF', 'AIK', 'soccer-swe.1'))).toEqual(['s club']);
+    });
+  });
+
   it('falls back to the plain results when the database fails', async () => {
     const legacy = [{ stream_id: 'X', name: 'X' } as any];
     const ranked = await rankEventStreams(event, legacy, { sourceIds: [], categoryIds: [] }, 5, []);
@@ -229,5 +327,43 @@ describe('rankEventStreams with the football guide', () => {
     const report: { guideMissed?: boolean } = {};
     await rankEventStreams(event, [], scope, 10, [], { guide: { fetcher: fixtureFetcher, now }, report });
     expect(report.guideMissed).toBeUndefined();
+  });
+
+  it('finds guide channels without a guide id in the database, under every provider spelling', async () => {
+    const rows: [string, string, string][] = [
+      ['g1', 'DK: VIAPLAY TV3 MAX', '30050'], ['g2', 'DK: VIAPLAY SEE HD', '30056'], ['g3', 'NO: V SPORT 1 LIVE', '50125'],
+      ['g4', 'SE: V SPORT LIVE 3', '50127'], ['g5', 'DK: SEE HD', '30056'], ['g6', 'NO: TV 3 +', '50045'],
+    ];
+    const ins = sqlite.prepare(`INSERT INTO channels VALUES (?, ?, NULL, 'uk1', '["20"]', 1, NULL)`);
+    for (const [id, name] of rows) ins.run(id, name);
+    const day = JSON.stringify({ channels: [...new Set(rows.map((r) => r[2]))].map((id) => ({
+      id, programs: [{ title: 'Hull City - Liverpool', eventStart: '2026-12-26T17:15:00Z', eventEnd: '2026-12-26T19:45:00Z' }],
+    })) });
+    try {
+      const ranked = await rankEventStreams(event, [], scope, 20, [], { guide: { fetcher: async (url) => (url.includes('allente') ? day : null), now } });
+      const hits = ranked.flatMap((r) => [r, ...(r.copies ?? [])]).filter((r) => r.matchReason?.includes('Guide'));
+      expect(hits.map((r) => r.stream_id).sort()).toEqual(rows.map((r) => r[0]));
+    } finally {
+      sqlite.exec(`DELETE FROM channels WHERE stream_id LIKE 'g_'`);
+    }
+  });
+
+  it('looks the guide channels up once, and again after a channel, sync, category or scope change', async () => {
+    const lookups = async (sc = scope) => {
+      queries.length = 0;
+      await rankEventStreams(event, [], sc, 10, [], { guide: { fetcher: fixtureFetcher, now } });
+      return queries.filter((q) => q.includes('c.epg_channel_id LIKE')).length;
+    };
+    dbEvents.notify('channels', 'update');
+    expect(await lookups()).toBe(1);
+    expect(await lookups()).toBe(0);
+    dbEvents.notify('channels', 'update');
+    expect(await lookups()).toBe(1);
+    sqlite.exec(`UPDATE sourcesMeta SET last_synced = '2026-12-26T01:00:00Z' WHERE source_id = 'uk1'`);
+    expect(await lookups()).toBe(1);
+    sqlite.exec(`UPDATE categories SET category_name = 'UK | Matchdays' WHERE category_id = '20'`);
+    expect(await lookups()).toBe(1);
+    expect(await lookups({ ...scope, categoryIds: ['20', '10'] })).toBe(1);
+    expect(await lookups({ ...scope, categoryIds: ['10', '20'] })).toBe(0);
   });
 });

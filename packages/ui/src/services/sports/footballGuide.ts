@@ -97,6 +97,7 @@ export const GUIDE_CHANNELS: GuideChannelDef[] = [
   C('allente-no', '10029', 'no', ['TV2SportPremium.no', 'TV2SportPremium1.no'], ['tv 2 sport premium', 'tv 2 sport premium 1']),
   C('allente-no', '10030', 'no', ['TV2SportPremium2.no'], ['tv 2 sport premium 2', 'tv2 sport premium 2']),
   C('allente-no', '10022', 'no', ['EurosportNorge.no'], ['eurosport norge']),
+  C('allente-no', '50045', 'no', ['TV3Plus.no'], ['tv3 plus']),
   // "Eurosport 1" exists in every country, so only the guide id maps it.
   C('allente-no', '10091', 'no', ['Eurosport1.no'], []),
 
@@ -104,6 +105,13 @@ export const GUIDE_CHANNELS: GuideChannelDef[] = [
   C('allente-se', '50079', 'se', ['Vsport1.se'], ['v sport 1']),
   C('allente-se', '50078', 'se', ['VsportPremium.se'], ['v sport premium']),
   C('allente-se', '20092', 'se', ['VsportExtra.se'], ['v sport extra']),
+  C('allente-se', '50105', 'se', ['VsportUltraHD.se', 'ViasatSportUltra.se'], ['v sport ultra']),
+  C('allente-se', '50125', 'se', ['VsportLive1.se'], ['v sport live 1']),
+  C('allente-se', '50126', 'se', ['VsportLive2.se'], ['v sport live 2']),
+  C('allente-se', '50127', 'se', ['VsportLive3.se'], ['v sport live 3']),
+  C('allente-se', '50128', 'se', ['VsportLive4.se'], ['v sport live 4']),
+  C('allente-se', '50129', 'se', ['VsportLive5.se'], ['v sport live 5']),
+  C('allente-se', '50060', 'se', ['TV4Fotboll.se'], ['tv4 fotboll']),
   C('allente-se', '20147', 'se', ['ViaplaySport.se'], ['viaplay sport']),
   C('allente-se', '20083', 'se', ['TV4Sportkanalen.se'], ['tv4 sportkanalen', 'tv4 sport']),
   C('allente-se', '50061', 'se', ['TV4SportLive1.se'], ['tv4 sport live 1']),
@@ -114,6 +122,16 @@ export const GUIDE_CHANNELS: GuideChannelDef[] = [
   C('allente-dk', '30011', 'dk', ['TV2Sport.dk'], ['tv 2 sport', 'tv2 sport']),
   C('allente-dk', '30051', 'dk', ['TV2SportX.dk'], ['tv 2 sport x', 'tv2 sport x']),
   C('allente-dk', '30027', 'dk', ['TV3Sport.dk'], ['tv3 sport']),
+  C('allente-dk', '30032', 'dk', ['TV3Plus.dk'], ['tv3 plus']),
+  C('allente-dk', '30050', 'dk', ['TV3Max.dk'], ['tv3 max']),
+  C('allente-dk', '30056', 'dk', ['See.dk'], ['see']),
+  C('allente-dk', '30057', 'dk', ['ViaplaySportNews.dk'], ['viaplay sport news']),
+  C('allente-dk', '50105', 'dk', ['VsportUltraHD.dk'], ['v sport ultra']),
+  C('allente-dk', '50125', 'dk', ['VsportLive1.dk'], ['v sport live 1']),
+  C('allente-dk', '50126', 'dk', ['VsportLive2.dk'], ['v sport live 2']),
+  C('allente-dk', '50127', 'dk', ['VsportLive3.dk'], ['v sport live 3']),
+  C('allente-dk', '50128', 'dk', ['VsportLive4.dk'], ['v sport live 4']),
+  C('allente-dk', '50129', 'dk', ['VsportLive5.dk'], ['v sport live 5']),
   C('allente-dk', '30026', 'dk', ['SportLive.dk'], ['sport live']),
 ];
 
@@ -166,6 +184,8 @@ export function guideChannelFor(ch: OwnerChannel): { def: GuideChannelDef; by: '
 function guideChannelByName(ch: OwnerChannel): GuideChannelDef | null {
   const label = parseChannelLabel(ch.name, ch.categoryName, ch.epg_channel_id);
   if (label.kind !== 'live' && label.kind !== 'event') return null;
+  // An everyday word is the Danish station only with a Danish label.
+  if (label.base === 'see' && label.regions.length === 0) return null;
   const defs = BY_NAME.get(normaliseBase(label.base)) || [];
   // The name has to agree on the country; a name without one only counts when it is unique
   // and the guide id (if any) is not from another country ("PL: EUROSPORT 1", eurosport1.pl).
@@ -173,8 +193,9 @@ function guideChannelByName(ch: OwnerChannel): GuideChannelDef | null {
   const tldCountry = tld === 'uk' ? 'gb' : tld;
   const fit = defs.filter((d) => label.regions.length > 0
     ? label.regions[0] === d.country
-    : defs.length === 1 && (!tldCountry || tldCountry === d.country));
-  return fit.length === 1 ? fit[0] : null;
+    : !tldCountry || tldCountry === d.country);
+  // One feed sold in several countries (V Sport Ultra) has one site id, so any of its entries will do.
+  return fit.length > 0 && fit.every((d) => d.siteId === fit[0].siteId) ? fit[0] : null;
 }
 
 // Programmes that name the teams but are not the match itself (folded words).

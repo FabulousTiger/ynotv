@@ -243,6 +243,7 @@ export function channelNameForms(base: string): string[] {
     forms.add(f.replace(/^v sport\b/, 'vsport'));
     forms.add(f.replace(/^tv 2\b/, 'tv2'));
     forms.add(f.replace(/^tv2\b/, 'tv 2'));
+    forms.add(f.replace(/^tv 3\b/, 'tv3'));
   }
   // Swedish and Danish listing names that differ from the channel names ("V Ultra HD" is "V Sport Ultra").
   for (const f of [...forms]) {
@@ -250,7 +251,10 @@ export function channelNameForms(base: string): string[] {
     forms.add(f.replace(/^v sport football\b/, 'v fotboll'));
   }
   // Sky's 4K listing names ("Sky Sports Ultra HDR", "Sky Sports UHD 1") map to the 4K event slot.
-  for (const f of [...forms]) forms.add(f.replace(/^sky sports (ultra hdr|ultra|uhd)( \d+)?$/, 'sky sports event'));
+  for (const f of [...forms]) {
+    forms.add(f.replace(/^sky sports (ultra hdr|ultra|uhd)( \d+)?$/, 'sky sports event'));
+    forms.add(f.replace(/^sky sports (ultra hdr|ultra|uhd)$/, 'sky sports uhd 1'));
+  }
   // New Zealand listings may use either Sky Sport or Sky Sports for the Premier League.
   for (const f of [...forms]) {
     forms.add(f.replace(/\bsports\b/, 'sport'));
@@ -281,11 +285,25 @@ export function broadcasterForChannel(base: string, tables: BroadcasterTables, r
 // Streaming services of TV companies: a match on ESPN+ or Paramount+ is not on the company's TV channels.
 const STREAMING_ONLY = /^(espn|paramount|cbs sports|nbc sports|tsn|sportsnet) plus\b|^fox one\b/;
 
+/**
+ * "Sky Sports+" is also Sky's app, and UK guides name it for every streamed EFL match (ten at once). Only
+ * "Sky Sports+ HD" is the TV channel.
+ */
+export function isSkyPlusStream(name: string): boolean {
+  return normaliseListingName(name) === 'sky sports plus' && !/\bhd\b/i.test(name);
+}
+
+/** A listing name that is an app or web stream, not a TV channel ("Sky Sports+ app", "NOW", "ESPN+"). */
+export function isStreamingListing(name: string): boolean {
+  const folded = normaliseListingName(name);
+  return /\b(app|online)$/.test(folded) || /^now( tv)?$/.test(folded) || STREAMING_ONLY.test(folded) || isSkyPlusStream(name);
+}
+
 /** Broadcaster ids a listing name stands for in a country ("Viaplay NO" -> viaplay-no). */
 export function broadcastersForListingName(name: string, country: string, tables: BroadcasterTables): BroadcasterDef[] {
   const folded = normaliseListingName(name);
-  // An app or web stream ("NBC Sports app", "Sky Sports+ app") says nothing about the TV channels.
-  if (/\b(app|online)$/.test(folded) || STREAMING_ONLY.test(folded)) return [];
+  // An app or web stream says nothing about the TV channels.
+  if (isStreamingListing(name)) return [];
   return tables.broadcasters.filter(
     (b) => b.country === country && b.listingNames.some((n) => folded === n || (!b.listingExact && folded.startsWith(n + ' ')))
   );

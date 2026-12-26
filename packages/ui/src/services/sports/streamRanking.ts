@@ -3,6 +3,7 @@
 // the user's country order (NO before GB by default) as the tie-breaker. Pure.
 
 import type { StoredChannel } from '../../db';
+import { clubChannelMatcher, namesAnotherContest } from './clubChannels';
 import { foldName, teamAliases, textMentionsTeam } from './teamNames';
 import type { EventListing } from './tvListings';
 import {
@@ -11,6 +12,7 @@ import {
   broadcasterForChannel,
   broadcastersForListingName,
   channelNameForms,
+  isStreamingListing,
   normaliseListingName,
 } from './broadcasters';
 import { LANGUAGE_GROUPS, NORDIC, channelLanguage, channelTag, datesFitKickoff, filterByLanguage, inferredRegion, languageGroup, parseChannelLabel } from './channelLabels';
@@ -64,8 +66,8 @@ export interface RankedChannel extends StoredChannel {
 }
 
 // listed: a TV listing names the channel (listedGuideDiffers: its guide shows something else); family: another
-// channel of a listed broadcaster; epgOne: a guide title names one team; legacy: only the name search hit.
-export type MatchEvidence = 'epg' | 'listed' | 'listedGuideDiffers' | 'family' | 'name' | 'rights' | 'epgOne' | 'legacy';
+// channel of a listed broadcaster; club: a channel named after one of the two clubs; epgOne: a guide title names one team; legacy: only the name search hit.
+export type MatchEvidence = 'epg' | 'listed' | 'listedGuideDiffers' | 'family' | 'club' | 'name' | 'rights' | 'epgOne' | 'legacy';
 
 const DROPPED_KINDS = new Set(['separator', 'placeholder', 'ended', 'vod']);
 // A broadcaster's channels for another sport ("V Sport Golf") never carry its football.
@@ -87,7 +89,8 @@ export function regionOrder(countries: string[]): (region: string | undefined) =
   };
 }
 
-/** The top `limit` rows plus more per language group, so a language filter is never empty for nothing; English keeps up to 40. */
+/** The top `limit` rows plus more per language group, so a language filter is never empty for nothing; English keeps up to 40.
+ *  Channels named after the match or one of its clubs are few and exact, so the limit never drops them. */
 export function withLanguageReserve(ranked: RankedChannel[], limit: number, reserve = 5, englishReserve = 40): RankedChannel[] {
   const keep = new Set(ranked.slice(0, limit));
   for (const group of LANGUAGE_GROUPS) {
@@ -101,8 +104,8 @@ export function withLanguageReserve(ranked: RankedChannel[], limit: number, rese
       }
     }
   }
-  const top = new Set(ranked.slice(0, limit));
-  return ranked.filter((r) => keep.has(r)).map((r) => (top.has(r) ? r : { ...r, languageReserve: true }));
+  const top = new Set(ranked.filter((r, i) => i < limit || r.evidence === 'name' || r.evidence === 'club'));
+  return ranked.filter((r) => keep.has(r) || top.has(r)).map((r) => (top.has(r) ? r : { ...r, languageReserve: true }));
 }
 
 const MATCH_LENGTH_MS = 105 * 60 * 1000;
@@ -135,6 +138,14 @@ export function namesAFixture(title: string): boolean {
   });
 }
 
+function namesReverse(name: string, homeAliases: string[], awayAliases: string[]): boolean {
+  return [...name.matchAll(/\s(?:v|vs\.?)\s|\s*[-–—]\s*/gi)].some((m) => {
+    const [left, right] = [foldName(name.slice(0, m.index)), foldName(name.slice(m.index + m[0].length))];
+    return Boolean(textMentionsTeam(left, awayAliases) && textMentionsTeam(right, homeAliases))
+      && !textMentionsTeam(left, homeAliases) && !textMentionsTeam(right, awayAliases);
+  });
+}
+
 function clip(text: string, max = 42): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
@@ -148,20 +159,25 @@ export function rankCandidates(
 ): RankedChannel[] {
   const homeAliases = teamAliases(event.home, event.homeShort);
   const awayAliases = teamAliases(event.away, event.awayShort);
+  const clubSide = clubChannelMatcher(event);
   const countryOrder = tables.countries;
   const listedCountries = new Set(listings.map((l) => l.country));
 
   // Exact listed channel names and listed broadcaster families per country.
   // A form can be listed in several countries ("v sport 1" in NO and SE); the first listing of each country is kept.
   const exactForms = new Map<string, { country: string; label: string }[]>();
+  // Names given to several matches at once prove nothing for this one; they only suggest the channel.
+  const sharedForms: typeof exactForms = new Map();
   const listedFamilies = new Map<string, { country: string; label: string }>();
   for (const l of listings) {
+    const shared = new Set((l.shared || []).map(normaliseListingName));
     for (const name of l.broadcasters) {
       const base = normaliseListingName(name);
-      for (const form of channelNameForms(base)) {
-        const entries = exactForms.get(form) || [];
+      const into = shared.has(base) ? sharedForms : exactForms;
+      for (const form of isStreamingListing(name) ? [] : channelNameForms(base)) {
+        const entries = into.get(form) || [];
         if (!entries.some((e) => e.country === l.country)) entries.push({ country: l.country, label: name });
-        exactForms.set(form, entries);
+        into.set(form, entries);
       }
       for (const b of broadcastersForListingName(name, l.country, tables)) {
         if (!listedFamilies.has(b.id)) listedFamilies.set(b.id, { country: l.country, label: b.name });
@@ -228,30 +244,38 @@ export function rankCandidates(
     const fromGuide = !epgBoth && Boolean(cand.guideTitle);
     if (fromGuide) epgBoth = cand.guideTitle!;
     const nameText = norms.map((n) => n.base).join(' | ');
-    const nameBoth = Boolean(textMentionsTeam(nameText, homeAliases) && textMentionsTeam(nameText, awayAliases));
+    const nameBoth = Boolean(textMentionsTeam(nameText, homeAliases) && textMentionsTeam(nameText, awayAliases))
+      && !namesAnotherContest(`${nameText} ${foldName(cand.categoryName)}`, event)
+      // Without a date, "Beta v Alpha" is the return fixture of Alpha v Beta.
+      && !(event.leagueId?.startsWith('soccer-') && label.dates.length === 0 && names.some((n) => namesReverse(n, homeAliases, awayAliases)));
 
-    let exact: { country: string; label: string } | undefined;
-    if (!isEvent) {
-      for (const n of norms) {
-        const entries = exactForms.get(n.base) || [];
+    const listedIn = (forms: typeof exactForms) => {
+      for (const n of isEvent ? [] : norms) {
+        const entries = forms.get(n.base) || [];
         // Irish viewers get the UK Sky and TNT channels, so an Irish listing names the "UK:" channel too.
-        exact = exact || (effectiveRegions.length > 0
+        const hit = effectiveRegions.length > 0
           ? entries.find((e) => effectiveRegions.includes(e.country)) ?? entries.find((e) => e.country === 'ie' && effectiveRegions.includes('gb'))
-          : entries[0]);
+          : entries[0];
+        if (hit) return hit;
       }
-    }
+      return undefined;
+    };
+    const exact = listedIn(exactForms);
+    const sharedListing = exact ? undefined : listedIn(sharedForms);
     // SuperSport's league, news and pop-up channels only count when listed by name.
     const ownLeague = norms.some((n) => SUPERSPORT_OWN_LEAGUE.test(n.base));
     const family = broadcaster && !ownLeague ? listedFamilies.get(broadcaster.id) : undefined;
     const defaultCountry = broadcaster ? defaultFamilies.get(broadcaster.id) : undefined;
     const contradicted = epgOther && !epgBoth && !epgFootball;
+    // Its own guide naming another match takes the club channel out of the club row too.
+    const club = contradicted && epgOtherMatch ? null : clubSide?.(ch.name, cand.categoryName, regions);
 
     let score = 0;
     let reason = '';
     let evidence: MatchEvidence;
     if (exact) {
       // Listed by name; if its EPG shows something else, keep it but below EPG matches.
-      score = contradicted ? 540 : 1000;
+      score = contradicted ? 660 : 1000;
       evidence = epgBoth ? 'epg' : contradicted ? 'listedGuideDiffers' : 'listed';
       reason = contradicted
         ? `Listed TV ${exact.country.toUpperCase()}, EPG differs`
@@ -260,19 +284,28 @@ export function rankCandidates(
       score = 950;
       evidence = 'epg';
       reason = `TV ${family.country.toUpperCase()}: ${family.label} · ${fromGuide ? 'Guide' : 'EPG'}`;
+    } else if (epgBoth) {
+      score = 720;
+      evidence = 'epg';
+      reason = `${fromGuide ? 'Guide' : 'EPG'}: ${epgBoth}`;
+    } else if (nameBoth) {
+      score = 670;
+      evidence = 'name';
+      reason = 'Channel name';
+    } else if (club) {
+      // Above the broadcaster's other channels (520 plus up to 60), below every channel tied to this match.
+      score = club === 'home' ? 596 : 595;
+      evidence = 'club';
+      reason = `Club channel: ${club === 'home' ? event.home : event.away}`;
     } else if (family && !contradicted) {
       // Same broadcaster but another of its channels: weaker than an EPG naming both teams.
       score = 520;
       evidence = 'family';
       reason = `TV ${family.country.toUpperCase()}: ${family.label}`;
-    } else if (epgBoth) {
-      score = 600;
-      evidence = 'epg';
-      reason = `${fromGuide ? 'Guide' : 'EPG'}: ${epgBoth}`;
-    } else if (nameBoth) {
-      score = 550;
-      evidence = 'name';
-      reason = 'Channel name';
+    } else if (sharedListing && !contradicted) {
+      score = 520;
+      evidence = 'family';
+      reason = `TV ${sharedListing.country.toUpperCase()}, several matches: ${sharedListing.label}`;
     } else if (defaultCountry && !contradicted) {
       score = epgFootball ? 450 : 400;
       evidence = 'rights';
@@ -288,7 +321,6 @@ export function rankCandidates(
     } else {
       continue;
     }
-    if (epgBoth && score < 950 && score !== 600) score += 40;
     // Rights, listing or guide evidence; a bare name hit or a one-team guide title is weak.
     const strong = score >= 400;
 
@@ -308,7 +340,7 @@ export function rankCandidates(
       // A known country outside the user's order (US, AU, DE...) comes after the strong rows of the order,
       // not after its weak name hits (an NHL guide match on ESPN beats "NO: TV 2" name hits).
       rest: (region !== undefined && regionIndex === orderLength) || !strong ? 1 : 0,
-      groupKey: `${isEvent ? 'event' : ''}${region || '?'}|${short.replace(/^vsport\b/, 'v sport').replace(/^tv2\b/, 'tv 2').replace(/\bsports\b/g, 'sport')}`,
+      groupKey: club ? `club|${club}` : `${isEvent ? 'event' : ''}${region || '?'}|${short.replace(/^vsport\b/, 'v sport').replace(/^tv2\b/, 'tv 2').replace(/\bsports\b/g, 'sport')}`,
     });
   }
 

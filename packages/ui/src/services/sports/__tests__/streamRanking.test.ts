@@ -153,6 +153,30 @@ describe('provider label shapes', () => {
   const ev = fixture('Everton');
   const listings: EventListing[] = [{ country: 'no', broadcasters: ['Viaplay NO', 'V sport Premier League 1 NO'] }];
 
+  it('a channel named after the match counts as such on a listed broadcaster too, above its other channels and the club channels', () => {
+    const hull = fixture('Hull City');
+    const ranked = rankCandidates([
+      row('fam', 'NO: VIAPLAY 7', 'NO| Example'),
+      row('club', 'EPL: HULL CITY', 'UK| Example'),
+      row('named', 'NO: VIAPLAY 4 | Hull City vs Liverpool', 'NO| Example'),
+      { ...row('epg', 'NO: VIAPLAY 5', 'NO| Example'), programs: [{ title: 'Hull City - Liverpool', start: hull.start, end: hull.start + 7200000 }] },
+    ], hull, [{ country: 'no', broadcasters: ['Viaplay NO'] }], tables);
+    expect(ranked.map((r) => [r.stream_id, r.evidence])).toEqual([['epg', 'epg'], ['named', 'name'], ['club', 'club'], ['fam', 'family']]);
+    expect(ranked[0].matchScore).toBeGreaterThanOrEqual(950);
+    expect(withLanguageReserve(ranked, 1).find((r) => r.stream_id === 'named')?.languageReserve).toBeUndefined();
+  });
+
+  it('rejects the undated return fixture with any dash, and goals shows', () => {
+    const hull = fixture('Hull City');
+    for (const name of ['SVC 09: Liverpool-Hull City', 'SVC 09: Liverpool — Hull City', 'SVC 09: Liverpool—Hull City',
+      'EPL 01: Goals Show - Hull City, Liverpool, Everton 26/12', 'EPL 01: Multiview Hull City, Liverpool 26/12']) {
+      expect(rankCandidates([row('x', name, 'UK| Example')], hull, [], tables), name).toEqual([]);
+    }
+    for (const name of ['SVC 09: Hull City-Liverpool', 'SVC 09: Hull City — Liverpool']) {
+      expect(rankCandidates([row('x', name, 'UK| Example')], hull, [], tables)[0]?.evidence, name).toBe('name');
+    }
+  });
+
   it('keeps separators, empty event slots, other countries\' slots and kids channels out', () => {
     const ranked = rankCandidates([
       row('a', '##### NORDIC PPV #####', 'NO| Arena Nordic PPV'),
@@ -335,7 +359,8 @@ describe('English-speaking countries', () => {
     const ev = fixture('Aston Villa');
     const kept = withLanguageReserve(rankCandidates(lineup(), ev, allListings(ev), tables), 2);
     // No filter: the user's countries first, even a Norwegian "other Viaplay channel" above a US listing.
-    expect(filterByLanguage(kept, []).map((r) => r.stream_id)).toEqual(['tnt1', 'vplus']);
+    // The limit of 2 does not drop "stan": its name states this very match.
+    expect(filterByLanguage(kept, []).map((r) => r.stream_id)).toEqual(['tnt1', 'vplus', 'stan']);
     const english = filterByLanguage(kept, ['en']).map((r) => r.stream_id);
     expect(english[0]).toBe('tnt1');
     expect(english.slice(1, 4).sort()).toEqual(['skynzpl', 'sspl', 'usa']);

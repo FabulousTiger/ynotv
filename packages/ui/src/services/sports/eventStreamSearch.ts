@@ -6,7 +6,8 @@ import type { SportsEvent } from '@ynotv/core';
 import { db, type StoredChannel } from '../../db';
 import { dbEvents } from '../../db/sqlite-adapter';
 import { parseCategoryIds } from './teamChannelMatcher';
-import { teamAliases, likePatternsFor } from './teamNames';
+import { foldName, teamAliases, likePatternsFor } from './teamNames';
+import { CLUB_CONTEXT_LIKES, clubChannelMatcher } from './clubChannels';
 import { getEventListings, type EventListing } from './tvListings';
 import {
   BROADCASTER_OVERRIDES_PREF,
@@ -17,7 +18,7 @@ import {
   normaliseListingName,
   parseBroadcasterOverrides,
 } from './broadcasters';
-import { rankCandidates, regionOrder, withLanguageReserve, type Candidate, type RankedChannel, type WindowProgram } from './streamRanking';
+import { rankCandidates, regionOrder, withLanguageReserve, type Candidate, type RankEvent, type RankedChannel, type WindowProgram } from './streamRanking';
 import { addStationCountry, channelTag, parseChannelLabel, type StationCountries } from './channelLabels';
 import { broadcasterForChannel } from './broadcasters';
 import { GUIDE_CHANNELS, footballGuideMatches, guideChannelFor, type GuideOptions } from './footballGuide';
@@ -79,6 +80,12 @@ function scopeSql(scope: SearchScope): { sql: string; params: string[] } {
   };
 }
 
+// LIKE patterns for a folded channel name, wide enough for "SKY SPORT", "TV3+" and "TV 3 +"; the name parser decides.
+function namePatterns(name: string): string[] {
+  const wide = (n: string) => `%${n.replace(/ plus\b/g, '%').replace(/sports\b/g, 'sport%').replace(/\s+/g, '_')}%`;
+  return [...new Set([wide(name), wide(name.replace(/^tv3\b/, 'tv 3'))])];
+}
+
 // Channels of the given broadcasters. LIKE only pre-selects ("%v_sport%" also hits "TV SPORT"),
 // so rows are checked with the name parser before the candidate cap, nearest country first.
 async function broadcasterChannels(
@@ -100,9 +107,10 @@ async function broadcasterChannels(
     const likes: string[] = [];
     const params: string[] = [];
     for (const p of patterns) {
-      const like = `%${p.replace(/ plus\b/g, '%').replace(/\s+/g, '_')}%`;
-      likes.push('c.name LIKE ?', 'c.alias LIKE ?');
-      params.push(like, like);
+      for (const like of namePatterns(p)) {
+        likes.push('c.name LIKE ?', 'c.alias LIKE ?');
+        params.push(like, like);
+      }
     }
     const found = await db.query<StoredChannel>(
       `SELECT c.* FROM channels c WHERE (${likes.join(' OR ')}) AND ${s.sql} LIMIT ${MAX_PRESELECT}`,
@@ -138,6 +146,43 @@ async function broadcasterChannels(
     return n < MAX_PER_EXTRA_COUNTRY;
   });
   return [...main, ...extra].map((k) => k.ch);
+}
+
+// Channels named after the match ("SVC 04: 15:00 Alpha vs Beta 26/12") or after one of its clubs. The plain
+// name search misses other spellings of the teams, so they are fetched here; the ranking checks date and order.
+async function teamNamedChannels(ev: RankEvent, scope: SearchScope, categoryNames: Map<string, string>): Promise<StoredChannel[]> {
+  const patterns = (name: string, short?: string) => {
+    const loose = /[^\x00-\x7f]/.test(name) ? 4 : 6; // LIKE does not fold accents, so "Köln" needs its vowels open
+    const aliases = teamAliases(name, short).flatMap((a) => (a.length >= loose ? likePatternsFor(a) : [`%${a.replace(/\s+/g, '%')}%`]));
+    return [...new Set([...aliases, ...(/['’`]/.test(name) ? [`%${foldName(name.replace(/['’`]/g, ' ')).replace(/\s+/g, '%')}%`] : [])])];
+  };
+  const home = patterns(ev.home, ev.homeShort);
+  const away = patterns(ev.away, ev.awayShort);
+  if (home.length === 0 || away.length === 0) return [];
+  const any = (list: string[]) => `(${list.map(() => 'c.name LIKE ? OR c.alias LIKE ?').join(' OR ')})`;
+  const twice = (list: string[]) => list.flatMap((p) => [p, p]);
+  const s = scopeSql(scope);
+  const select = (where: string, params: string[]) => db.query<StoredChannel>(
+    `SELECT c.* FROM channels c WHERE ${where} AND ${s.sql} LIMIT ${MAX_PRESELECT}`, [...params, ...s.params]
+  );
+  const clubSide = clubChannelMatcher(ev);
+  // A club channel has a league or football word in its name or category; asking for it here keeps "ROMANIA" out of the row cap.
+  const context = CLUB_CONTEXT_LIKES.map(() => 'c.name LIKE ?').join(' OR ');
+  const club = (list: string[]) => select(
+    `(${list.map(() => 'c.name LIKE ?').join(' OR ')}) AND (${context} OR EXISTS (SELECT 1 FROM json_each(c.category_ids) cc
+      JOIN categories k ON k.category_id = cc.value WHERE ${CLUB_CONTEXT_LIKES.map(() => 'k.category_name LIKE ?').join(' OR ')}))`,
+    [...list, ...CLUB_CONTEXT_LIKES, ...CLUB_CONTEXT_LIKES]
+  );
+  const [both, ...either] = await Promise.all([
+    select(`${any(home)} AND ${any(away)}`, [...twice(home), ...twice(away)]),
+    ...(clubSide ? [club(home), club(away)] : []),
+  ]);
+  const clubs = either.flat().filter((ch) => {
+    const first = parseCategoryIds(ch.category_ids as any)[0];
+    const category = first ? categoryNames.get(first) : undefined;
+    return clubSide!(ch.name, category, parseChannelLabel(ch.name, category, ch.epg_channel_id).regions) !== null;
+  });
+  return [...both, ...clubs];
 }
 
 interface ProgramRow { stream_id: string; title: string; start: string; end: string }
@@ -236,13 +281,29 @@ export function withEspnUsListing(listings: EventListing[], event: SportsEvent, 
 // Extra time the search waits for the football guide once its own results are ready; a slower guide is skipped.
 export const GUIDE_WAIT_MS = 1200;
 
-// Configured channels that may be football guide channels: by guide id prefix or by name (checked again by guideChannelFor).
+// The lookup reads every channel of the scope, so its result is kept until the channels, categories or scope change.
+let ownersCache: { key: string; channels: Promise<StoredChannel[]> } | null = null;
 async function guideOwnerChannels(scope: SearchScope, categoryNames: Map<string, string>): Promise<StoredChannel[]> {
+  const ids = [...new Set(scope.sourceIds)].sort();
+  const key = `${await channelStateKey(ids, categoryNames)}#${[...scope.categoryIds].sort().join(',')}`;
+  if (ownersCache?.key !== key) {
+    const channels = readGuideOwnerChannels(scope, categoryNames);
+    ownersCache = { key, channels };
+    // A failed read is retried next time.
+    channels.catch(() => { if (ownersCache?.channels === channels) ownersCache = null; });
+  }
+  return ownersCache.channels;
+}
+
+// Configured channels that may be football guide channels: by guide id prefix or by name (checked again by guideChannelFor).
+async function readGuideOwnerChannels(scope: SearchScope, categoryNames: Map<string, string>): Promise<StoredChannel[]> {
   const idLikes = [...new Set(GUIDE_CHANNELS.flatMap((d) => d.guideIds.map((g) => `${g.toLowerCase().replace(/\.[a-z]{2}$/, '')}%`)))];
-  const nameLikes = [...new Set(GUIDE_CHANNELS.flatMap((d) => d.names.map((n) => `%${n.replace(/\s+/g, '%')}%`)))];
+  // "SKY SPORT", "TV3+" and "TV 3 +" are spellings the parser reads as the guide's names.
+  const spellings = (n: string) => [n, n.replace(/^tv3\b/, 'tv 3')].flatMap((s) => [s, s.replace(/ plus$/, ' +')]);
+  const nameLikes = [...new Set(GUIDE_CHANNELS.flatMap((d) => d.names.flatMap(spellings).map((n) => `%${n.replace(/\bsports\b/, 'sport').replace(/\s+/g, '%')}%`)))];
   const s = scopeSql(scope);
   const rows = await db.query<StoredChannel>(
-    `SELECT c.* FROM channels c WHERE (${[...idLikes.map(() => 'LOWER(c.epg_channel_id) LIKE ?'), ...nameLikes.map(() => 'c.name LIKE ?')].join(' OR ')})
+    `SELECT c.* FROM channels c WHERE (${[...idLikes.map(() => 'c.epg_channel_id LIKE ?'), ...nameLikes.map(() => 'c.name LIKE ?')].join(' OR ')})
      AND ${s.sql} LIMIT ${MAX_PRESELECT}`,
     [...idLikes, ...nameLikes, ...s.params]
   );
@@ -328,14 +389,15 @@ export async function rankEventStreams(
       .flatMap(likePatternsFor)
       .slice(0, 40);
 
-    const [familyChannels, titleRows] = await Promise.all([
+    const [namedChannels, familyChannels, titleRows] = await Promise.all([
+      event.league?.sport === 'soccer' ? teamNamedChannels(ev, scope, categoryNames).catch(() => [] as StoredChannel[]) : [],
       broadcasterChannels(familyIds, tables, scope, categoryNames, listedBases).catch(() => [] as StoredChannel[]),
       windowPrograms(from, to, shiftH, { titlePatterns, scope }).catch(() => [] as ProgramRow[]),
     ]);
 
     const byId = new Map<string, Candidate>();
     for (const ch of legacy) byId.set(ch.stream_id, { channel: ch, programs: [], legacyHit: true });
-    for (const ch of familyChannels) if (!byId.has(ch.stream_id)) byId.set(ch.stream_id, { channel: ch, programs: [] });
+    for (const ch of [...namedChannels, ...familyChannels]) if (!byId.has(ch.stream_id)) byId.set(ch.stream_id, { channel: ch, programs: [] });
     const titleIds = [...new Set(titleRows.map((r) => r.stream_id))].filter((id) => !byId.has(id)).slice(0, MAX_CANDIDATES);
     if (titleIds.length > 0) {
       const rows = await db.query<StoredChannel>(
@@ -412,21 +474,26 @@ export async function stationCountries(sourceIds: string[]): Promise<StationCoun
   const ids = [...new Set(sourceIds)].sort();
   if (ids.length === 0) return new Map();
   try {
-    const writes = channelWrites;
-    const [[count], synced, names] = await Promise.all([
-      db.query<{ n: number }>(`SELECT COUNT(*) AS n FROM channels WHERE source_id IN (${inList(ids.length)})`, ids),
-      db.query<{ s: string; t: string | null }>(
-        `SELECT source_id AS s, last_synced AS t FROM sourcesMeta WHERE source_id IN (${inList(ids.length)}) ORDER BY source_id`, ids
-      ).catch(() => [] as { s: string; t: string | null }[]),
-      loadCategoryNames({ sourceIds: ids, categoryIds: [] }),
-    ]);
-    const perSource = synced.map((r) => `${r.s}=${r.t ?? ''}`).join(',');
-    const key = `${ids.join(',')}#${count?.n ?? 0}#${perSource}#${writes}#${hashCategories(names)}`;
+    const names = await loadCategoryNames({ sourceIds: ids, categoryIds: [] });
+    const key = await channelStateKey(ids, names);
     if (stationsCache?.key !== key) stationsCache = { key, index: buildStationCountries(ids, names) };
     return await stationsCache.index;
   } catch {
     return new Map();
   }
+}
+
+/** Changes whenever the channels or category names of the given (sorted) sources may have changed. */
+async function channelStateKey(ids: string[], names: Map<string, string>): Promise<string> {
+  const writes = channelWrites;
+  const [[count], synced] = await Promise.all([
+    db.query<{ n: number }>(`SELECT COUNT(*) AS n FROM channels WHERE source_id IN (${inList(ids.length)})`, ids),
+    db.query<{ s: string; t: string | null }>(
+      `SELECT source_id AS s, last_synced AS t FROM sourcesMeta WHERE source_id IN (${inList(ids.length)}) ORDER BY source_id`, ids
+    ).catch(() => [] as { s: string; t: string | null }[]),
+  ]);
+  const perSource = synced.map((r) => `${r.s}=${r.t ?? ''}`).join(',');
+  return `${ids.join(',')}#${count?.n ?? 0}#${perSource}#${writes}#${hashCategories(names)}`;
 }
 
 function hashCategories(names: Map<string, string>): string {

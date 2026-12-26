@@ -1,6 +1,6 @@
 // Rows a match card's Search puts into the Search & probe panel: "Showing this match" (the user's
 // linked channels, guide titles naming both teams, then TV listings taken as fact) and "Might show it"
-// (other channels of a listed broadcaster, rights holders, one-team guide hits). Pure.
+// (the clubs' own channels, other channels of a listed broadcaster, rights holders, one-team guide hits). Pure.
 
 import type { StoredChannel } from '../../db';
 import type { SearchRow } from '../searchModel';
@@ -27,9 +27,10 @@ const ORDER: Record<MatchEvidence, { group: MatchGroup; rank: number } | null> =
   listed: { group: 'showing', rank: 2 },
   listedGuideDiffers: { group: 'showing', rank: 3 },
   name: { group: 'showing', rank: 4 },
-  family: { group: 'might', rank: 5 },
-  rights: { group: 'might', rank: 6 },
-  epgOne: { group: 'might', rank: 7 },
+  club: { group: 'might', rank: 5 },
+  family: { group: 'might', rank: 6 },
+  rights: { group: 'might', rank: 7 },
+  epgOne: { group: 'might', rank: 8 },
   legacy: null,
 };
 

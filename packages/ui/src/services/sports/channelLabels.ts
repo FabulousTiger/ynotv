@@ -71,6 +71,29 @@ function code(raw: string): string | null {
   return CODE_ALIASES[c] || c;
 }
 
+const UHD_TAGS = new Set(['uhd', '4k', '2160p', '3840p']);
+
+// Provider spellings of one station, only where the label's country makes them unambiguous:
+// "SKY SPORT" is Sky Sports in the UK (its own brand in DE, IT and NZ), "VIAPLAY TV3 MAX" names the service first.
+function stationSpelling(base: string, region: string | undefined, uhd: boolean): string {
+  let out = base;
+  if (region === 'gb' || region === 'ie') out = out.replace(/^sky sport(?= )/, 'sky sports');
+  // Sky's UHD channels are listed as "Sky Sports UHD 1"; providers write "SKY SPORTS 1 UHD".
+  if (uhd && (region === 'gb' || region === 'ie' || !region)) out = out.replace(/^sky sports ([12])$/, 'sky sports uhd $1');
+  if (region === 'no' || region === 'se' || region === 'dk') out = out.replace(/^(viaplay )?tv 3\b/, '$1tv3').replace(/^viaplay (?=(tv3|v sport)\b)/, '');
+  if (region === 'dk') out = out.replace(/^viaplay see$/, 'see');
+  return out;
+}
+
+/** The parts of a channel name between "|", ":" and " - ", folded and without quality words. */
+export function labelSegments(name: string): string[] {
+  return name.replace(SUPERSCRIPT, ' ').split(/[|:]|\s[-–]\s/).map((part) => {
+    const words = foldName(part).split(' ').filter(Boolean);
+    while (words.length > 0 && TAIL_WORDS.has(words[words.length - 1])) words.pop();
+    return words.join(' ');
+  }).filter(Boolean);
+}
+
 function regionWords(folded: string, into: string[]): void {
   for (const [country, words] of Object.entries(REGION_WORDS)) {
     if (words.some((w) => ` ${folded} `.includes(` ${w} `)) && !into.includes(country)) into.push(country);
@@ -115,18 +138,25 @@ function countryNamed(folded: string): string | null {
 
 function parseDates(raw: string): ChannelLabel['dates'] {
   const out: ChannelLabel['dates'] = [];
-  for (const m of raw.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) out.push({ year: +m[1], month: +m[2], day: +m[3] });
-  for (const m of raw.matchAll(/(?<![\d:])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d:])/g)) {
-    // Both readings: European d/m and US m/d ("NFL | 1/3 1pm Packers at Lions").
-    const year = m[3] ? +m[3] % 100 + 2000 : undefined;
-    const a = +m[1];
-    const b = +m[2];
-    if (a >= 1 && a <= 31 && b >= 1 && b <= 12) out.push({ day: a, month: b, year });
-    if (a !== b && b >= 1 && b <= 31 && a >= 1 && a <= 12) out.push({ day: b, month: a, year });
+  const add = (day: number, month: number, year?: number): boolean => {
+    const ok = month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(year ?? 2024, month, 0)).getUTCDate();
+    if (ok) out.push({ day, month, year });
+    return ok;
+  };
+  for (const m of raw.matchAll(/\b(20\d\d)([-./])(\d\d)\2(\d\d)(?!\d)/g)) add(+m[4], +m[3], +m[1]);
+  for (const m of raw.matchAll(/(?<![\d:]|\d[-./])(\d{1,2})([-./])(\d{1,2})(?:\2(\d{4}|\d{2}))?(?![\d:]|[-./]\d)/g)) {
+    const [, a, sep, b, y] = m;
+    // "2-1" is a score and "1.1" or "1.1.1" a version: dots and dashes need two-digit parts, or a year.
+    if (sep !== '/' && !(a.length === 2 && b.length === 2) && !(y && +y >= 20)) continue;
+    const year = y ? +y % 100 + 2000 : undefined;
+    // Both readings: European d/m and US m/d ("NFL | 1/3 1pm Packers at Lions"); dots are European ("12.30" is a time).
+    const european = add(+a, +b, year);
+    if (a !== b && (sep !== '.' || (y && !european))) add(+b, +a, year);
   }
   const mon = MONTHS.join('|');
-  for (const m of raw.matchAll(new RegExp(`\\b(${mon})[a-z]*\\.?\\s+(\\d{1,2})\\b`, 'gi'))) out.push({ month: MONTHS.indexOf(m[1].toLowerCase().slice(0, 3)) + 1, day: +m[2] });
-  for (const m of raw.matchAll(new RegExp(`\\b(\\d{1,2})\\.?\\s+(${mon})[a-z]*\\b`, 'gi'))) out.push({ month: MONTHS.indexOf(m[2].toLowerCase().slice(0, 3)) + 1, day: +m[1] });
+  const monthOf = (word: string) => MONTHS.indexOf(word.toLowerCase().slice(0, 3)) + 1;
+  for (const m of raw.matchAll(new RegExp(`\\b(${mon})[a-z]*\\.?\\s+(\\d{1,2})\\b`, 'gi'))) add(+m[2], monthOf(m[1]));
+  for (const m of raw.matchAll(new RegExp(`\\b(\\d{1,2})\\.?\\s+(${mon})[a-z]*\\b`, 'gi'))) add(+m[1], monthOf(m[2]));
   return out;
 }
 
@@ -155,10 +185,10 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
     raw = raw.slice(canadaEnglish[0].length);
   }
 
-  // Head prefixes: "NO:", "NO|", "|NO|", "[NO]", "(NO)", "VIP:", "4K:", "AU (STAN 46) |", "UK-NOWTV|".
+  // Head prefixes: "NO:", "NO|", "|NO|", "[NO]", "(NO)", "VIP:", "4K:", "AU (STAN 46) |", "UK-VISTA|".
   const withService = /^\s*([A-Za-z]{2,3})\s*\([^)]*\)\s*[|:]\s*/.exec(raw);
   let head = canadaEnglish ? null : withService || /^\s*[[(|]*\s*([A-Z]{2,3}-[A-Z0-9+]{4,8}|[^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
-  // "SKY-SPORTS: 1" is a channel name; only "UK-NOWTV|" with a country first is a service prefix,
+  // "SKY-SPORTS: 1" is a channel name; only "UK-VISTA|" with a country first is a service prefix,
   // or "PL-ARENA|" when the category names that country ("PL| Liga Sportowa").
   const catRegion = categoryRegion(category);
   if (head && !withService && /^[A-Z]{2,3}-[A-Z0-9+]{4,8}$/.test(head[1])) {
@@ -180,7 +210,8 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   const words = foldName(raw).replace(/^v sport (\d+) live\b/, 'v sport live $1').split(' ').filter(Boolean);
   const tail: string[] = [];
   const popTail = () => {
-    while (words.length > 1 && TAIL_WORDS.has(words[words.length - 1])) tail.push(words.pop()!);
+    // "4K & 2160P" leaves an "and" between two tags.
+    while (words.length > 1 && (TAIL_WORDS.has(words[words.length - 1]) || words[words.length - 1] === 'and')) tail.push(words.pop()!);
   };
   popTail();
   const last = words[words.length - 1];
@@ -208,7 +239,7 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
     if (c) regions.push(c);
   }
 
-  const base = words.join(' ').replace(/\bmain events\b/, 'main event');
+  const base = stationSpelling(words.join(' ').replace(/\bmain events\b/, 'main event'), regions[0], [...tags, ...tail, head?.[1].toLowerCase() ?? ''].some((t) => UHD_TAGS.has(t)));
   if (kind === 'live' && !base) kind = 'placeholder';
   const dates = parseDates(name || '');
   if (kind === 'live') {
@@ -325,7 +356,7 @@ export const NORDIC = 'nordic';
 const NORDIC_STATIONS = /^v sport plus\b/;
 // Unambiguous public brands. "Sky Sport" (singular) is DE, IT and NZ, so it is not here.
 const BRAND_REGIONS: [RegExp, string][] = [
-  [/^sky sports (main event|premier league|football|f1|cricket|golf|action|arena|mix|news|racing|tennis|plus|ultra|\d)\b/, 'gb'],
+  [/^sky sports (main event|premier league|football|f1|cricket|golf|action|arena|mix|news|racing|tennis|plus|ultra|uhd|\d)\b/, 'gb'],
   [/^tnt sports (\d|ultimate|box office)\b/, 'gb'],
 ];
 

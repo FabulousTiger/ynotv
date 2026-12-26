@@ -160,6 +160,8 @@ export function moveManualRow(saved: string[], visible: string[], key: string, t
 // One key per station: name without quality tags plus country (NO, SE, DK, UK copies stay apart). The EPG id
 // only helps find the country: providers share one id across feeds (Fox Sports regionals, TNT West).
 export function stationKey(row: SearchRow): string {
+  // Providers write different leagues before one club, so its copies are grouped by the club.
+  if (row.matchReason?.startsWith('Club channel: ')) return `club|${row.matchReason}`;
   const label = parseChannelLabel(row.channel.name || row.name, row.categoryLabel || undefined, row.channel.epg_channel_id);
   let country = row.region || label.regions[0] || '';
   // "4K & 3840P": the parser drops the last tag, so "4k and" is left at the end.
@@ -175,6 +177,8 @@ export function stationKey(row: SearchRow): string {
 }
 
 export interface StationRow {
+  /** stationKey of the copies; stays the same when a probe changes the best row. */
+  key: string;
   row: SearchRow;
   /** The station's other copies, best first. */
   variants: SearchRow[];
@@ -195,9 +199,9 @@ export function collapseStations(rows: SearchRow[]): StationRow[] {
   }
   return order.map((key) => {
     const list = groups.get(key)!;
-    if (list.length === 1) return { row: list[0], variants: [] };
+    if (list.length === 1) return { key, row: list[0], variants: [] };
     const best = orderRows(list, 'quality').find((row) => statusOf(row) === 'alive') ?? list[0];
-    return { row: best, variants: orderRows(list.filter((row) => row !== best), 'quality') };
+    return { key, row: best, variants: orderRows(list.filter((row) => row !== best), 'quality') };
   });
 }
 

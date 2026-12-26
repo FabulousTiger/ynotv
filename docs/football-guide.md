@@ -7,14 +7,14 @@
 | Source | Endpoint | Channels | Permission |
 |---|---|---|---|
 | `virgin` | `staticqbr-prod-gb.gnp.cloud.virgintvgo.virginmedia.com/eng/web/epg-service-lite/gb/en/events/segments/<YYYYMMDDHH>0000` (6-hour segments, UTC) | Sky Sports (Main Event, PL, Football, Mix, +, Action, Cricket, Golf, F1), TNT Sports 1-4, Premier Sports 1-2 | No robots.txt on the host (404), so nothing is disallowed. Public, unauthenticated JSON that the Virgin TV Go web guide uses. |
-| `allente-no/se/dk` | `www.allente.<cc>/api/epg/refetch-epg-data?Start=<YYYY-MM-DD>` (one UTC day, all channels) | V sport (PL 1-4, 1-3, +, Ultra, Live 1-5), TV 2 Sport NO, Eurosport NO; V sport SE, Viaplay Sport, TV4 Sport; TV 2 Sport DK, TV3 Sport | robots.txt allows `/api/` for all agents (it only blocks account and shop pages). |
+| `allente-no/se/dk` | `www.allente.<cc>/api/epg/refetch-epg-data?Start=<YYYY-MM-DD>` (one UTC day, all channels) | V sport (PL 1-4, 1-3, +, Ultra, Live 1-5), TV 2 Sport NO, TV3+ NO, Eurosport NO; V sport SE (also Ultra, Live 1-5), Viaplay Sport, TV4 Sport, TV4 Fotboll; TV 2 Sport DK, TV3 Sport, TV3+, TV3 Max, See, Viaplay Sport News, V sport Ultra and Live 1-5 DK | robots.txt allows `/api/` for all agents (it only blocks account and shop pages). |
 | Sky (`awk.epgsky.com`) | not used | | www.sky.com robots.txt disallows `/tv-guide/*`, and the API host does not serve a robots.txt (403). Virgin covers the same UK channels. |
 
 The terms of use of Virgin and Allente were not reviewed line by line. Both endpoints are the public guides' own data feeds.
 
 ## Behaviour
 
-- Channel mapping: guide id first (case, `@HD`, `sports/sport` and `premiere/premier` folded, so `tntsport1.uk` = `TNTSports1.uk`), then the channel name with its country (`UK: SKY SPORT PLUS`). A name without a country only maps when it is unique and its guide id is not from another country.
-- A programme matches a fixture when it names both teams (title, or Virgin's episode name such as "Hull City v Liverpool").
+- Channel mapping: guide id first (case, `@HD`, `sports/sport` and `premiere/premier` folded, so `tntsport1.uk` = `TNTSports1.uk`), then the channel name with its country (`UK: SKY SPORT PLUS`). A name without a country only maps when it is unique, or the same feed in every country (V sport Ultra), and its guide id is not from another country.
+- A programme matches a fixture when it names both teams (title, or Virgin's episode name such as "Hull City v Liverpool"). A title with only the competition (`EFL Championship`) matches nothing.
 - Live: on air at kick-off (starts at most 15 minutes after it, runs at least 45 minutes past it), no replay, highlights or studio words, and Virgin's own `isLive` flag set. Later airings are returned with `live: false`.
 - Requests: only the sources of configured channels. Each chunk is cached for 6 hours (memory and localStorage), a failed one for 20 minutes, with a 12-second timeout. Every source fails on its own and silently.

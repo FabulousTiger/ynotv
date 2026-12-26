@@ -166,6 +166,34 @@ it('shows one row per station with its best probed copy and a count of the other
   expect(html).toMatch(/aria-expanded="false"[^>]*>\+1</);
 });
 
+// The copies of a match's channel were behind one "+N" chip, so the backups were easy to miss.
+it('opens the best copies under a match channel, with the rest behind Show all', () => {
+  const copies = (n: number, extra: Partial<SearchRow>) => Array.from({ length: n }, (_, i) => {
+    const base = row(`k${i}`, i % 2 ? 'Provider B' : 'Provider A');
+    const name = 'UK: Sky Sports Main Event HD';
+    return { ...base, name, channel: { ...base.channel, name }, categoryLabel: `Category ${i}`, ...extra };
+  });
+  const count = (html: string) => html.match(/spp-row-variant/g)?.length ?? 0;
+  const match = { matchGroup: 'showing' as const, matchRank: 1 };
+
+  const many = render(copies(30, match));
+  expect(count(many)).toBe(3);
+  expect(many).toContain('Show all (26 more)');
+  // The chip on the lead row counts every other copy, the three open ones included.
+  expect(many).toMatch(/aria-expanded="false"[^>]*>\+29</);
+  expect(many).toMatch(/spp-row-variant[^]*Provider B[^]*1080p/);
+
+  const few = render(copies(5, match));
+  expect(count(few)).toBe(4);
+  expect(few).not.toContain('Show all (');
+  expect(few).not.toContain('aria-expanded="false"');
+
+  // Other search results keep one row per station.
+  const other = render(copies(30, {}));
+  expect(count(other)).toBe(0);
+  expect(other).toMatch(/aria-expanded="false"[^>]*>\+29</);
+});
+
 it('progress counts only the queued rows, not cached ones', () => {
   const html = render(rows, { running: true, doneCount: 2, total: 2, queuedDone: 0, queuedTotal: 1, startedAt: 1 });
   expect(html).toContain('aria-valuemax="1"');

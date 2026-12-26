@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "Valószínű nyelv: {{tag}}",
     "noStreamsInLanguage": "Nincs stream a választott nyelveken",
     "streamCopies": "Még {{count}} másolat",
+    "streamingOnly": "csak streaming",
     "streamShowAll": "Összes megjelenítése (még {{count}})",
     "toggleFavoriteTeam": "Kedvenc csapat",
     "noTeamsPlayingToday": "Ma egyik kedvenc csapata sem játszik. Nézze meg a közelgő menetrendet lent!",

@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "可能的語言：{{tag}}",
     "noStreamsInLanguage": "所選語言沒有直播來源",
     "streamCopies": "另有 {{count}} 個副本",
+    "streamingOnly": "僅限串流",
     "streamShowAll": "顯示全部（還有 {{count}} 個）",
     "toggleFavoriteTeam": "最愛球隊",
     "noTeamsPlayingToday": "您今天沒有收藏球隊比賽。請查看下方的即將進行賽程！",

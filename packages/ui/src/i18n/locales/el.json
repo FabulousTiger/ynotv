@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "Πιθανή γλώσσα: {{tag}}",
     "noStreamsInLanguage": "Δεν υπάρχουν ροές στις επιλεγμένες γλώσσες",
     "streamCopies": "{{count}} ακόμη αντίγραφα",
+    "streamingOnly": "μόνο streaming",
     "streamShowAll": "Εμφάνιση όλων ({{count}} ακόμη)",
     "toggleFavoriteTeam": "Αγαπημένη ομάδα",
     "noTeamsPlayingToday": "Καμία από τις αγαπημένες σας ομάδες δεν παίζει σήμερα. Ελέγξτε τα επερχόμενα προγράμματα παρακάτω!",

@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "Lingua probabile: {{tag}}",
     "noStreamsInLanguage": "Nessuno stream nelle lingue scelte",
     "streamCopies": "Altre {{count}} copie",
+    "streamingOnly": "solo streaming",
     "streamShowAll": "Mostra tutto (altri {{count}})",
     "toggleFavoriteTeam": "Squadra preferita",
     "noTeamsPlayingToday": "Nessuna delle tue squadre preferite gioca oggi. Controlla i prossimi programmi qui sotto!",

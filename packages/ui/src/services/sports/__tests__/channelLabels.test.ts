@@ -1,6 +1,7 @@
 // Typical provider labels include superscript quality tags,
 // service prefixes, separator rows, empty event slots and event channels with dates.
 import { describe, it, expect } from 'vitest';
+import fc from 'fast-check';
 import {
   parseChannelLabel, datesFitKickoff, channelLanguage, languageGroup, languageTag, filterByLanguage, channelsInLanguages, channelTags,
 } from '../channelLabels';
@@ -59,6 +60,32 @@ describe('datesFitKickoff', () => {
     expect(datesFitKickoff([{ day: 26, month: 12 }], ko)).toBe(true);
     expect(datesFitKickoff([{ day: 27, month: 12, year: 2026 }], ko)).toBe(true);
     expect(datesFitKickoff([{ day: 26, month: 12 }], Date.parse('2027-01-09T15:00:00Z'))).toBe(false);
+  });
+
+  it('reads dates written with dots, dashes or slashes, European or US order, with or without a year', () => {
+    const fits = (name: string) => { const { dates } = p(name); return dates.length > 0 && datesFitKickoff(dates, ko); };
+    for (const d of ['12-26-2026', '26-12-2026', '26.12.2026', '12.26.2026', '26.12.26', '26-12-26', '26.12', '26-12', '26/12', '12-26', '2026.12.26', '2026-12-26T15:00']) {
+      expect([d, fits(`SVC 05: Hull City v Liverpool (${d})`)]).toEqual([d, true]);
+    }
+    for (const d of ['14.03', '14-03-26', '14-03', '14.3.26', '03-14-2026', '26-12-19', '26-12-2025']) {
+      const { dates } = p(`SVC 07: Hull City v Liverpool ${d}`);
+      expect([d, dates.length > 0, datesFitKickoff(dates, ko)]).toEqual([d, true, false]);
+    }
+  });
+
+  it('never reads a score, version, time, season or impossible day as a date', () => {
+    for (const text of ['2-1', '1.1', '2.0', '1.1.1', '10.0.0.1', '17.30', '12.30', '18.00-20.00', '2026-27', '26/27', '31.02', '31-04-2026', '32/12', '00-12', '26-13-2026', '24-25']) {
+      expect([text, p(`SVC 07: Hull City v Liverpool ${text}`).dates]).toEqual([text, []]);
+    }
+  });
+
+  it('only ever gives days that exist (property)', () => {
+    const part = fc.integer({ min: 0, max: 99 }).map((n) => String(n).padStart(2, '0'));
+    fc.assert(fc.property(part, part, fc.constantFrom('', '26', '2026'), fc.constantFrom('.', '-', '/'), (a, b, y, s) =>
+      p(`Alpha v Beta ${[a, b, y].filter(Boolean).join(s)}`).dates.every((d) => {
+        const t = new Date(Date.UTC(d.year ?? 2024, d.month - 1, d.day));
+        return t.getUTCMonth() === d.month - 1 && t.getUTCDate() === d.day;
+      })));
   });
 
   it('accepts a US month/day name when that reading fits the kick-off', () => {
@@ -179,7 +206,7 @@ describe('language', () => {
 });
 
 describe('provider prefixes and spellings', () => {
-  it('strips a service prefix such as "UK-NOWTV|"', () => {
+  it('strips a service prefix such as "UK-VISTA|"', () => {
     expect(p('UK-VISTA| SKY SPORTS F1 HD')).toMatchObject({ base: 'sky sports f1', regions: ['gb'] });
     expect(p('beIN-SPORTS: MAX 1').base).not.toBe('max 1');
   });

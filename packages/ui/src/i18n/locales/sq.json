@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "Gjuha e mundshme: {{tag}}",
     "noStreamsInLanguage": "Nuk ka transmetime në gjuhët e zgjedhura",
     "streamCopies": "Edhe {{count}} kopje",
+    "streamingOnly": "vetëm streaming",
     "streamShowAll": "Shfaq të gjitha (edhe {{count}})",
     "toggleFavoriteTeam": "Ekipi i preferuar",
     "noTeamsPlayingToday": "Asnjë nga ekipet e tua të preferuara nuk luan sot. Kontrollo ndeshjet e ardhshme më poshtë!",

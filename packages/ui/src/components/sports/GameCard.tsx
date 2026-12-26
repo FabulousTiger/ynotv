@@ -5,6 +5,7 @@ import { formatEventTime } from '../../services/sports';
 import { db } from '../../db';
 import type { StoredChannel, TeamChannelLink } from '../../db';
 import { splitTeamName, buildTeamSearchQuery } from '../../services/sports/teamChannelMatcher';
+import { isStreamingListing } from '../../services/sports/broadcasters';
 import { useListedBroadcasters } from './useListedBroadcasters';
 import { useTeamChannelLinks, useTeamLinks } from '../../stores/teamChannelLinksStore';
 import { useSportsSelectedChannels, useSetSportsSelectedChannel, useEpgClockFormat } from '../../stores/uiStore';
@@ -255,8 +256,8 @@ export const GameCard = memo(
   // Listed Norwegian (then Swedish/Danish, UK) broadcasters replace ESPN's US chips when there are any.
   const listedBroadcasters = useListedBroadcasters(event);
   const broadcasterChips = listedBroadcasters.length > 0
-    ? listedBroadcasters.map((b) => ({ name: b.name, title: `${b.country.toUpperCase()}: ${b.name}` }))
-    : (event.channels || []).map((c) => ({ name: c.name, title: c.name }));
+    ? listedBroadcasters.map((b) => ({ name: b.name, title: `${b.country.toUpperCase()}: ${b.name}`, streaming: b.streaming }))
+    : (event.channels || []).map((c) => ({ name: c.name, title: c.name, streaming: isStreamingListing(c.name) }));
 
   const sportsSelectedChannels = useSportsSelectedChannels();
   const setSportsSelectedChannel = useSetSportsSelectedChannel();
@@ -614,7 +615,7 @@ export const GameCard = memo(
                 }}
                 title={channel.title}
               >
-                {channel.name}
+                {channel.name}{channel.streaming && ` (${i18n.t('sports:streamingOnly')})`}
               </button>
             ))}
             {broadcasterChips.length > 3 && (

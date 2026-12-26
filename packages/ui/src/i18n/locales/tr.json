@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "Olası dil: {{tag}}",
     "noStreamsInLanguage": "Seçilen dillerde yayın yok",
     "streamCopies": "{{count}} kopya daha",
+    "streamingOnly": "yalnızca yayın akışı",
     "streamShowAll": "Tümünü göster ({{count}} tane daha)",
     "toggleFavoriteTeam": "Favori takım",
     "noTeamsPlayingToday": "Sık kullanılan takımlarınızdan hiçbiri bugün oynamıyor. Aşağıdaki yaklaşan programları kontrol edin!",

@@ -81,4 +81,22 @@ describe('team aliases and matching', () => {
     expect(pats.some((p) => toRe(p).test('Eliteserien: Vålerenga - Brann'))).toBe(true);
     expect(likePatternsFor('bodo glimt').some((p) => toRe(p).test('Bodø/Glimt - Molde'))).toBe(true);
   });
+
+  it('knows single-club towns by their short name, and never a city two clubs share', () => {
+    for (const [name, alias] of [['Swansea City', 'swansea'], ['Stoke City', 'stoke'], ['Derby County', 'derby'], ['Coventry City', 'coventry'], ['Preston North End', 'preston']]) {
+      expect(teamAliases(name)).toContain(alias);
+    }
+    for (const [name, short] of [['Bristol City', 'Bristol'], ['Sheffield United', 'Sheffield'], ['Manchester City', 'Manchester'],
+      ['Nottingham Forest', 'Nottingham'], ['Dundee United', 'Dundee'], ['Birmingham City', 'Birmingham'], ['Paris Saint-Germain', 'Paris']]) {
+      expect(teamAliases(name, short), name).not.toContain(foldName(short));
+    }
+  });
+
+  it('reads "Utd" and "United" as the same word', () => {
+    expect(sameTeam('Oxford Utd', 'Oxford United')).toBe(true);
+    expect(sameTeam('Manchester Utd', 'Manchester City')).toBe(false);
+    expect(textMentionsTeam(foldName('Championship: Oxford Utd v Cardiff'), teamAliases('Oxford United'))).toBe('oxford utd');
+    expect(textMentionsTeam(foldName('Dundee Utd v Hibernian'), teamAliases('Dundee United'))).toBe('dundee utd');
+    expect(teamAliases('Leeds Utd')).toContain('leeds');
+  });
 });

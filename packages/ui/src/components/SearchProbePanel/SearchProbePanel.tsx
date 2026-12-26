@@ -34,19 +34,23 @@ interface SearchProbePanelProps {
 const MATCH_BUCKETS = ['showing', 'might', 'other'] as const;
 type MatchBucket = typeof MATCH_BUCKETS[number];
 
+// Copies of a match's channel are backups the user wants at hand, so the best few stay open under it.
+const MATCH_COPIES_SHOWN = 3;
+
 export function SearchProbePanel({
   rows, query, scope, probe, onPlayMain, onSendToSlot, canSendToSlot, providerStyles, matchLoading = false,
 }: SearchProbePanelProps) {
   const { t } = useTranslation('probe');
+  const { t: tSports } = useTranslation('sports');
   const { group, order, filters, compact, manualOrders, setGroup, setOrder, setFilters, setCompact, setManualOrder } = useSearchPanelStore();
   const languageGroups = useSportsStreamFilterStore((state) => state.languageGroups);
   const matchMode = matchLoading || rows.some((row) => row.matchGroup);
   const root = useRef<HTMLDivElement>(null);
   const [small, setSmall] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleExpanded = (rowKey: string) => setExpanded((prev) => {
+  const toggleExpanded = (stationId: string) => setExpanded((prev) => {
     const next = new Set(prev);
-    if (!next.delete(rowKey)) next.add(rowKey);
+    if (!next.delete(stationId)) next.add(stationId);
     return next;
   });
   const isCompact = compact || small;
@@ -110,17 +114,27 @@ export function SearchProbePanel({
         onPlay={() => onPlayMain(row.channel)} onSend={() => onSendToSlot(2, row.channel)}
         onReprobe={() => probe.reprobe(row.channel)} {...extra} />
     );
-    const resultRows = stations.flatMap(({ row, variants }, index) => {
-      const open = expanded.has(row.key);
+    const resultRows = stations.flatMap(({ key: station, row, variants }, index) => {
+      // Not the lead row's key: a probe can make another copy the lead while the copies are open.
+      const stationId = `${bucket}|${section.id}|${station}`;
+      const open = expanded.has(stationId);
+      // One copy more than the limit is shown instead of a button that hides a single row.
+      const always = !matchMode || bucket === 'other' ? 0 : variants.length <= MATCH_COPIES_SHOWN + 1 ? variants.length : MATCH_COPIES_SHOWN;
+      const hidden = variants.length - always;
       return [
         rowFor(row, {
           manual: manual ? {
             onMoveBy: (delta) => move(row.key, index + delta),
             onPin: () => setManualOrder(key, pinFirst(mergeManualOrder(saved, keys), new Set([row.key]))),
           } : undefined,
-          variants: variants.length ? { count: variants.length, expanded: open, onToggle: () => toggleExpanded(row.key) } : undefined,
+          variants: hidden ? { count: variants.length, expanded: open, onToggle: () => toggleExpanded(stationId) } : undefined,
         }),
-        ...(open ? variants.map((v) => rowFor(v, { variant: true })) : []),
+        ...(open ? variants : variants.slice(0, always)).map((v) => rowFor(v, { variant: true })),
+        ...(always && hidden && !open ? [(
+          <button type="button" key={`${row.key}:all`} className="spp-chip spp-show-copies" onClick={() => toggleExpanded(stationId)}>
+            {tSports('streamShowAll', { count: hidden })}
+          </button>
+        )] : []),
       ];
     });
     const heading = (

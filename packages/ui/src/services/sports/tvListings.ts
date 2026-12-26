@@ -3,6 +3,8 @@
 // (robots.txt allows these pages; /api/ is never used). Failures return [] silently.
 
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
+import { isStreamingListing, normaliseListingName } from './broadcasters';
+import { NOT_A_MATCH } from './clubChannels';
 import { sameTeam } from './teamNames';
 
 export interface ListedMatch {
@@ -23,6 +25,8 @@ export interface CountryListing {
 export interface EventListing {
   country: string;
   broadcasters: string[];
+  /** Names the same guide also gives a different match at the same time: one channel cannot show both. */
+  shared?: string[];
 }
 
 export const LISTINGS_TTL_MS = 6 * 60 * 60 * 1000;
@@ -148,6 +152,18 @@ export function findListedMatch(
   return best;
 }
 
+const OVERLAP_MS = 90 * 60 * 1000;
+
+/** Broadcaster names of a listed match that the guide also gives another match overlapping in time. */
+export function sharedBroadcasters(matches: ListedMatch[], match: ListedMatch): string[] {
+  // A team plays one match at a time: a row with either team is this match again, spelled differently.
+  const others = matches.filter((m) => m !== match && Math.abs(m.start - match.start) < OVERLAP_MS
+    && !NOT_A_MATCH.test(`${m.home} ${m.away}`) && ![m.home, m.away].some((t) => sameTeam(t, match.home) || sameTeam(t, match.away)));
+  // A stream carries many matches and is no TV channel, so "Sky Sports+" elsewhere leaves "Sky Sports+ HD" alone.
+  const taken = new Set(others.flatMap((m) => m.broadcasters.filter((b) => !isStreamingListing(b)).map(normaliseListingName)));
+  return match.broadcasters.filter((b) => !isStreamingListing(b) && taken.has(normaliseListingName(b)));
+}
+
 type Fetcher = (url: string) => Promise<string | null>;
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
@@ -271,11 +287,13 @@ export async function getEventListings(
           getCountryListing(country, fetcher, now, maxAge),
           country.trim().toLowerCase() === 'gb' ? getLiveFootballOnTvListing(fetcher, now, maxAge).catch(() => null) : null,
         ]);
-        const names = mergeBroadcasterNames(
-          findListedMatch(listing.matches, event)?.broadcasters ?? [],
-          second ? findListedMatch(second.matches, event)?.broadcasters ?? [] : []
-        );
-        return names.length > 0 ? { country: listing.country, broadcasters: names } : null;
+        const hits = [listing, second].flatMap((l) => {
+          const match = l && findListedMatch(l.matches, event);
+          return match ? [{ names: match.broadcasters, shared: sharedBroadcasters(l.matches, match) }] : [];
+        });
+        const names = mergeBroadcasterNames(...hits.map((h) => h.names));
+        const shared = mergeBroadcasterNames(...hits.map((h) => h.shared));
+        return names.length > 0 ? { country: listing.country, broadcasters: names, ...(shared.length > 0 ? { shared } : {}) } : null;
       } catch {
         // Listings are optional: the search falls back to the default table and EPG.
         return null;
@@ -285,17 +303,24 @@ export async function getEventListings(
   return found.filter((l): l is EventListing => l !== null);
 }
 
+export interface ListedName {
+  name: string;
+  country: string;
+  /** An app or web stream, not a TV channel. */
+  streaming?: boolean;
+}
+
 // Broadcaster names for a match card, in listing country order (NO, then SE/DK, then GB), each once.
 // Empty when nothing is listed, so the card keeps ESPN's.
-export function listedBroadcasterNames(listings: EventListing[]): { name: string; country: string }[] {
+export function listedBroadcasterNames(listings: EventListing[]): ListedName[] {
   const seen = new Set<string>();
-  const out: { name: string; country: string }[] = [];
+  const out: ListedName[] = [];
   for (const l of listings) {
     for (const name of l.broadcasters) {
       const key = name.trim().toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      out.push({ name: name.trim(), country: l.country });
+      out.push({ name: name.trim(), country: l.country, ...(isStreamingListing(name) ? { streaming: true } : {}) });
     }
   }
   return out;

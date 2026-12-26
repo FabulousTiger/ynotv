@@ -37,7 +37,7 @@ const CLUB_ALIASES: Record<string, string[]> = {
   'brighton and hove albion': ['brighton'],
   'west ham united': ['west ham'],
   'newcastle united': ['newcastle'],
-  'nottingham forest': ['nottm forest', 'nott m forest', 'notts forest', 'nottingham'],
+  'nottingham forest': ['nottm forest', 'nott m forest', 'notts forest'],
   'leeds united': ['leeds'],
   'leicester city': ['leicester'],
   'sheffield united': ['sheff utd', 'sheffield utd'],
@@ -47,6 +47,11 @@ const CLUB_ALIASES: Record<string, string[]> = {
   'afc bournemouth': ['bournemouth'],
   'ipswich town': ['ipswich'],
   'hull city': ['hull'],
+  'swansea city': ['swansea'],
+  'stoke city': ['stoke'],
+  'derby county': ['derby'],
+  'coventry city': ['coventry'],
+  'preston north end': ['preston'],
   'crystal palace': ['palace'],
   'paris saint germain': ['psg', 'paris sg', 'paris st germain'],
   'bayern munich': ['bayern', 'bayern munchen', 'fc bayern'],
@@ -71,7 +76,8 @@ const CLUB_ALIASES: Record<string, string[]> = {
 /** Folded names a team can appear as: full name, ESPN short name, club short forms. */
 export function teamAliases(name: string, shortName?: string): string[] {
   const out = new Set<string>();
-  const full = foldName(name);
+  // "Utd" is "United"; both spellings are given back below.
+  const full = foldName(name).replace(/\butd\b/g, 'united');
   if (!full) return [];
   out.add(full);
   const words = full.split(' ');
@@ -82,10 +88,14 @@ export function teamAliases(name: string, shortName?: string): string[] {
   if (core && core !== full && !ambiguous) out.add(core);
   for (const key of [full, core]) for (const a of CLUB_ALIASES[key] || []) out.add(a);
   const short = foldName(shortName);
-  if (short && short.length >= 4 && !GENERIC_SINGLE.has(short)) out.add(short);
+  if (short && short.length >= 4 && !GENERIC_SINGLE.has(short) && !SHARED_CITIES.has(short)) out.add(short);
   // First word as a fallback ("Ipswich Town" -> "ipswich"), unless it is generic or a shared city.
   const first = core.split(' ')[0];
   if (core.includes(' ') && first.length >= 4 && !GENERIC_SINGLE.has(first) && !SHARED_CITIES.has(first)) out.add(first);
+  for (const a of [...out]) {
+    out.add(a.replace(/\bunited\b/g, 'utd'));
+    out.add(a.replace(/\butd\b/g, 'united'));
+  }
   return [...out].filter((a) => a.length >= 3);
 }
 

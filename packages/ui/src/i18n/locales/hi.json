@@ -2982,6 +2982,7 @@
     "streamLanguageTagTitle": "संभावित भाषा: {{tag}}",
     "noStreamsInLanguage": "चुनी गई भाषाओं में कोई स्ट्रीम नहीं",
     "streamCopies": "{{count}} और प्रतियाँ",
+    "streamingOnly": "केवल स्ट्रीमिंग",
     "streamShowAll": "सभी दिखाएँ ({{count}} और)",
     "toggleFavoriteTeam": "पसंदीदा टीम",
     "noTeamsPlayingToday": "आज आपकी कोई भी पसंदीदा टीम नहीं खेल रही है। नीचे आगामी शेड्यूल देखें!",
