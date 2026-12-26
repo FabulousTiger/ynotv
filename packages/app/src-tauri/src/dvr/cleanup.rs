@@ -267,7 +267,20 @@ where
 
 /// Delete the file and database row of a recording; false when either failed. The row stays when
 /// the file cannot be found: that looks the same as a drive that is not connected.
+/// The row is read again first: the user may have marked it as kept since the cleanup listed it.
 async fn delete_recording(db: &Arc<DvrDatabase>, recording: &Recording) -> bool {
+    match db.get_recording(recording.id) {
+        Ok(Some(current)) if !is_protected(&current) && current.file_path == recording.file_path => {}
+        Ok(_) => {
+            info!("Recording {} was changed during the cleanup, keeping it", recording.id);
+            return false;
+        }
+        Err(e) => {
+            warn!("Failed to read recording {} again, keeping it: {}", recording.id, e);
+            return false;
+        }
+    }
+
     let file_path = Path::new(&recording.file_path);
     if let Err(e) = tokio::fs::remove_file(file_path).await {
         warn!("Failed to delete recording file {:?}: {}", file_path, e);
@@ -436,6 +449,29 @@ mod tests {
             )).unwrap();
             assert_eq!(fixture.run(0).len(), 3, "{key} = {value}");
             assert_eq!(fixture.db.get_completed_recordings().unwrap().len(), 3, "{key} = {value}");
+        }
+    }
+
+    #[test]
+    fn a_recording_changed_during_the_run_is_kept() {
+        for change in [
+            "UPDATE dvr_recordings SET auto_delete_policy = 'keep_forever'",
+            "UPDATE dvr_recordings SET auto_delete_policy = 'never'",
+            "UPDATE dvr_recordings SET status = 'recording'",
+            "UPDATE dvr_recordings SET file_path = '/elsewhere/' || filename",
+        ] {
+            // By age all four would go, for space (95% used, 80% allowed) two of them
+            for (settings, other_bytes) in [(&AGE_ONLY, 0), (&QUOTA_ONLY, 5_500)] {
+                let fixture = Fixture::new(settings, &FOUR);
+                // The first deletion makes the change, as the user could at that moment
+                fixture.db.get_conn().unwrap().execute_batch(&format!(
+                    "CREATE TRIGGER change AFTER DELETE ON dvr_recordings BEGIN {change}; END;"
+                )).unwrap();
+                assert_eq!(fixture.run(other_bytes).len(), 3, "{change}, {settings:?}");
+                let rows: i64 = fixture.db.get_conn().unwrap()
+                    .query_row("SELECT count(*) FROM dvr_recordings", [], |r| r.get(0)).unwrap();
+                assert_eq!(rows, 3, "{change}, {settings:?}");
+            }
         }
     }
 
