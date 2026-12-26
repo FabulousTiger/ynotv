@@ -343,11 +343,19 @@ function isIncomplete(list: unknown[]): boolean {
   return (list as { incomplete?: boolean }).incomplete === true;
 }
 
-/** `rows`, plus the existing rows they do not mention when they come from an incomplete `reply`. */
-function withUnlisted<T>(reply: unknown[], rows: T[], existing: T[], key: keyof T): T[] {
-  if (!isIncomplete(reply)) return rows;
-  const listed = new Set(rows.map(r => r[key]));
-  return [...rows, ...existing.filter(r => !listed.has(r[key]))];
+/** Set by the provider clients: rows that are listed, but without a name, so not in the list itself. */
+function skippedIds(list: unknown[]): string[] {
+  return (list as { skippedIds?: string[] }).skippedIds ?? [];
+}
+
+/**
+ * `rows`, plus the existing rows they do not mention: all of them when they come from an incomplete
+ * `reply`, else those the provider lists without a name.
+ */
+function withUnlisted<T>(reply: unknown[], rows: T[], existing: T[], key: keyof T, skipped = skippedIds(rows)): T[] {
+  const listed = new Set<unknown>(rows.map(r => r[key]));
+  const kept = new Set<unknown>(skipped);
+  return [...rows, ...existing.filter(r => !listed.has(r[key]) && (isIncomplete(reply) || kept.has(r[key])))];
 }
 
 type ItemCounts = { items: number; categories: number };
@@ -3670,7 +3678,7 @@ export async function syncVodMovies(
     };
   });
 
-  vodCategories = withUnlisted(isIncomplete(movies) ? movies : categories, vodCategories, existingCategories, 'category_id');
+  vodCategories = withUnlisted(isIncomplete(movies) ? movies : categories, vodCategories, existingCategories, 'category_id', skippedIds(categories));
 
   // Get only enriched existing movies to preserve tmdb_id and other enrichments
   // This is much faster than loading ALL movies - only movies with enrichments matter
@@ -3747,7 +3755,7 @@ export async function syncVodMovies(
   // Remove movies that no longer exist in source using database query (much faster than loading all IDs)
   // Build a list of current stream_ids as a subquery would be ideal, but we use chunked comparison
   if (movies.length > 0 && categories.length > 0 && !isIncomplete(categories) && !isIncomplete(movies)) {
-    const newIds = new Set(movies.map(m => m.stream_id));
+    const newIds = new Set([...movies.map(m => m.stream_id), ...skippedIds(movies)]);
     // Get all existing IDs for this source (just the IDs, not full rows)
     const allExistingIds = await db.vodMovies
       .where('source_id')
@@ -3910,7 +3918,7 @@ export async function syncVodSeries(
     };
   });
 
-  vodCategories = withUnlisted(isIncomplete(series) ? series : categories, vodCategories, existingSeriesCategories, 'category_id');
+  vodCategories = withUnlisted(isIncomplete(series) ? series : categories, vodCategories, existingSeriesCategories, 'category_id', skippedIds(categories));
 
   // Get only enriched existing series to preserve tmdb_id and other enrichments
   const existingSeries = await db.vodSeries
@@ -3995,7 +4003,7 @@ export async function syncVodSeries(
 
   // Remove series that no longer exist in source (and their episodes)
   if (series.length > 0 && categories.length > 0 && !isIncomplete(categories) && !isIncomplete(series)) {
-    const newIds = new Set(series.map(s => s.series_id));
+    const newIds = new Set([...series.map(s => s.series_id), ...skippedIds(series)]);
     // Get all existing IDs for this source (just the IDs)
     const allExistingIds = await db.vodSeries
       .where('source_id')

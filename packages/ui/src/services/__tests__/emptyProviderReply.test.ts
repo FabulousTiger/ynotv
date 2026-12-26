@@ -76,7 +76,10 @@ const { tables, fakeDb, prefs, reply, raw, native, metaUpdates, invokeMock, clie
         put('vodCategories', ids.map((id) => ({ category_id: id, source_id: 'src', name: id, type })));
         return { parsed_content_ids: [...reply.items], parsed_category_ids: ids, content: result, categories: result, ...native.extra };
       }
-      case 'bulk_upsert_channels': put('channels', args.channels); return result;
+      case 'bulk_upsert_channels':
+        // As the SQL does: an empty membership does not replace the stored one
+        put('channels', args.channels.map(({ category_ids, ...ch }: Row) => category_ids === '[]' ? ch : { ...ch, category_ids }));
+        return result;
       case 'bulk_upsert_categories': put('categories', args.categories); return result;
       case 'bulk_upsert_movies': put('vodMovies', args.movies); return result;
       case 'bulk_upsert_series': put('vodSeries', args.series); return result;
@@ -512,12 +515,45 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     for (const key of ['channels', 'vodMovies', 'vodSeries']) expect(tables[key]).toHaveLength(2);
   });
 
-  it('missing membership cannot overwrite a channel or prune its neighbours', async () => {
+  it('a channel without a category keeps its stored one, and a removed neighbour is still pruned', async () => {
     tables.channels[0].category_ids = ['src_1'];
-    raw.replies = { ...rows, get_live_streams: [{ stream_id: 1, name: 'broken' }] };
+    raw.replies = { ...rows, get_live_streams: [{ stream_id: 1, name: 'new name' }] };
     await syncSource(source('xtream'));
-    expect(tables.channels[0].category_ids).toEqual(['src_1']);
-    expect(tables.channels).toHaveLength(2);
+    expect(tables.channels).toHaveLength(1);
+    expect(tables.channels[0]).toMatchObject({ stream_id: 'src_1', name: 'new name', category_ids: ['src_1'] });
+  });
+
+  it('a few odd rows do not stop a healthy list from being stored and pruned', async () => {
+    const odd = (id: string) => [
+      { [id]: 1, name: 'a', category_id: '1' }, { [id]: 3, name: 'no category', category_id: null },
+      { [id]: 2, name: '', category_id: '1' }, { [id]: 1, name: 'again', category_id: '1' },
+    ];
+    const cats = [{ category_id: '1', category_name: 'c' }, { category_id: '5', category_name: '' }];
+    raw.replies = {
+      get_live_categories: cats, get_vod_categories: cats, get_series_categories: cats,
+      get_live_streams: odd('stream_id'), get_vod_streams: odd('stream_id'), get_series: odd('series_id'),
+    };
+    // 2 has lost its name, 9 and category 8 are really gone, category 5 has lost its name
+    Object.assign(tables.channels[1], { is_favorite: 1, alias: 'Mine' });
+    tables.channels.push({ stream_id: 'src_9', source_id: 'src', name: 'gone' });
+    tables.vodMovies.push({ stream_id: 'src_9', source_id: 'src', name: 'gone' });
+    tables.vodSeries.push({ series_id: 'src_9', source_id: 'src', name: 'gone' });
+    for (const id of ['5', '8']) {
+      tables.categories.push({ category_id: `src_${id}`, source_id: 'src', category_name: id });
+      tables.vodCategories.push({ category_id: `src_vod_${id}`, source_id: 'src', name: id, type: 'movie' });
+      tables.vodCategories.push({ category_id: `src_series_${id}`, source_id: 'src', name: id, type: 'series' });
+    }
+
+    expect((await syncSource(source('xtream'))).success).toBe(true);
+    expect((await syncVodForSource(source('xtream'))).success).toBe(true);
+
+    expect(ids('channels', 'stream_id')).toEqual(['src_1', 'src_2', 'src_3']);
+    expect(tables.channels[1]).toEqual({ stream_id: 'src_2', source_id: 'src', name: 'src_2', is_favorite: 1, alias: 'Mine' });
+    expect(ids('vodMovies', 'stream_id')).toEqual(['src_1', 'src_2', 'src_3']);
+    expect(ids('vodSeries', 'series_id')).toEqual(['src_1', 'src_2', 'src_3']);
+    expect(ids('categories', 'category_id')).toEqual(['src_1', 'src_5']);
+    expect(ids('vodCategories', 'category_id')).toEqual(['src_series_1', 'src_series_5', 'src_vod_1', 'src_vod_5']);
+    expect(metaUpdates[0]).toMatchObject({ channel_count: 3, category_count: 2 });
   });
 
   it('a favourite and disabled state changed during fetch survive a rename', async () => {

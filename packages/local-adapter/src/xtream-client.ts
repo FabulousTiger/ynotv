@@ -347,12 +347,22 @@ export class XtreamClient {
     const rows = keys.length > 0 && keys.every(key => /^\d+$/.test(key))
       ? (Object.values(data) as T[])
       : this.ensureArray<T>(data);
-    return usableRows(rows, idField, (row: any) => {
-      if (idField === 'id') return true;
-      const category = idField === 'category_id';
-      const name = category ? row.category_name : row.name;
-      return typeof name === 'string' && !!name.trim() && (category || isUsableId(row.category_id));
-    });
+    const usable = usableRows(rows, idField);
+    if (idField === 'id') return usable;
+    const hasName = (row: any) => {
+      const name = idField === 'category_id' ? row.category_name : row.name;
+      return typeof name === 'string' && !!name.trim();
+    };
+    const named = usable.filter(hasName);
+    if (usable.length > 0 && named.length === 0) throw new Error(`${UNEXPECTED_REPLY}: no entry has a name`);
+    const skippedIds = usable.filter(row => !hasName(row)).map(row => String(row[idField]));
+    return Object.assign(markIncomplete(named, usable.incomplete), skippedIds.length > 0 && { skippedIds });
+  }
+
+  /** `rows` mapped from `reply`, with its marks; `prefix` makes the app's ID from the provider's. */
+  private withMarks<T>(rows: T[], reply: ListReply<unknown>, prefix: string): ListReply<T> {
+    const skippedIds = reply.skippedIds?.map(id => prefix + id);
+    return Object.assign(markIncomplete(rows, reply.incomplete), skippedIds && { skippedIds });
   }
 
   // ===========================================================================
@@ -364,12 +374,12 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
-    return markIncomplete(data.map((cat, index) => ({
+    return this.withMarks(data.map((cat, index) => ({
       category_id: `${this.sourceId}_${cat.category_id}`,
       category_name: cat.category_name,
       source_id: this.sourceId,
       display_order: index,
-    })), data.incomplete);
+    })), data, `${this.sourceId}_`);
   }
 
   async getLiveStreams(categoryId?: string): Promise<ListReply<Channel>> {
@@ -383,18 +393,18 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamStream>(rawData, 'stream_id');
 
-    return markIncomplete(data.map((stream, index) => ({
+    return this.withMarks(data.map((stream, index) => ({
       stream_id: `${this.sourceId}_${stream.stream_id}`,
       name: stream.name,
       stream_icon: stream.stream_icon || '',
       epg_channel_id: stream.epg_channel_id || '',
-      category_ids: [`${this.sourceId}_${stream.category_id}`],
+      category_ids: isUsableId(stream.category_id) ? [`${this.sourceId}_${stream.category_id}`] : [],
       direct_url: this.buildStreamUrl('live', stream.stream_id),
       source_id: this.sourceId,
       tv_archive: stream.tv_archive === 1,
       channel_num: stream.num,
       provider_order: index,
-    })), data.incomplete);
+    })), data, `${this.sourceId}_`);
   }
 
   // ===========================================================================
@@ -406,12 +416,12 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
-    return markIncomplete(data.map((cat, index) => ({
+    return this.withMarks(data.map((cat, index) => ({
       category_id: `${this.sourceId}_vod_${cat.category_id}`,
       category_name: cat.category_name,
       source_id: this.sourceId,
       display_order: index,
-    })), data.incomplete);
+    })), data, `${this.sourceId}_vod_`);
   }
 
   async getVodStreams(categoryId?: string): Promise<ListReply<Movie>> {
@@ -424,14 +434,14 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamVodStream>(rawData, 'stream_id');
 
-    return markIncomplete(data.map(vod => ({
+    return this.withMarks(data.map(vod => ({
       stream_id: `${this.sourceId}_${vod.stream_id}`,
       name: vod.name,
       title: vod.title,
       container_extension: vod.container_extension || undefined,
       year: vod.year,
       stream_icon: vod.stream_icon || '',
-      category_ids: [`${this.sourceId}_vod_${vod.category_id}`],
+      category_ids: isUsableId(vod.category_id) ? [`${this.sourceId}_vod_${vod.category_id}`] : [],
       direct_url: this.buildStreamUrl('movie', vod.stream_id, vod.container_extension),
       source_id: this.sourceId,
       plot: vod.plot,
@@ -441,7 +451,7 @@ export class XtreamClient {
       release_date: vod.releasedate,
       rating: vod.rating,
       added: vod.added ? String(vod.added) : undefined,
-    })), data.incomplete);
+    })), data, `${this.sourceId}_`);
   }
 
   // ===========================================================================
@@ -489,12 +499,12 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
-    return markIncomplete(data.map((cat, index) => ({
+    return this.withMarks(data.map((cat, index) => ({
       category_id: `${this.sourceId}_series_${cat.category_id}`,
       category_name: cat.category_name,
       source_id: this.sourceId,
       display_order: index,
-    })), data.incomplete);
+    })), data, `${this.sourceId}_series_`);
   }
 
   async getSeries(categoryId?: string): Promise<ListReply<Series>> {
@@ -507,13 +517,13 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamSeries>(rawData, 'series_id');
 
-    return markIncomplete(data.map(series => ({
+    return this.withMarks(data.map(series => ({
       series_id: `${this.sourceId}_${series.series_id}`,
       name: series.name,
       title: series.title,
       year: series.year,
       cover: series.cover || '',
-      category_ids: [`${this.sourceId}_series_${series.category_id}`],
+      category_ids: isUsableId(series.category_id) ? [`${this.sourceId}_series_${series.category_id}`] : [],
       source_id: this.sourceId,
       plot: series.plot,
       cast: series.cast,
@@ -522,7 +532,7 @@ export class XtreamClient {
       rating: series.rating,
       added: series.added ? String(series.added) : undefined,
       last_modified: series.last_modified ? String(series.last_modified) : undefined,
-    })), data.incomplete);
+    })), data, `${this.sourceId}_`);
   }
 
   async getSeriesInfo(seriesId: string): Promise<ListReply<Season>> {

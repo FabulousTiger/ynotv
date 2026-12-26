@@ -36,11 +36,15 @@ describe.each([
         expect(await idsOf(data)).toEqual([`${prefix}1`, `${prefix}2`]);
     });
 
-    it('rejects nameless rows and flags duplicate IDs', async () => {
+    it('rejects a list of only nameless rows', async () => {
         await expect(idsOf([{ [rawId]: 1 }])).rejects.toThrow('Unexpected reply');
-        const rows = await clientFor([row(1), row('1')])[method]();
-        expect(rows.incomplete).toBe(true);
-        expect(rows).toHaveLength(1);
+    });
+
+    it('leaves out nameless and repeated rows without calling the list incomplete', async () => {
+        const rows = await clientFor([row(1), row('1'), { ...row(2), name: '', category_name: ' ' }])[method]();
+        expect((rows as any[]).map((r) => r[mappedId])).toEqual([`${prefix}1`]);
+        expect(rows.incomplete).toBeUndefined();
+        expect(rows.skippedIds).toEqual([`${prefix}2`]);
     });
 
     it('accepts one bare row and the ID 0', async () => {
@@ -75,6 +79,12 @@ describe.each([
         expect(mixed.incomplete).toBe(true);
         expect((await clientFor([row(1)])[method]()).incomplete).toBeUndefined();
     });
+});
+
+it.each(['getLiveStreams', 'getVodStreams', 'getSeries'] as const)('XtreamClient.%s keeps rows without a category', async (method) => {
+    const rows = await clientFor([null, '', undefined, '1'].map((category_id, i) => ({ stream_id: i, series_id: i, name: 'x', category_id })))[method]();
+    expect((rows as any[]).map((r) => r.category_ids.length)).toEqual([0, 0, 0, 1]);
+    expect(rows.incomplete).toBeUndefined();
 });
 
 it('XtreamClient.getSeriesInfo rejects an episode list without IDs', async () => {
