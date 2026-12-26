@@ -1142,7 +1142,7 @@ pub async fn sync_m3u_source(
                     custom_sid: None,
                     tv_archive: Some(tv_archive),
                     direct_source: None,
-                    direct_url: Some(line.to_string()),
+                    direct_url: Some(id_url),
                     xmltv_id: None,
                     series_no: None,
                     live: Some(1),

@@ -709,7 +709,7 @@ describe('M3U playlists, parsed by the real parser', () => {
     b.is_favorite = 1;
     await refresh('HTTPS');
     expect(tables.channels.find(r => r.stream_id === b.stream_id))
-      .toMatchObject({ direct_url: 'HTTPS://host/B', is_favorite: 1 });
+      .toMatchObject({ direct_url: 'https://host/B', is_favorite: 1 });
   });
 
   it('prunes normally when the only oddity is a URL the app cannot play', async () => {

@@ -256,10 +256,11 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
       channelCounter++;
 
       // Generate stable stream_id that persists across re-syncs
+      const url = line.replace(/^[a-z]+/i, scheme => scheme.toLowerCase());
       const streamId = generateStableStreamId(
         sourceId,
         currentMetadata.tvgId,
-        line.replace(/^[a-z]+/i, scheme => scheme.toLowerCase()),
+        url,
         seenStreamIds
       );
 
@@ -287,7 +288,7 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
         stream_icon: currentMetadata.tvgLogo || '',
         epg_channel_id: currentMetadata.tvgId || '',
         category_ids: [categoryId],
-        direct_url: line,
+        direct_url: url,
         source_id: sourceId,
         tv_archive: currentMetadata.tvArchive ? 1 : 0,
         provider_order: channelCounter - 1, // 0-based position in M3U file
