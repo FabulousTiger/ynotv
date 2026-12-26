@@ -13,6 +13,7 @@
 import type { Channel, Category, Movie, Series, Season } from '@ynotv/core';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { parseXmltv, type XmltvProgram } from './xmltv-parser';
+import { UNEXPECTED_REPLY, markIncomplete, usableRows, type ListReply } from './list-reply';
 
 export interface XtreamConfig {
   baseUrl: string;
@@ -160,6 +161,15 @@ export class XtreamClient {
     return promise;
   }
 
+  /** An HTML page or a cut-off body is an unexpected reply, not an unreachable provider. */
+  private async parseJson<T>(read: () => T | Promise<T>): Promise<T> {
+    try {
+      return await read();
+    } catch (e) {
+      throw new Error(`${UNEXPECTED_REPLY}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
   private async doFetchJson<T>(url: string): Promise<T> {
     const headers: Record<string, string> = {};
     if (this.config.userAgent) {
@@ -180,7 +190,7 @@ export class XtreamClient {
           console.error('[Xtream] Error response body:', text);
           throw new Error(`Xtream API error: ${response.status} ${response.statusText}`);
         }
-        const json = await response.json();
+        const json = await this.parseJson<any>(() => response.json());
         console.log('[Xtream] Success, data length:', JSON.stringify(json).length);
         return json;
       } catch (e: any) {
@@ -198,7 +208,8 @@ export class XtreamClient {
       if (!result.data.ok) {
         throw new Error(`Xtream API error: ${result.data.status} ${result.data.statusText}`);
       }
-      return JSON.parse(result.data.text);
+      const { text } = result.data;
+      return this.parseJson<T>(() => JSON.parse(text));
     }
 
     // Fallback to regular fetch (works in Node.js or when CORS is not an issue)
@@ -206,7 +217,7 @@ export class XtreamClient {
     if (!response.ok) {
       throw new Error(`Xtream API error: ${response.status} ${response.statusText}`);
     }
-    return response.json();
+    return this.parseJson<T>(() => response.json());
   }
 
   private async fetchText(url: string): Promise<string> {
@@ -259,6 +270,7 @@ export class XtreamClient {
   async testConnection(): Promise<{ success: boolean; error?: string; info?: XtreamAuthResponse }> {
     try {
       const info = await this.authenticate();
+      if (!info?.user_info) throw new Error(`${UNEXPECTED_REPLY}: no user_info`);
       if (info.user_info.auth !== 1) {
         return { success: false, error: 'Authentication failed' };
       }
@@ -325,44 +337,33 @@ export class XtreamClient {
     return [data] as T[];
   }
 
-  /**
-   * The rows of a list reply: an array, an object keyed by index, or one bare row.
-   * Throws when a row has no usable ID (an envelope like `{"data":[]}`, an error page):
-   * mapped, it would become a fake item, and a sync would delete every real one.
-   */
-  private parseRows<T>(data: any, idField: keyof T & string): T[] {
+  /** The usable rows of a list reply: an array, an object keyed by index, or one bare row. */
+  private parseRows<T>(data: any, idField: keyof T & string): ListReply<T> {
     const keys = data && typeof data === 'object' && !Array.isArray(data) ? Object.keys(data) : [];
     const rows = keys.length > 0 && keys.every(key => /^\d+$/.test(key))
       ? (Object.values(data) as T[])
       : this.ensureArray<T>(data);
-
-    for (const row of rows) {
-      const id: unknown = row?.[idField];
-      if (!(typeof id === 'string' ? id.trim() !== '' : Number.isFinite(id))) {
-        throw new Error(`Unexpected reply from the provider: an entry has no ${idField}`);
-      }
-    }
-    return rows;
+    return usableRows(rows, idField);
   }
 
   // ===========================================================================
   // Live TV
   // ===========================================================================
 
-  async getLiveCategories(): Promise<Category[]> {
+  async getLiveCategories(): Promise<ListReply<Category>> {
     const url = this.buildApiUrl('get_live_categories');
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
-    return data.map((cat, index) => ({
+    return markIncomplete(data.map((cat, index) => ({
       category_id: `${this.sourceId}_${cat.category_id}`,
       category_name: cat.category_name,
       source_id: this.sourceId,
       display_order: index,
-    }));
+    })), data.incomplete);
   }
 
-  async getLiveStreams(categoryId?: string): Promise<Channel[]> {
+  async getLiveStreams(categoryId?: string): Promise<ListReply<Channel>> {
     let url = this.buildApiUrl('get_live_streams');
     if (categoryId) {
       // Strip source prefix if present
@@ -373,7 +374,7 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamStream>(rawData, 'stream_id');
 
-    return data.map((stream, index) => ({
+    return markIncomplete(data.map((stream, index) => ({
       stream_id: `${this.sourceId}_${stream.stream_id}`,
       name: stream.name,
       stream_icon: stream.stream_icon || '',
@@ -384,27 +385,27 @@ export class XtreamClient {
       tv_archive: stream.tv_archive === 1,
       channel_num: stream.num,
       provider_order: index,
-    }));
+    })), data.incomplete);
   }
 
   // ===========================================================================
   // VOD (Movies)
   // ===========================================================================
 
-  async getVodCategories(): Promise<Category[]> {
+  async getVodCategories(): Promise<ListReply<Category>> {
     const url = this.buildApiUrl('get_vod_categories');
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
-    return data.map((cat, index) => ({
+    return markIncomplete(data.map((cat, index) => ({
       category_id: `${this.sourceId}_vod_${cat.category_id}`,
       category_name: cat.category_name,
       source_id: this.sourceId,
       display_order: index,
-    }));
+    })), data.incomplete);
   }
 
-  async getVodStreams(categoryId?: string): Promise<Movie[]> {
+  async getVodStreams(categoryId?: string): Promise<ListReply<Movie>> {
     let url = this.buildApiUrl('get_vod_streams');
     if (categoryId) {
       const rawCatId = categoryId.replace(`${this.sourceId}_vod_`, '');
@@ -414,7 +415,7 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamVodStream>(rawData, 'stream_id');
 
-    return data.map(vod => ({
+    return markIncomplete(data.map(vod => ({
       stream_id: `${this.sourceId}_${vod.stream_id}`,
       name: vod.name,
       title: vod.title,
@@ -430,7 +431,7 @@ export class XtreamClient {
       release_date: vod.releasedate,
       rating: vod.rating,
       added: vod.added ? String(vod.added) : undefined,
-    }));
+    })), data.incomplete);
   }
 
   // ===========================================================================
@@ -473,20 +474,20 @@ export class XtreamClient {
     };
   }
 
-  async getSeriesCategories(): Promise<Category[]> {
+  async getSeriesCategories(): Promise<ListReply<Category>> {
     const url = this.buildApiUrl('get_series_categories');
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamCategory>(rawData, 'category_id');
 
-    return data.map((cat, index) => ({
+    return markIncomplete(data.map((cat, index) => ({
       category_id: `${this.sourceId}_series_${cat.category_id}`,
       category_name: cat.category_name,
       source_id: this.sourceId,
       display_order: index,
-    }));
+    })), data.incomplete);
   }
 
-  async getSeries(categoryId?: string): Promise<Series[]> {
+  async getSeries(categoryId?: string): Promise<ListReply<Series>> {
     let url = this.buildApiUrl('get_series');
     if (categoryId) {
       const rawCatId = categoryId.replace(`${this.sourceId}_series_`, '');
@@ -496,7 +497,7 @@ export class XtreamClient {
     const rawData = await this.fetchJson<any>(url);
     const data = this.parseRows<XtreamSeries>(rawData, 'series_id');
 
-    return data.map(series => ({
+    return markIncomplete(data.map(series => ({
       series_id: `${this.sourceId}_${series.series_id}`,
       name: series.name,
       title: series.title,
@@ -511,10 +512,10 @@ export class XtreamClient {
       rating: series.rating,
       added: series.added ? String(series.added) : undefined,
       last_modified: series.last_modified ? String(series.last_modified) : undefined,
-    }));
+    })), data.incomplete);
   }
 
-  async getSeriesInfo(seriesId: string): Promise<Season[]> {
+  async getSeriesInfo(seriesId: string): Promise<ListReply<Season>> {
     const rawData = await this.fetchSeriesInfoRaw(seriesId);
     if (!rawData) return [];
     return this.mapSeriesSeasons(rawData)
@@ -545,7 +546,7 @@ export class XtreamClient {
    * get_series_info request. Avoids the double round-trip that calling
    * getSeriesInfo() + getSeriesInfoMeta() separately would incur.
    */
-  async getSeriesInfoWithMeta(seriesId: string): Promise<{ seasons: Season[]; info: any } | null> {
+  async getSeriesInfoWithMeta(seriesId: string): Promise<{ seasons: ListReply<Season>; info: any } | null> {
     const rawData = await this.fetchSeriesInfoRaw(seriesId);
     if (!rawData) return null;
     const seasons = this.mapSeriesSeasons(rawData);
@@ -573,12 +574,16 @@ export class XtreamClient {
     return rawData;
   }
 
-  private mapSeriesSeasons(rawData: any): Season[] {
+  private mapSeriesSeasons(rawData: any): ListReply<Season> {
     if (!rawData.episodes || typeof rawData.episodes !== 'object') return [];
     // Episodes are grouped by season number
     const seasons: Season[] = [];
+    let incomplete = false;
     for (const [seasonNum, episodes] of Object.entries(rawData.episodes)) {
-      const seasonEpisodes = this.parseRows<XtreamEpisode>(episodes, 'id').map(ep => ({
+      const rows = this.parseRows<XtreamEpisode>(episodes, 'id');
+      // A listed season without episodes says nothing about the cached ones
+      if (rows.incomplete || rows.length === 0) incomplete = true;
+      const seasonEpisodes = rows.map(ep => ({
         id: `${this.sourceId}_${ep.id}`,
         title: ep.title,
         episode_num: ep.episode_num,
@@ -595,7 +600,7 @@ export class XtreamClient {
         episodes: seasonEpisodes,
       });
     }
-    return seasons.sort((a, b) => a.season_number - b.season_number);
+    return markIncomplete(seasons.sort((a, b) => a.season_number - b.season_number), incomplete);
   }
 
   // ===========================================================================

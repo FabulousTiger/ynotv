@@ -29,7 +29,8 @@ fn extract_xtream_stream_id(url: &str) -> Option<String> {
 
 #[derive(Debug, Deserialize)]
 pub struct XtreamCategory {
-    pub category_id: String,
+    #[serde(default)]
+    pub category_id: serde_json::Value,
     pub category_name: String,
     pub parent_id: Option<i32>,
 }
@@ -37,6 +38,7 @@ pub struct XtreamCategory {
 #[derive(Debug, Deserialize)]
 pub struct XtreamStream {
     pub num: Option<serde_json::Value>,
+    #[serde(default)]
     pub stream_id: serde_json::Value,
     pub name: String,
     pub stream_type: Option<String>,
@@ -47,6 +49,24 @@ pub struct XtreamStream {
     pub direct_source: Option<String>,
     pub added: Option<String>,
     pub custom_sid: Option<String>,
+}
+
+/// Pairs each row with its ID and drops the rows without a usable one; the flag says whether any
+/// were dropped. Fails when none is usable: a made-up ID would replace every real row.
+fn rows_with_id<T>(rows: Vec<T>, id_of: impl Fn(&T) -> &serde_json::Value) -> Result<(Vec<(String, T)>, bool), String> {
+    let total = rows.len();
+    let usable: Vec<(String, T)> = rows
+        .into_iter()
+        .filter_map(|row| {
+            let id = json_value_to_plain_string(id_of(&row)).filter(|id| !id.trim().is_empty())?;
+            Some((id, row))
+        })
+        .collect();
+    if total > 0 && usable.is_empty() {
+        return Err("Unexpected reply from the provider: no entry has an ID".to_string());
+    }
+    let incomplete = usable.len() < total;
+    Ok((usable, incomplete))
 }
 
 // ============================================================================
@@ -96,11 +116,13 @@ pub async fn sync_xtream_source(
         e.to_string()
     })?;
 
+    let (xtream_categories, categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
+
     // Map to BulkCategory
     let mut bulk_categories = Vec::with_capacity(xtream_categories.len());
-    for (index, cat) in xtream_categories.into_iter().enumerate() {
+    for (index, (cat_id, cat)) in xtream_categories.into_iter().enumerate() {
         bulk_categories.push(BulkCategory {
-            category_id: format!("{}_{}", source_id, cat.category_id),
+            category_id: format!("{}_{}", source_id, cat_id),
             source_id: source_id.clone(),
             category_name: cat.category_name,
             parent_id: cat.parent_id,
@@ -135,15 +157,11 @@ pub async fn sync_xtream_source(
         e.to_string()
     })?;
 
+    let (xtream_streams, channels_incomplete) = rows_with_id(xtream_streams, |s| &s.stream_id)?;
+
     // Map to BulkChannel
     let mut bulk_channels = Vec::with_capacity(xtream_streams.len());
-    for (index, stream) in xtream_streams.into_iter().enumerate() {
-        let stream_id_str = match &stream.stream_id {
-            serde_json::Value::String(s) => s.clone(),
-            serde_json::Value::Number(n) => n.to_string(),
-            _ => continue, // skip invalid IDs
-        };
-
+    for (index, (stream_id_str, stream)) in xtream_streams.into_iter().enumerate() {
         let cat_id_str = match &stream.category_id {
             Some(c) => c.clone(),
             None => "".to_string(), // fallback for missing category
@@ -219,6 +237,8 @@ pub async fn sync_xtream_source(
         channels: result_chans,
         parsed_channel_ids,
         parsed_category_ids,
+        channels_incomplete,
+        categories_incomplete,
     })
 }
 
@@ -421,7 +441,60 @@ pub(crate) fn extract_m3u_attr(text: &str, keys: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{create_m3u_category_id, extract_m3u_attr, read_local_playlist_file};
+    use super::{
+        create_m3u_category_id, extract_m3u_attr, read_local_playlist_file, rows_with_id,
+        XtreamCategory, XtreamSeriesStream, XtreamStream, XtreamVodStream,
+    };
+
+    fn ids_of<T: serde::de::DeserializeOwned>(
+        json: &str,
+        id_of: impl Fn(&T) -> &serde_json::Value,
+    ) -> Result<(Vec<String>, bool), String> {
+        let (rows, incomplete) = rows_with_id(serde_json::from_str(json).unwrap(), id_of)?;
+        Ok((rows.into_iter().map(|(id, _)| id).collect(), incomplete))
+    }
+
+    /// The IDs each kind of Xtream list yields for rows with these raw `id` members
+    fn ids_of_every_list(raw_ids: &[&str]) -> Vec<Result<(Vec<String>, bool), String>> {
+        let list = |field: &str| {
+            let rows: Vec<String> = raw_ids
+                .iter()
+                .map(|raw| match *raw {
+                    "missing" => r#"{"name":"x","category_name":"x"}"#.to_string(),
+                    raw => format!(r#"{{"{field}":{raw},"name":"x","category_name":"x"}}"#),
+                })
+                .collect();
+            format!("[{}]", rows.join(","))
+        };
+        vec![
+            ids_of::<XtreamCategory>(&list("category_id"), |c| &c.category_id),
+            ids_of::<XtreamStream>(&list("stream_id"), |s| &s.stream_id),
+            ids_of::<XtreamVodStream>(&list("stream_id"), |s| &s.stream_id),
+            ids_of::<XtreamSeriesStream>(&list("series_id"), |s| &s.series_id),
+        ]
+    }
+
+    #[test]
+    fn xtream_lists_without_any_usable_id_are_an_error() {
+        for raw in [r#""""#, r#"" ""#, "null", "true", "{}", "[]", "missing"] {
+            for result in ids_of_every_list(&[raw]) {
+                assert!(result.is_err(), "{raw}: {result:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn xtream_lists_keep_valid_rows_and_say_when_others_were_dropped() {
+        for result in ids_of_every_list(&["1", r#""""#, r#""b""#, "null", "missing"]) {
+            assert_eq!(result.unwrap(), (vec!["1".to_string(), "b".to_string()], true));
+        }
+        for result in ids_of_every_list(&["0", r#""2""#]) {
+            assert_eq!(result.unwrap(), (vec!["0".to_string(), "2".to_string()], false));
+        }
+        for result in ids_of_every_list(&[]) {
+            assert_eq!(result.unwrap(), (vec![], false));
+        }
+    }
 
     #[test]
     fn reads_an_imported_playlist_and_strips_a_bom() {
@@ -609,6 +682,9 @@ pub struct XtreamSyncResult {
     pub channels: BulkResult,
     pub parsed_channel_ids: Vec<String>,
     pub parsed_category_ids: Vec<String>,
+    /// Rows were dropped from the list: nothing may be deleted for not being in it
+    pub channels_incomplete: bool,
+    pub categories_incomplete: bool,
 }
 
 #[derive(Serialize)]
@@ -617,6 +693,9 @@ pub struct XtreamVodSyncResult {
     pub content: BulkResult,
     pub parsed_content_ids: Vec<String>,
     pub parsed_category_ids: Vec<String>,
+    /// Rows were dropped from the list: nothing may be deleted for not being in it
+    pub content_incomplete: bool,
+    pub categories_incomplete: bool,
 }
 
 // Some Xtream endpoints send JSON arrays (or null/other types) where a string
@@ -717,6 +796,7 @@ fn json_value_to_plain_string(v: &serde_json::Value) -> Option<String> {
 
 #[derive(Debug, Deserialize)]
 pub struct XtreamVodStream {
+    #[serde(default)]
     pub stream_id: serde_json::Value,
     #[serde(deserialize_with = "de_string_or_default")]
     pub name: String,
@@ -738,6 +818,7 @@ pub struct XtreamVodStream {
 
 #[derive(Debug, Deserialize)]
 pub struct XtreamSeriesStream {
+    #[serde(default)]
     pub series_id: serde_json::Value,
     pub name: String,
     pub title: Option<String>,
@@ -1056,16 +1137,17 @@ pub async fn sync_xtream_vod_movies(
         msg
     })?;
 
-    let xtream_categories: Vec<XtreamCategory> = cat_res.json().await.unwrap_or_else(|e| {
+    let xtream_categories: Vec<XtreamCategory> = cat_res.json().await.map_err(|e| {
         error!("[Xtream VOD] Failed to parse categories: {}", e);
-        Vec::new() // Fallback to empty if fails
-    });
+        e.to_string()
+    })?;
+    let (xtream_categories, categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
 
     let mut bulk_categories = Vec::with_capacity(xtream_categories.len());
-    for (index, cat) in xtream_categories.into_iter().enumerate() {
+    for (index, (cat_id, cat)) in xtream_categories.into_iter().enumerate() {
         use crate::db_bulk_ops::BulkVodCategory;
         bulk_categories.push(BulkVodCategory {
-            category_id: format!("{}_vod_{}", source_id, cat.category_id),
+            category_id: format!("{}_vod_{}", source_id, cat_id),
             source_id: source_id.clone(),
             name: cat.category_name,
             type_str: "movie".to_string(),
@@ -1107,16 +1189,12 @@ pub async fn sync_xtream_vod_movies(
     })?;
     info!("[Xtream VOD] JSON decoding parsed {} streams in {}ms", xtream_streams.len(), start_parse.elapsed().as_millis());
 
+    let (xtream_streams, content_incomplete) = rows_with_id(xtream_streams, |s| &s.stream_id)?;
+
     use crate::db_bulk_ops::BulkMovie;
 
     let mut bulk_movies = Vec::with_capacity(xtream_streams.len());
-    for stream in xtream_streams {
-        let stream_id_str = match &stream.stream_id {
-            serde_json::Value::String(s) => s.clone(),
-            serde_json::Value::Number(n) => n.to_string(),
-            _ => continue,
-        };
-
+    for (stream_id_str, stream) in xtream_streams {
         let category_ids_json = extract_xtream_category_ids(
             &stream.category_id,
             &stream.category_ids,
@@ -1206,6 +1284,8 @@ pub async fn sync_xtream_vod_movies(
         content: result_content,
         parsed_content_ids,
         parsed_category_ids,
+        content_incomplete,
+        categories_incomplete,
     })
 }
 
@@ -1254,16 +1334,17 @@ pub async fn sync_xtream_vod_series(
         msg
     })?;
 
-    let xtream_categories: Vec<XtreamCategory> = cat_res.json().await.unwrap_or_else(|e| {
+    let xtream_categories: Vec<XtreamCategory> = cat_res.json().await.map_err(|e| {
         error!("[Xtream Series] Failed to parse categories: {}", e);
-        Vec::new()
-    });
+        e.to_string()
+    })?;
+    let (xtream_categories, categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
 
     let mut bulk_categories = Vec::with_capacity(xtream_categories.len());
-    for (index, cat) in xtream_categories.into_iter().enumerate() {
+    for (index, (cat_id, cat)) in xtream_categories.into_iter().enumerate() {
         use crate::db_bulk_ops::BulkVodCategory;
         bulk_categories.push(BulkVodCategory {
-            category_id: format!("{}_series_{}", source_id, cat.category_id),
+            category_id: format!("{}_series_{}", source_id, cat_id),
             source_id: source_id.clone(),
             name: cat.category_name,
             type_str: "series".to_string(),
@@ -1304,16 +1385,12 @@ pub async fn sync_xtream_vod_series(
     })?;
     info!("[Xtream Series] JSON decoding parsed {} streams in {}ms", xtream_streams.len(), start_parse.elapsed().as_millis());
 
+    let (xtream_streams, content_incomplete) = rows_with_id(xtream_streams, |s| &s.series_id)?;
+
     use crate::db_bulk_ops::BulkSeries;
 
     let mut bulk_series = Vec::with_capacity(xtream_streams.len());
-    for stream in xtream_streams {
-        let series_id_str = match &stream.series_id {
-            serde_json::Value::String(s) => s.clone(),
-            serde_json::Value::Number(n) => n.to_string(),
-            _ => continue,
-        };
-
+    for (series_id_str, stream) in xtream_streams {
         let category_ids_json = extract_xtream_category_ids(
             &stream.category_id,
             &stream.category_ids,
@@ -1413,5 +1490,7 @@ pub async fn sync_xtream_vod_series(
         content: result_content,
         parsed_content_ids,
         parsed_category_ids,
+        content_incomplete,
+        categories_incomplete,
     })
 }

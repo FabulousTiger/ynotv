@@ -50,7 +50,6 @@ describe.each([
         [{ user_info: { auth: 1 }, server_info: {} }],
         [{ 0: { data: [] } }],
         ['<html>'],
-        [[row(1), row(null)]],
         [[row(undefined)]],
         [[row(' ')]],
         [[row({})]],
@@ -59,12 +58,24 @@ describe.each([
     ])('rejects %j', async (data) => {
         await expect(idsOf(data)).rejects.toThrow('Unexpected reply');
     });
+
+    it('keeps the valid rows of a mixed list and marks it incomplete', async () => {
+        const mixed = await clientFor([row(1), row(null), row(''), null, row('2')])[method]();
+        expect((mixed as any[]).map((r) => r[mappedId])).toEqual([`${prefix}1`, `${prefix}2`]);
+        expect(mixed.incomplete).toBe(true);
+        expect((await clientFor([row(1)])[method]()).incomplete).toBeUndefined();
+    });
 });
 
 it('XtreamClient.getSeriesInfo rejects an episode list without IDs', async () => {
     await expect(clientFor({ episodes: { 1: { data: [] } } }).getSeriesInfo('src_1')).rejects.toThrow('Unexpected reply');
     const seasons = await clientFor({ episodes: { 1: [{ id: '5', title: 'a' }], 2: [] } }).getSeriesInfo('src_2');
     expect(seasons.map((s) => s.episodes.map((e) => e.id))).toEqual([['src_5'], []]);
+    // Season 2 came back empty: that does not say its episodes are gone
+    expect(seasons.incomplete).toBe(true);
+    const mixed = await clientFor({ episodes: { 1: [{ id: '5' }, { id: '' }] } }).getSeriesInfo('src_3');
+    expect(mixed[0].episodes.map((e) => e.id)).toEqual(['src_5']);
+    expect(mixed.incomplete).toBe(true);
 });
 
 describe('StalkerClient.getSeriesCategories', () => {
@@ -87,5 +98,108 @@ describe('StalkerClient.getSeriesCategories', () => {
     it('still falls back to the VOD categories', async () => {
         const categories = await portal((type) => (type === 'vod' ? [{ id: '4', title: 'TV shows' }] : fail())).getSeriesCategories();
         expect(categories.map((c) => c.category_id)).toEqual(['src_series_4']);
+    });
+});
+
+describe('StalkerClient lists', () => {
+    /** `answers` by `type/action`, already unwrapped from `js`; an Error is thrown, a function gets the parameters. */
+    const portal = (answers: Record<string, unknown>) => {
+        const client = new StalkerClient({ baseUrl: 'http://test.tv', mac: '00:1A:79:00:00:00' }, 'src');
+        vi.spyOn(client as any, 'ensureToken').mockResolvedValue(undefined);
+        vi.spyOn(client as any, 'fetchStalker').mockImplementation(async (action, type, params) => {
+            const answer = answers[`${type}/${action}`];
+            const data = typeof answer === 'function' ? answer(params) : answer;
+            if (data instanceof Error) throw data;
+            return structuredClone(data ?? []);
+        });
+        return client;
+    };
+    const channel = (id: unknown, genre = '1') => ({ id, name: 'x', cmd: 'http://x', tv_genre_id: genre });
+    const genres = [{ id: '1', title: 'News' }, { id: '9', title: 'Adult' }];
+    const live = (answers: Record<string, unknown>) =>
+        portal({ 'itv/get_all_channels': { data: [channel(1)] }, 'itv/get_genres': genres, ...answers }).getLiveStreams();
+    const adultPage = (rows: unknown[], total?: number) => ({ data: rows, total_items: total, max_page_items: 14 });
+
+    it.each([
+        ['getLiveCategories', 'itv/get_genres', 'src_'],
+        ['getVodCategories', 'vod/get_categories', 'src_vod_'],
+        ['getSeriesCategories', 'series/get_categories', 'src_series_'],
+    ] as const)('%s: rejects a reply without IDs, keeps the valid rows of a mixed one', async (method, action, prefix) => {
+        for (const bad of [{ error: 'x' }, { data: [] }, [{ title: 'a' }], [{ id: '', title: 'a' }], [null]]) {
+            // Series categories fall back to the VOD ones, which are down here
+            await expect(portal({ [action]: bad, ...(method === 'getSeriesCategories' && { 'vod/get_categories': new Error('Unexpected reply') }) })[method]())
+                .rejects.toThrow('Unexpected reply');
+        }
+        const mixed = await portal({ [action]: [{ id: '4', title: 'a' }, { title: 'b' }] })[method]();
+        expect(mixed.map((c) => c.category_id)).toEqual([`${prefix}4`]);
+        expect(mixed.incomplete).toBe(true);
+        const whole = await portal({ [action]: [{ id: '4', title: 'a' }] })[method]();
+        expect(whole.incomplete).toBeFalsy();
+    });
+
+    it('getSeriesCategories: the VOD categories stand in without replacing the list', async () => {
+        expect((await portal({ 'vod/get_categories': [{ id: '4', title: 'TV shows' }] }).getSeriesCategories()).incomplete).toBe(true);
+    });
+
+    it('getLiveStreams: rejects a reply without IDs and keeps the valid rows of a mixed one', async () => {
+        for (const bad of [{ error: 'x' }, { data: { error: 'x' } }, { data: [{ name: 'x' }] }]) {
+            await expect(live({ 'itv/get_all_channels': bad })).rejects.toThrow('Unexpected reply');
+        }
+        const mixed = await live({ 'itv/get_all_channels': { data: [channel(1), channel(' '), channel(2, '9')] } });
+        expect(mixed.map((c) => c.stream_id)).toEqual(['src_1', 'src_2']);
+        expect(mixed.incomplete).toBe(true);
+    });
+
+    it('getLiveStreams: is empty when only the adult requests return channels', async () => {
+        expect(await live({ 'itv/get_all_channels': { data: [] }, 'itv/get_ordered_list': adultPage([channel(7, '9')], 1) })).toEqual([]);
+    });
+
+    it.each([
+        ['the whole adult list', adultPage([channel(7, '9')], 1), genres, false],
+        ['no adult genre', new Error('down'), [genres[0]], false],
+        ['a failed adult request', new Error('down'), genres, true],
+        ['an empty adult reply', adultPage([], 0), genres, true],
+        ['an unreadable adult reply', { js: false, text: 'generated in: 0.02s' }, genres, true],
+        ['a mixed adult reply', adultPage([channel(7, '9'), channel(null, '9')], 2), genres, true],
+        ['fewer adult channels than the total', adultPage([channel(7, '9')], 20), genres, true],
+        ['no genres', adultPage([], 0), [], true],
+        ['an unreadable genre', adultPage([], 0), [genres[0], { title: 'Adult' }], true],
+    ])('getLiveStreams with %s', async (_name, adult, genreReply, incomplete) => {
+        const channels = await live({ 'itv/get_ordered_list': adult, 'itv/get_genres': genreReply });
+        expect(channels[0].stream_id).toBe('src_1');
+        expect(channels.incomplete ?? false).toBe(incomplete);
+    });
+
+    it('getLiveStreams: an empty adult reply is fine when the main list has that genre', async () => {
+        const channels = await live({ 'itv/get_all_channels': { data: [channel(1, '9')] }, 'itv/get_ordered_list': adultPage([], 0) });
+        expect(channels.incomplete).toBeUndefined();
+    });
+
+    describe('getSeriesInfo', () => {
+        const season = (id: string) => ({ id, is_season: true, season_number: id, name: `Season ${id}` });
+        const episodes = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ id: `e${from + i}` }));
+        const page = (data: unknown[], total?: number) => ({ data, total_items: total, max_page_items: 14 });
+        /** Season list `seasons`; episodes by `season:page`. */
+        const info = (seasons: unknown, pages: Record<string, unknown>) => portal({
+            'series/get_ordered_list': (p: any) => p.season_id === '0' ? (p.p === '0' ? seasons : page([])) : pages[`${p.season_id}:${p.p}`],
+        }).getSeriesInfo('55');
+        const two = page([season('1'), season('2')], 2);
+
+        it.each([
+            ['everything', two, { '1:0': page(episodes(0, 14), 16), '1:1': page(episodes(14, 2), 16), '2:0': page(episodes(20, 1), 1) }, 17, false],
+            ['a failed season', two, { '1:0': page(episodes(0, 2), 2), '2:0': new Error('down') }, 2, true],
+            ['a failed page', two, { '1:0': page(episodes(0, 14), 16), '1:1': new Error('down'), '2:0': page(episodes(20, 1), 1) }, 15, true],
+            ['an empty page before the total', two, { '1:0': page(episodes(0, 14), 16), '1:1': page([]), '2:0': page(episodes(20, 1), 1) }, 15, true],
+            ['an empty season', two, { '1:0': page(episodes(0, 2), 2), '2:0': page([], 0) }, 2, true],
+            ['a missing season', page([season('1')], 2), { '1:0': page(episodes(0, 2), 2) }, 2, true],
+            ['an episode without ID', page([season('1')], 1), { '1:0': page([{ id: 'e1' }, { name: 'x' }], 2) }, 1, true],
+            ['only episodes without ID', two, { '1:0': page(episodes(0, 2), 2), '2:0': page([{ name: 'x' }], 1) }, 2, true],
+            ['embedded episodes', page([{ id: '1', is_series: 1, series: [1, 2] }], 1), {}, 2, false],
+            ['an unreadable embedded episode', page([{ id: '1', is_series: 1, series: [1, null] }], 1), {}, 1, true],
+        ])('with %s', async (_name, seasons, pages, count, incomplete) => {
+            const reply = await info(seasons, pages as Record<string, unknown>);
+            expect(reply.flatMap((s) => s.episodes)).toHaveLength(count);
+            expect(reply.incomplete ?? false).toBe(incomplete);
+        });
     });
 });

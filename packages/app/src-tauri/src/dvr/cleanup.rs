@@ -95,18 +95,14 @@ where
 
     // Nothing below may delete a recording unless the user turned auto-cleanup on
     if settings.auto_cleanup_enabled {
-        // Delete old recordings based on age policy
-        if let Some(keep_days) = settings.keep_recordings_days {
-            let now = chrono::Utc::now().timestamp();
-            let expired = expired_recordings(db.get_completed_recordings()?, now, keep_days);
-            let mut deleted = 0;
-            for recording in &expired {
-                if delete_recording(db, recording).await {
-                    deleted += 1;
-                }
-            }
+        // An unmounted drive leaves no folder, and the disk found instead is the wrong one
+        anyhow::ensure!(storage_path.is_dir(), "Recording folder not found: {:?}", storage_path);
+
+        if settings.keep_recordings_days.is_some() {
+            disk_info(&storage_path)?;
+            let deleted = delete_expired(db).await?;
             if deleted > 0 {
-                info!("Deleted {} old recordings ({} days policy)", deleted, keep_days);
+                info!("Deleted {} old recordings", deleted);
             }
         }
 
@@ -183,13 +179,25 @@ fn ended_at(recording: &Recording) -> i64 {
     recording.actual_end.unwrap_or(recording.created_at)
 }
 
-/// Recordings older than `keep_days`
-fn expired_recordings(recordings: Vec<Recording>, now: i64, keep_days: i32) -> Vec<Recording> {
-    let cutoff = now - i64::from(keep_days) * 24 * 3600;
-    recordings
-        .into_iter()
-        .filter(|r| !is_protected(r) && ended_at(r) <= cutoff)
-        .collect()
+/// Delete recordings older than the keep period, which is read again before each deletion
+async fn delete_expired(db: &Arc<DvrDatabase>) -> Result<usize> {
+    let now = chrono::Utc::now().timestamp();
+    let mut deleted_count = 0;
+    for recording in db.get_completed_recordings()? {
+        let settings = db.get_settings()?;
+        let keep_days = match settings.keep_recordings_days {
+            Some(days) if settings.auto_cleanup_enabled => days,
+            _ => {
+                info!("Age cleanup was switched off, stopping");
+                break;
+            }
+        };
+        let expired = ended_at(&recording) <= now - i64::from(keep_days) * 24 * 3600;
+        if expired && !is_protected(&recording) && delete_recording(db, &recording).await {
+            deleted_count += 1;
+        }
+    }
+    Ok(deleted_count)
 }
 
 /// Delete the oldest recordings one by one until the disk is under the limit: the quota, or for
@@ -257,14 +265,13 @@ where
     Ok(deleted_count)
 }
 
-/// Delete the file and database row of a recording; false when either failed
+/// Delete the file and database row of a recording; false when either failed. The row stays when
+/// the file cannot be found: that looks the same as a drive that is not connected.
 async fn delete_recording(db: &Arc<DvrDatabase>, recording: &Recording) -> bool {
     let file_path = Path::new(&recording.file_path);
-    if file_path.exists() {
-        if let Err(e) = tokio::fs::remove_file(file_path).await {
-            warn!("Failed to delete recording file {:?}: {}", file_path, e);
-            return false;
-        }
+    if let Err(e) = tokio::fs::remove_file(file_path).await {
+        warn!("Failed to delete recording file {:?}: {}", file_path, e);
+        return false;
     }
 
     if let Err(e) = db.delete_recording(recording.id) {
@@ -408,6 +415,67 @@ mod tests {
             ],
         );
         assert_eq!(fixture.run(0), ["forever", "never", "recent", "recording"]);
+    }
+
+    #[test]
+    fn age_cleanup_stops_when_the_settings_change_during_the_run() {
+        for (key, value) in [
+            ("auto_cleanup_enabled", "false"),
+            ("keep_recordings_days", "null"),
+            ("keep_recordings_days", "365"),
+        ] {
+            let fixture = Fixture::new(
+                &[("auto_cleanup_enabled", "true"), ("keep_recordings_days", "5")],
+                &FOUR,
+            );
+            // The first deletion changes the setting, as the user could at that moment
+            fixture.db.get_conn().unwrap().execute_batch(&format!(
+                "CREATE TRIGGER change AFTER DELETE ON dvr_recordings BEGIN
+                     UPDATE dvr_settings SET value = '{value}' WHERE key = '{key}';
+                 END;"
+            )).unwrap();
+            assert_eq!(fixture.run(0).len(), 3, "{key} = {value}");
+            assert_eq!(fixture.db.get_completed_recordings().unwrap().len(), 3, "{key} = {value}");
+        }
+    }
+
+    const AGE_ONLY: [(&str, &str); 2] =
+        [("auto_cleanup_enabled", "true"), ("keep_recordings_days", "5")];
+
+    #[test]
+    fn age_cleanup_keeps_the_row_of_a_file_it_cannot_find() {
+        let fixture = Fixture::new(&AGE_ONLY, &FOUR);
+        std::fs::remove_file(fixture.dir.path().join("a")).unwrap();
+        fixture.db.get_conn().unwrap().execute(
+            "UPDATE dvr_recordings SET file_path = '/not-mounted/b' WHERE filename = 'b'",
+            [],
+        ).unwrap();
+        fixture.run(0);
+        let mut left: Vec<String> =
+            fixture.db.get_completed_recordings().unwrap().into_iter().map(|r| r.filename).collect();
+        left.sort();
+        assert_eq!(left, ["a", "b"]);
+    }
+
+    #[test]
+    fn age_cleanup_deletes_nothing_without_the_storage_disk() {
+        let run = |fixture: &Fixture, disk: fn(&Path) -> Result<DiskInfo>| {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            assert!(runtime.block_on(run_cleanup(&fixture.db, disk)).is_err());
+            assert_eq!(fixture.files().len(), 4);
+            assert_eq!(fixture.db.get_completed_recordings().unwrap().len(), 4);
+        };
+        let fixture = Fixture::new(&AGE_ONLY, &FOUR);
+        run(&fixture, |_| Err(anyhow::anyhow!("no disk")));
+
+        // Unmounted on Linux: the folder is gone and the lookup finds the system disk
+        fixture.db.get_conn().unwrap().execute(
+            "UPDATE dvr_settings SET value = '/not-mounted/rec' WHERE key = 'storage_path'",
+            [],
+        ).unwrap();
+        run(&fixture, |_| {
+            Ok(DiskInfo { total_bytes: 10_000, available_bytes: 9_000, used_bytes: 1_000, usage_percent: 10.0 })
+        });
     }
 
     #[test]

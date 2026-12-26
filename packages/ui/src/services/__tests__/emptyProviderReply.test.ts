@@ -2,7 +2,7 @@
 // favourites, aliases and order live on the channel and category rows.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { tables, fakeDb, reply, raw, metaUpdates, invokeMock, clientErrors } = vi.hoisted(() => {
+const { tables, fakeDb, reply, raw, native, metaUpdates, invokeMock, clientErrors } = vi.hoisted(() => {
   type Row = Record<string, any>;
   const tables: Record<string, Row[]> = {
     channels: [], categories: [], vodCategories: [], vodMovies: [], vodSeries: [], vodEpisodes: [], sourcesMeta: [],
@@ -47,20 +47,23 @@ const { tables, fakeDb, reply, raw, metaUpdates, invokeMock, clientErrors } = vi
 
   /** What the provider answers, whichever client asks. */
   const reply: { items: string[]; categories: string[] } = { items: [], categories: [] };
-  /** Raw answers per API action: when set, the real Xtream client parses them. */
+  /** Raw answers per API action: when set, the real Xtream and Stalker clients parse them. */
   const raw: { replies: Record<string, unknown> | null } = { replies: null };
+  /** What the native sync adds to its result, or the error it gives. */
+  const native: { extra: Record<string, unknown>; error?: string } = { extra: {} };
   /** Base URLs that cannot be reached at all. */
   const clientErrors = new Set<string>();
   const metaUpdates: Row[] = [];
   const result = { inserted: 0, updated: 0 };
   const invokeMock = async (cmd: string, args: any): Promise<any> => {
+    if (native.error && cmd.startsWith('sync_')) throw native.error;
     switch (cmd) {
       case 'sync_m3u_source':
       case 'sync_xtream_source':
         if (clientErrors.has(args.url ?? args.baseUrl)) throw 'unreachable';
         put('channels', reply.items.map((id) => ({ stream_id: id, source_id: 'src', name: id })));
         put('categories', reply.categories.map((id) => ({ category_id: id, source_id: 'src', category_name: id })));
-        return { parsed_channel_ids: [...reply.items], parsed_category_ids: [...reply.categories] };
+        return { parsed_channel_ids: [...reply.items], parsed_category_ids: [...reply.categories], ...native.extra };
       case 'sync_xtream_vod_movies':
       case 'sync_xtream_vod_series': {
         const movies = cmd.endsWith('movies');
@@ -69,7 +72,7 @@ const { tables, fakeDb, reply, raw, metaUpdates, invokeMock, clientErrors } = vi
         const type = movies ? 'movie' : 'series';
         const ids = reply.categories.map((id) => `${type}-${id}`);
         put('vodCategories', ids.map((id) => ({ category_id: id, source_id: 'src', name: id, type })));
-        return { parsed_content_ids: [...reply.items], parsed_category_ids: ids, content: result, categories: result };
+        return { parsed_content_ids: [...reply.items], parsed_category_ids: ids, content: result, categories: result, ...native.extra };
       }
       case 'bulk_upsert_channels': put('channels', args.channels); return result;
       case 'bulk_upsert_categories': put('categories', args.categories); return result;
@@ -81,14 +84,18 @@ const { tables, fakeDb, reply, raw, metaUpdates, invokeMock, clientErrors } = vi
       default: return [];
     }
   };
-  return { tables, fakeDb, reply, raw, metaUpdates, invokeMock, clientErrors };
+  return { tables, fakeDb, reply, raw, native, metaUpdates, invokeMock, clientErrors };
 });
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (url: string) => globalThis.fetch(url) }));
 vi.mock('../../db', () => ({ db: fakeDb, restoreUserCustomizations: async () => {} }));
 vi.mock('@ynotv/local-adapter', async () => {
   // By path, so this checkout's client is tested even when node_modules is linked from another one.
-  const actual = await import('../../../../local-adapter/src/xtream-client');
+  const actual = {
+    ...await import('../../../../local-adapter/src/xtream-client'),
+    ...await import('../../../../local-adapter/src/stalker-client'),
+  };
   const channels = () => reply.items.map((id) => ({ stream_id: id, source_id: 'src', name: id, category_ids: [] }));
   const categories = () => reply.categories.map((id) => ({ category_id: id, source_id: 'src', category_name: id }));
   const vodCategories = (type: string) => reply.categories.map((id) => ({ category_id: `${type}-${id}`, category_name: id }));
@@ -119,11 +126,15 @@ vi.mock('@ynotv/local-adapter', async () => {
         return raw.replies ? new actual.XtreamClient(config, sourceId) : new Client(config);
       }
     },
-    StalkerClient: class extends Client {},
+    StalkerClient: class {
+      constructor(config: any, sourceId: string) {
+        return raw.replies ? new actual.StalkerClient(config, sourceId) : new Client(config);
+      }
+    },
   };
 });
 
-import { syncSeriesEpisodes, syncSource, syncVodForSource } from '../../db/sync';
+import { syncSeriesEpisodes, syncSource, syncVodForSource, syncVodMovies, syncVodSeries } from '../../db/sync';
 
 const source = (type: string, over: Record<string, unknown> = {}) => ({
   id: 'src', name: 'Provider', type, url: 'http://main', enabled: true, user_agent: 'test',
@@ -138,6 +149,8 @@ beforeEach(() => {
   metaUpdates.length = 0;
   clientErrors.clear();
   raw.replies = null;
+  native.extra = {};
+  native.error = undefined;
   reply.items = [];
   reply.categories = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -416,6 +429,84 @@ describe('malformed Xtream replies, parsed by the real client', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
+  it.each([
+    ['get_live_categories', { data: [] }],
+    ['get_live_streams', { data: [] }],
+    ['get_live_streams', '<html>'],
+  ])('%s: %j keeps the counts and leaves the source stale', async (action, bad) => {
+    raw.replies = { ...rows, [action]: bad };
+    const result = await syncSource(source('xtream'));
+    expect(result.success).toBe(false);
+    expect(metaUpdates).toEqual([{ source_id: 'src', error: expect.any(String) }]);
+  });
+
+  it.each([
+    ['a list request', (url: string) => url.includes('action=get_live_streams')],
+    ['the login request', (url: string) => !url.includes('action=')],
+  ])('an HTML page for %s keeps the counts too', async (_name, isHtml) => {
+    raw.replies = rows;
+    vi.stubGlobal('fetch', async (url: string) => ({
+      ok: true,
+      json: async () => {
+        if (isHtml(url)) throw new SyntaxError('Unexpected token <');
+        const action = new URL(url).searchParams.get('action') as keyof typeof rows | null;
+        return action ? rows[action] : { user_info: { auth: 1 } };
+      },
+    }));
+    const result = await syncSource(source('xtream'));
+    expect(result.success).toBe(false);
+    expect(metaUpdates).toEqual([{ source_id: 'src', error: expect.any(String) }]);
+  });
+
+  it('a reply the native sync refuses goes through this client and deletes nothing', async () => {
+    (window as any).__TAURI__ = {};
+    native.error = 'Unexpected reply from the provider: no entry has an ID';
+    raw.replies = { ...rows, get_live_streams: [{ stream_id: '' }] };
+    const before = structuredClone(tables);
+    const result = await syncSource(source('xtream'));
+    expect(result.success).toBe(false);
+    expect(tables).toEqual(before);
+    expect(metaUpdates).toEqual([{ source_id: 'src', error: expect.stringContaining('no entry has a stream_id') }]);
+  });
+
+  it('a mixed live list keeps its valid rows and deletes nothing', async () => {
+    raw.replies = {
+      ...rows,
+      get_live_streams: [{ stream_id: 1, name: 'new name' }, { stream_id: 3, name: 'c' }, { stream_id: null }],
+      get_live_categories: [{ category_id: '2', category_name: 'd' }, { category_id: '' }],
+    };
+    const result = await syncSource(source('xtream'));
+    expect(result.error).toBeUndefined();
+    expect(ids('channels', 'stream_id')).toEqual(['src_1', 'src_2', 'src_3']);
+    expect(tables.channels[0].name).toBe('new name');
+    expect(ids('categories', 'category_id')).toEqual(['src_1', 'src_2']);
+    expect(metaUpdates[0]).toMatchObject({ channel_count: 3, category_count: 2 });
+  });
+
+  it('a mixed channel list still removes categories a whole list no longer has', async () => {
+    raw.replies = {
+      ...rows, get_live_streams: [{ stream_id: 1, name: 'a' }, {}], get_live_categories: [{ category_id: '2', category_name: 'd' }],
+    };
+    await syncSource(source('xtream'));
+    expect(ids('channels', 'stream_id')).toEqual(['src_1', 'src_2']);
+    expect(ids('categories', 'category_id')).toEqual(['src_2']);
+  });
+
+  it('mixed VOD lists keep their valid rows and delete nothing', async () => {
+    raw.replies = {
+      ...rows,
+      get_vod_streams: [{ stream_id: 3, name: 'c' }, { stream_id: '' }],
+      get_vod_categories: [{ category_id: '2', category_name: 'd' }, {}],
+      get_series: [{ series_id: 3, name: 'c' }, { series_id: {} }],
+      get_series_categories: [{ category_id: '2', category_name: 'd' }, null],
+    };
+    const result = await syncVodForSource(source('xtream'));
+    expect(result.success).toBe(true);
+    expect(ids('vodMovies', 'stream_id')).toEqual(['src_1', 'src_2', 'src_3']);
+    expect(ids('vodSeries', 'series_id')).toEqual(['src_1', 'src_2', 'src_3']);
+    expect(ids('vodCategories', 'category_id')).toEqual(['src_series_1', 'src_series_2', 'src_vod_1', 'src_vod_2']);
+  });
+
   it.each(['get_live_categories', 'get_live_streams'])('%s: writes and deletes nothing', async (action) => {
     raw.replies = { ...rows, [action]: { data: [] } };
     const before = structuredClone(tables);
@@ -468,5 +559,157 @@ describe('Stalker episodes', () => {
     reply.items = ['e2', 'e3'];
     await syncSeriesEpisodes(source('stalker'), 's1');
     expect(ids('vodEpisodes', 'id')).toEqual(['e2', 'e3']);
+  });
+});
+
+describe('native Xtream lists that dropped rows', () => {
+  beforeEach(() => { (window as any).__TAURI__ = {}; });
+
+  it('deletes nothing from an incomplete live list', async () => {
+    tables.channels = ['a', 'b'].map((id) => ({ stream_id: id, source_id: 'src', name: id }));
+    tables.categories = ['a', 'b'].map((id) => ({ category_id: id, source_id: 'src', category_name: id }));
+    reply.items = ['a'];
+    reply.categories = ['a'];
+    native.extra = { channels_incomplete: true, categories_incomplete: true };
+    expect((await syncSource(source('xtream'))).success).toBe(true);
+    expect(ids('channels', 'stream_id')).toEqual(['a', 'b']);
+    expect(ids('categories', 'category_id')).toEqual(['a', 'b']);
+    expect(metaUpdates[0]).toMatchObject({ channel_count: 2, category_count: 2 });
+  });
+
+  it('deletes nothing from incomplete VOD lists', async () => {
+    tables.vodMovies = ['a', 'b'].map((id) => ({ stream_id: id, source_id: 'src', name: id }));
+    tables.vodSeries = ['a', 'b'].map((id) => ({ series_id: id, source_id: 'src', name: id }));
+    tables.vodCategories = ['movie', 'series'].flatMap((type) =>
+      ['a', 'b'].map((id) => ({ category_id: `${type}-${id}`, source_id: 'src', name: id, type })));
+    reply.items = ['a'];
+    reply.categories = ['a'];
+    native.extra = { content_incomplete: true, categories_incomplete: true };
+    // One at a time: two mocked dynamic imports at once can give the second one the unmocked module
+    await syncVodMovies(source('xtream'));
+    await syncVodSeries(source('xtream'));
+    expect(tables.vodMovies).toHaveLength(2);
+    expect(tables.vodSeries).toHaveLength(2);
+    expect(tables.vodCategories).toHaveLength(4);
+  });
+});
+
+describe('Stalker replies, parsed by the real client', () => {
+  /** Answers by `type/action`, as the portal sends them; undefined is a 404. */
+  let answer: (key: string, params: URLSearchParams) => unknown;
+  const portal: Record<string, unknown> = {
+    'stb/handshake': { js: { token: 't' } },
+    'itv/get_genres': { js: [{ id: '1', title: 'News' }, { id: '2', title: 'Sport' }] },
+    'itv/get_all_channels': { js: { data: [{ id: '1', name: 'a', cmd: 'http://a', tv_genre_id: '1' }] } },
+    'vod/get_categories': { js: [{ id: '1', title: 'Action' }] },
+    'series/get_categories': { js: [{ id: '1', title: 'Crime' }] },
+  };
+  const answers = (over: Record<string, unknown>) => { answer = (key) => ({ ...portal, ...over })[key] ?? { js: {} }; };
+
+  beforeEach(() => {
+    (window as any).__TAURI__ = undefined;
+    raw.replies = {};
+    answers({});
+    vi.stubGlobal('fetch', async (url: string) => {
+      const params = new URL(url).searchParams;
+      const data = answer(`${params.get('type')}/${params.get('action')}`, params);
+      const text = typeof data === 'string' ? data : JSON.stringify(data);
+      return { ok: data !== undefined, status: data === undefined ? 404 : 200, statusText: '', headers: new Headers(), text: async () => text, json: async () => data };
+    });
+    tables.channels = ['src_1', 'src_2'].map((id) => ({ stream_id: id, source_id: 'src', name: id, is_favorite: 1 }));
+    tables.categories = ['src_1', 'src_2'].map((id) => ({ category_id: id, source_id: 'src', category_name: id, display_order: 0 }));
+    tables.vodCategories = ['vod', 'series'].flatMap((kind) => ['1', '2'].map((id) => ({
+      category_id: `src_${kind}_${id}`, source_id: 'src', name: id, type: kind === 'vod' ? 'movie' : 'series',
+    })));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('still removes what whole lists no longer have', async () => {
+    expect((await syncSource(source('stalker'))).success).toBe(true);
+    expect((await syncVodForSource(source('stalker'))).success).toBe(true);
+    expect(ids('channels', 'stream_id')).toEqual(['src_1']);
+    expect(ids('vodCategories', 'category_id')).toEqual(['src_series_1', 'src_vod_1']);
+  });
+
+  it.each([
+    ['channels', 'itv/get_all_channels', { js: { error: 'x' } }],
+    ['channels without IDs', 'itv/get_all_channels', { js: { data: [{ name: 'x' }] } }],
+    ['categories', 'itv/get_genres', { js: { error: 'x' } }],
+    ['an HTML page for the channels', 'itv/get_all_channels', '<html>'],
+    ['an HTML page for the handshake', 'stb/handshake', '<html>'],
+  ])('unreadable %s: keeps every row, the counts and the freshness', async (_name, key, bad) => {
+    answers({ [key]: bad });
+    const before = structuredClone(tables);
+    const result = await syncSource(source('stalker'));
+    expect(result.success).toBe(false);
+    expect(tables).toEqual(before);
+    expect(metaUpdates).toEqual([{ source_id: 'src', error: expect.any(String) }]);
+  }, 20000);
+
+  it('keeps every channel when only the adult requests return rows', async () => {
+    answers({
+      'itv/get_all_channels': { js: { data: [] } },
+      'itv/get_genres': { js: [{ id: '9', title: 'Adult' }] },
+      'itv/get_ordered_list': { js: { data: [{ id: '7', name: 'x', cmd: 'http://x' }], total_items: 1 } },
+    });
+    const before = structuredClone(tables);
+    expect((await syncSource(source('stalker'))).success).toBe(false);
+    expect(tables).toEqual(before);
+  });
+
+  it('mixed lists keep their valid rows and delete nothing', async () => {
+    answers({
+      'itv/get_all_channels': { js: { data: [{ id: '3', name: 'c', cmd: 'http://c' }, { name: 'x' }] } },
+      'itv/get_genres': { js: [{ id: '3', title: 'New' }, { title: 'x' }] },
+      'vod/get_categories': { js: [{ id: '3', title: 'New' }, { id: '' }] },
+      'series/get_categories': { js: [{ id: '3', title: 'New' }, null] },
+    });
+    expect((await syncSource(source('stalker'))).success).toBe(true);
+    expect((await syncVodForSource(source('stalker'))).success).toBe(true);
+    expect(ids('channels', 'stream_id')).toEqual(['src_1', 'src_2', 'src_3']);
+    expect(ids('categories', 'category_id')).toEqual(['src_1', 'src_2', 'src_3']);
+    expect(tables.vodCategories).toHaveLength(6);
+  });
+
+  it.each([
+    ['series', 'series/get_categories'],
+    ['VOD', 'vod/get_categories'],
+  ])('unreadable %s categories delete nothing', async (_name, key) => {
+    answers({ [key]: { js: { error: 'x' } } });
+    await syncVodForSource(source('stalker'));
+    const type = key.startsWith('vod') ? 'vod' : 'series';
+    expect(ids('vodCategories', 'category_id')).toEqual(expect.arrayContaining([`src_${type}_1`, `src_${type}_2`]));
+  });
+
+  describe('episodes', () => {
+    const list = (rows: unknown[], total = rows.length) => ({ js: { data: rows, total_items: total, max_page_items: 14 } });
+    const season = (id: string) => ({ id, is_season: true, season_number: id, name: `Season ${id}` });
+    const sync = (pages: Record<string, unknown>) => {
+      answer = (key, params) => {
+        if (key === 'stb/handshake') return portal[key];
+        if (!key.endsWith('/get_ordered_list')) return { js: {} };
+        return pages[`${params.get('season_id')}:${params.get('p')}`];
+      };
+      return syncSeriesEpisodes(source('stalker'), 'src_series_5');
+    };
+    beforeEach(() => {
+      tables.vodEpisodes = ['src_episode_a', 'src_episode_old'].map((id) => ({ id, series_id: 'src_series_5' }));
+    });
+
+    it('removes what a whole reply no longer lists', async () => {
+      await sync({ '0:0': list([season('1')]), '1:0': list([{ id: 'a' }]) });
+      expect(ids('vodEpisodes', 'id')).toEqual(['src_episode_a']);
+    });
+
+    it('keeps the cached episodes of a season whose request failed', async () => {
+      await sync({ '0:0': list([season('1'), season('2')]), '1:0': list([{ id: 'a' }]) });
+      expect(ids('vodEpisodes', 'id')).toEqual(['src_episode_a', 'src_episode_old']);
+    }, 20000);
+
+    it('keeps the cached episodes of a page whose request failed', async () => {
+      const first = Array.from({ length: 14 }, (_, i) => ({ id: `n${i}` }));
+      await sync({ '0:0': list([season('1')]), '1:0': list(first, 16) });
+      expect(tables.vodEpisodes).toHaveLength(16);
+    }, 20000);
   });
 });

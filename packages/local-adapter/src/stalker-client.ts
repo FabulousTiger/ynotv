@@ -1,6 +1,7 @@
 import type { Channel, Category, Season, Episode } from '@ynotv/core';
 import CryptoJS from 'crypto-js';
 import { universalFetch, universalFetchJson } from './fetch-utils';
+import { UNEXPECTED_REPLY, isUsableId, markIncomplete, usableRows, type ListReply } from './list-reply';
 import {
     STALKER_MAX_RETRIES,
     STALKER_TIMEOUT_MS,
@@ -573,6 +574,7 @@ export class StalkerClient {
         ];
 
         let lastError: any;
+        let invalidReply: Error | undefined;
 
         for (const baseUrl of candidateBaseUrls) {
             const url = `${baseUrl}?${params.toString()}`;
@@ -610,6 +612,7 @@ export class StalkerClient {
                     // Handle empty response — try next fallback URL if available
                     if (!response.text || response.text.trim() === '') {
                         console.warn(`[Stalker] Empty response body received from ${baseUrl} for ${action}`);
+                        invalidReply = new Error(`${UNEXPECTED_REPLY}: empty body for ${action}`);
                         break; // Try next fallback URL
                     }
 
@@ -619,6 +622,7 @@ export class StalkerClient {
                         parsed = JSON.parse(response.text);
                     } catch (e) {
                         console.warn(`[Stalker] Invalid JSON from ${baseUrl} for ${action}.`);
+                        invalidReply = new Error(`${UNEXPECTED_REPLY}: invalid JSON for ${action}`);
 
                         // Stalker servers often return HTTP 200 OK with HTML error page ("Authorization failed") when session expires on server.
                         // If we used a cached token, force a token refresh and retry once.
@@ -651,7 +655,7 @@ export class StalkerClient {
             }
         }
 
-        throw lastError || new Error(`Stalker request failed for ${action}`);
+        throw invalidReply || lastError || new Error(`Stalker request failed for ${action}`);
     }
 
 
@@ -699,7 +703,7 @@ export class StalkerClient {
             }
         }
 
-        throw new Error('Handshake failed after all attempts');
+        throw new Error(`${UNEXPECTED_REPLY}: handshake gave no token`);
     }
 
     async getProfile(): Promise<void> {
@@ -757,26 +761,26 @@ export class StalkerClient {
     }
 
 
-    async getLiveCategories(): Promise<Category[]> {
+    async getLiveCategories(): Promise<ListReply<Category>> {
         await this.ensureToken();
         // include_censored=1 (and censored=1 fallback) ensures adult genres are returned by the server
         const rawData = await this.fetchStalker<any>('get_genres', 'itv', {
             include_censored: '1',
             censored: '1'
         });
-        const genres = this.safeJsonList<StalkerGenre>(rawData);
+        const genres = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id');
 
         console.log(`[Stalker] Fetched ${genres.length} live categories`);
 
-        return genres.map((genre, index) => ({
+        return markIncomplete(genres.map((genre, index) => ({
             category_id: `${this.sourceId}_${genre.id}`,
             category_name: genre.title,
             source_id: this.sourceId,
             display_order: index,
-        }));
+        })), genres.incomplete);
     }
 
-    async getLiveStreams(): Promise<Channel[]> {
+    async getLiveStreams(): Promise<ListReply<Channel>> {
         await this.ensureToken();
         console.log('[Stalker] getLiveStreams: Using get_all_channels for instant loading...');
 
@@ -790,13 +794,19 @@ export class StalkerClient {
 
             // Use safeJsonList to handle both {js: []} and {js: {}} responses
             // For get_all_channels, data is often in 'data' key instead of 'js'
-            const channelsData = this.safeJsonList<any>(rawData, 'data');
+            const channelsData = usableRows(this.safeJsonList<any>(rawData, 'data'), 'id');
+            let incomplete = channelsData.incomplete ?? false;
 
             console.log(`[Stalker] Received ${channelsData.length} channels from get_all_channels`);
 
+            // The adult requests below only add to this list, they don't replace it
+            if (channelsData.length === 0) return [];
+
             // Also fetch genres for category mapping
             const rawGenres = await this.fetchStalker<any>('get_genres', 'itv');
-            const genres = this.safeJsonList<StalkerGenre>(rawGenres);
+            const genres = usableRows(this.safeJsonList<StalkerGenre>(rawGenres), 'id');
+            // Without every genre, some adult channels are never asked for
+            if (genres.incomplete || genres.length === 0) incomplete = true;
             const genreMap = new Map<string, string>();
             const censoredGenreIds: string[] = [];
             
@@ -825,6 +835,10 @@ export class StalkerClient {
                 for (const genreId of censoredGenreIds) {
                     let page = 1;
                     let hasMore = true;
+                    let fetched = 0;
+                    let total = 0;
+                    const inMainList = channelsData.some(ch =>
+                        String(ch.tv_genre_id) === String(genreId) || String(ch.genre_id) === String(genreId));
                     
                     while (hasMore) {
                         try {
@@ -836,8 +850,11 @@ export class StalkerClient {
                                 p: page.toString()
                             });
                             
-                            const adultChannels = this.safeJsonList<any>(resp, 'data');
-                            if (adultChannels && adultChannels.length > 0) {
+                            const adultChannels = usableRows(this.safeJsonList<any>(resp, 'data'), 'id');
+                            if (adultChannels.incomplete) incomplete = true;
+                            total = Math.max(total, Number(resp?.total_items) || 0);
+                            fetched += adultChannels.length;
+                            if (adultChannels.length > 0) {
                                 // Force adult flag for these channels just in case the server marked them 0
                                 for (const ac of adultChannels) {
                                     ac._forced_adult = true;
@@ -846,17 +863,21 @@ export class StalkerClient {
                                 page++;
                                 
                                 // Standard stalker page size is 14. If we get less, there are no more pages.
-                                if (adultChannels.length < 14) {
+                                if (adultChannels.length < (Number(resp?.max_page_items) || 14)) {
                                     hasMore = false;
                                 }
                             } else {
                                 hasMore = false;
+                                // Hidden channels the portal gave earlier may just be missing now
+                                if (page === 1 ? !inMainList : total === 0) incomplete = true;
                             }
                         } catch (e) {
                             console.warn(`[Stalker] Failed to fetch adult category ${genreId} page ${page}:`, e);
                             hasMore = false;
+                            incomplete = true;
                         }
                     }
+                    if (fetched < total) incomplete = true;
                 }
                 console.log(`[Stalker] Total channels after adding adult categories: ${channelsData.length}`);
             }
@@ -925,17 +946,18 @@ export class StalkerClient {
             }
 
             console.log(`[Stalker] Processed ${allChannels.length} live channels`);
-            return allChannels;
+            return markIncomplete(allChannels, incomplete);
         } catch (error) {
             console.error('[Stalker] Error in getLiveStreams:', error);
+            if (error instanceof Error && error.message.includes(UNEXPECTED_REPLY)) throw error;
             return [];
         }
     }
 
-    async getVodCategories(): Promise<Category[]> {
+    async getVodCategories(): Promise<ListReply<Category>> {
         await this.ensureToken();
         const rawData = await this.fetchStalker<any>('get_categories', 'vod', { sortby: 'number' });
-        const categories = this.safeJsonList<StalkerGenre>(rawData);
+        const categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id');
 
         console.log(`[Stalker] Fetched ${categories.length} raw VOD categories`);
 
@@ -949,13 +971,13 @@ export class StalkerClient {
 
         console.log(`[Stalker] Filtered to ${filteredData.length} VOD categories`);
 
-        return filteredData.map((cat, index) => ({
+        return markIncomplete(filteredData.map((cat, index) => ({
             category_id: `${this.sourceId}_vod_${cat.id}`,
             category_name: cat.title,
             parent_id: 0,
             source_id: this.sourceId,
             display_order: index,
-        }));
+        })), categories.incomplete);
     }
 
     /**
@@ -979,7 +1001,8 @@ export class StalkerClient {
         baseParams: Record<string, string>,
         concurrency: number,
         onProgress?: StalkerPageProgress
-    ): Promise<any[]> {
+    ): Promise<ListReply<any>> {
+        let emptyLaterPage = false;
         const pageItemsMap = new Map<number, any[]>();
         const pendingFailedPages = new Set<number>();
         const seenItemIds = new Set<string | number>();
@@ -1088,6 +1111,7 @@ export class StalkerClient {
                     console.log('[Stalker] Portal looks 1-based (p=0 repeats as p=1); shifting page offsets by one');
                     pOffset = 1;
                 } else if (secondItems.length === 0) {
+                    emptyLaterPage = true;
                     hasMore = false;
                 } else {
                     this.pageOffset = 0;
@@ -1154,6 +1178,7 @@ export class StalkerClient {
 
                 if (pageItems.length === 0) {
                     // Empty response means no more pages
+                    emptyLaterPage = true;
                     hasMore = false;
                     break;
                 }
@@ -1257,6 +1282,8 @@ export class StalkerClient {
                                 pagesFetched++;
                             }
                             console.log(`[Stalker] Retry succeeded for page ${index} (${newItems.length} items)`);
+                        } else {
+                            emptyLaterPage = true;
                         }
                         // Resolved either way: an empty page holds no items (typically past the
                         // end of a category whose total the portal never reported), so it is not
@@ -1287,7 +1314,9 @@ export class StalkerClient {
             if (pItems) allItems.push(...pItems);
         }
 
-        return allItems;
+        // Without a total, an empty page after a full one can be the end or a gap
+        const missing = page0Total ? allItems.length < page0Total : emptyLaterPage;
+        return markIncomplete(allItems, missing);
     }
 
     /**
@@ -1301,16 +1330,18 @@ export class StalkerClient {
      *
      * A list that can't be walked whole falls back to its first page (the previous behaviour)
      * rather than returning nothing, so one flaky page costs the extra pages at most and never
-     * the items that were already reachable.
+     * the items that were already reachable. Such a list is marked incomplete.
      */
     private async fetchOrderedListAllItems(
         type: 'vod' | 'series',
         baseParams: Record<string, string>,
         label: string
-    ): Promise<any[]> {
+    ): Promise<ListReply<any>> {
         const PAGE_CONCURRENCY = 4;
         try {
-            return await this.fetchOrderedListPages(type, baseParams, PAGE_CONCURRENCY);
+            const all = await this.fetchOrderedListPages(type, baseParams, PAGE_CONCURRENCY);
+            const rows = usableRows(all, 'id');
+            return markIncomplete(rows, all.incomplete || rows.incomplete);
         } catch (err) {
             console.warn(`[Stalker] ${label}: could not page through the whole list, keeping the first page:`, err);
         }
@@ -1325,10 +1356,10 @@ export class StalkerClient {
             if (items.length > 0) {
                 console.log(`[Stalker] ${label}: recovered ${items.length} item(s) from the first page`);
             }
-            return items;
+            return markIncomplete(usableRows(items, 'id'), true);
         } catch (err) {
             console.warn(`[Stalker] ${label}: first page could not be retrieved either:`, err);
-            return [];
+            return markIncomplete([], true);
         }
     }
 
@@ -1384,16 +1415,16 @@ export class StalkerClient {
         }));
     }
 
-    async getSeriesCategories(): Promise<Category[]> {
+    async getSeriesCategories(): Promise<ListReply<Category>> {
         await this.ensureToken();
-        let categories: StalkerGenre[] = [];
+        let categories: ListReply<StalkerGenre> = [];
         let isFallback = false;
         let seriesFailed = false;
 
         // Try type='series' first for series categories
         try {
             const rawData = await this.fetchStalker<any>('get_categories', 'series', { sortby: 'number' });
-            categories = this.safeJsonList<StalkerGenre>(rawData);
+            categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id');
             console.log(`[Stalker] Fetched ${categories.length} raw series categories`);
         } catch (err) {
             seriesFailed = true;
@@ -1407,7 +1438,7 @@ export class StalkerClient {
             try {
                 isFallback = true;
                 const rawData = await this.fetchStalker<any>('get_categories', 'vod', { sortby: 'number' });
-                categories = this.safeJsonList<StalkerGenre>(rawData);
+                categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id');
                 console.log(`[Stalker] Fetched ${categories.length} VOD categories as fallback for series`);
             } catch (err) {
                 console.error('[Stalker] Failed to fetch VOD categories as fallback for series:', err);
@@ -1437,7 +1468,8 @@ export class StalkerClient {
             console.log(`[Stalker] Filtered fallback VOD categories to ${filteredCategories.length} series categories`);
         }
 
-        return filteredCategories.map((cat, index) => ({
+        // The VOD categories are a stand-in: they don't show which series categories are gone
+        return markIncomplete(filteredCategories.map((cat, index) => ({
             category_id: `${this.sourceId}_series_${cat.id}`,
             category_name: cat.title,
             parent_id: 0,
@@ -1446,7 +1478,7 @@ export class StalkerClient {
             is_category: true,
             category_type: 'series',
             display_order: index,
-        }));
+        })), (isFallback && categories.length > 0) || categories.incomplete);
     }
 
     async getSeriesStreams(categoryId?: string, onProgress?: StalkerPageProgress, concurrency = 4): Promise<Channel[]> {
@@ -1596,7 +1628,7 @@ export class StalkerClient {
         }));
     }
 
-    async getSeasons(seriesId: string): Promise<Season[]> {
+    async getSeasons(seriesId: string): Promise<ListReply<Season>> {
         await this.ensureToken();
 
         // Extract raw movie ID from seriesId
@@ -1639,6 +1671,7 @@ export class StalkerClient {
             `getSeasons series ${rawMovieId}`
         );
         console.log(`[Stalker] getSeasons: ${seasonsData.length} item(s) via type=series`);
+        let incomplete = seasonsData.incomplete ?? false;
 
         if (seasonsData.length === 0) {
             console.log('[Stalker] getSeasons: No seasons found via type=series, falling back to type=vod...');
@@ -1649,6 +1682,7 @@ export class StalkerClient {
                 `getSeasons series ${rawMovieId} (type=vod fallback)`
             );
             console.log(`[Stalker] getSeasons: ${seasonsData.length} item(s) via type=vod`);
+            if (seasonsData.incomplete) incomplete = true;
         }
 
         if (seasonsData.length > 0) {
@@ -1666,6 +1700,7 @@ export class StalkerClient {
         );
 
         console.log(`[Stalker] Total items: ${seasonsData.length}, Seasons found: ${seasons.length}`);
+        if (seasons.length < seasonsData.length) incomplete = true;
 
         const seasonsList: Season[] = [];
 
@@ -1678,7 +1713,8 @@ export class StalkerClient {
 
             if (season.series && Array.isArray(season.series)) {
                 // Scenario A: Episodes are embedded in the 'series' array of the season
-                const episodeNumbers: number[] = season.series;
+                const episodeNumbers: number[] = season.series.filter(isUsableId);
+                if (episodeNumbers.length < season.series.length) incomplete = true;
                 episodes = episodeNumbers.map((epNum: number) => ({
                     id: `${this.sourceId}_episode_${season.id}_${epNum}`,
                     title: `Episode ${epNum}`,
@@ -1710,6 +1746,7 @@ export class StalkerClient {
                         `getSeasons episodes (series ${rawMovieId}, season ${season.id})`
                     );
 
+                    if (epData.incomplete) incomplete = true;
                     if (epData.length > 0) {
                         console.log(`[Stalker] getSeasons: Fetched ${epData.length} episodes for season ${seasonNum}`);
                         episodes = epData.map((ep: any, index: number) => {
@@ -1737,6 +1774,8 @@ export class StalkerClient {
                     console.error(`[Stalker] getSeasons: Failed to fetch episodes for season ${seasonNum}:`, err);
                 }
             }
+            // Also after a failed request: a listed season without episodes says nothing about the cached ones
+            if (episodes.length === 0) incomplete = true;
 
             seasonsList.push({
                 season_number: seasonNum,
@@ -1744,7 +1783,7 @@ export class StalkerClient {
             });
         }
 
-        return seasonsList;
+        return markIncomplete(seasonsList, incomplete);
     }
 
     async getEpisodes(seriesId: string, seasonId: string): Promise<Episode[]> {
@@ -2865,7 +2904,7 @@ export class StalkerClient {
         return { categories, streams };
     }
 
-    async getSeriesInfo(seriesId: string): Promise<Season[]> {
+    async getSeriesInfo(seriesId: string): Promise<ListReply<Season>> {
         // seriesId can be:
         // 1. Raw Stalker ID (e.g., "12345" or "12345:12345") - passed from syncSeriesEpisodes
         // 2. Prefixed ID (e.g., "{sourceId}_series_12345") - legacy format
