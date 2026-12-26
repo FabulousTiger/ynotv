@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 const h = vi.hoisted(() => ({
   sqlite: null as any, leagues: [] as string[], hours: 6, fetch: null as unknown as (url: string) => Promise<unknown>,
+  checkPlan: null as null | ((sql: string) => void),
   stored: {} as any, onNameWrite: null as null | (() => void), done: [] as string[],
 }));
 
@@ -17,6 +18,7 @@ vi.mock('@tauri-apps/plugin-sql', async () => {
     const sqlite = h.sqlite = new Sqlite(':memory:', { enableForeignKeyConstraints: false });
     return {
       execute: async (sql: string, params?: any[]) => {
+        if (sql.includes('SET name = listed.name')) h.checkPlan?.(sql);
         if (h.onNameWrite && sql.includes('SET name = listed.name')) {
           h.onNameWrite();
           await new Promise((done) => setTimeout(done, 20));
@@ -142,6 +144,7 @@ beforeEach(async () => {
   seed();
 });
 afterEach(() => {
+  h.checkPlan = null;
   while (adapter.dbEvents.syncMark === null) adapter.dbEvents.closeSyncGate();
   ui.setState({ channelSyncing: false });
   vi.useRealTimers();
@@ -150,6 +153,27 @@ afterEach(() => {
 });
 
 describe('what it writes', () => {
+  it.each([1, 4])('looks up 60000 names by stream id with %i sources before and after ANALYZE', async (count) => {
+    const { updateChannelNames } = await import('../../../db');
+    const sqlite: DatabaseSync = h.sqlite;
+    sqlite.exec('DELETE FROM channels; ANALYZE; DELETE FROM sqlite_stat1; ANALYZE sqlite_schema');
+    sqlite.exec('BEGIN');
+    const insert = sqlite.prepare("INSERT INTO channels(stream_id, source_id, name) VALUES (?, ?, 'old')");
+    for (let s = 0; s < count; s++) {
+      for (let i = 0; i < 60000; i++) insert.run(s + '_' + i, String(s));
+    }
+    sqlite.exec('COMMIT');
+    h.checkPlan = (sql) => {
+      const plan = sqlite.prepare('EXPLAIN QUERY PLAN ' + sql).all().map(row => row.detail).join('\n');
+      expect(plan).toMatch(/SEARCH channels .* \(stream_id=\?\)/);
+    };
+    for (const name of ['first', 'second']) {
+      const rows = Array.from({ length: 60000 }, (_, i) => ({ stream_id: '0_' + i, name }));
+      expect(await updateChannelNames('0', rows)).toBe(rows.length);
+      sqlite.exec('ANALYZE');
+    }
+  }, 15000);
+
   it('changes one name and no other column of any table', async () => {
     reply = () => [
       { stream_id: 1, name: '' },
@@ -205,6 +229,11 @@ describe('what it writes', () => {
     ['a category that is a number', () => [...RENAMED, { stream_id: 2, name: 'x', category_id: 7 }]],
     ['an archive flag that is a text', () => [...RENAMED, { stream_id: 2, name: 'x', tv_archive: '1' }]],
     ['an archive flag that is a fraction', () => [...RENAMED, { stream_id: 2, name: 'x', tv_archive: 0.5 }]],
+    ['a decimal id', () => '[{"stream_id":1.0,"name":"x"}]'],
+    ['an exponent id', () => '[{"stream_id":1,"name":"x"},{"stream_id":2e0}]'],
+    ['a decimal archive flag', () => '[{"stream_id":1,"name":"x","tv_archive":1.0}]'],
+    ['a repeated id', () => '[{"stream_id":2,"stream_id":1,"name":"x"}]'],
+    ['a repeated escaped field', () => '[{"stream_id":1,"name":null,"n\\u0061me":"x"}]'],
     ['a name with half a character', () => '[{"stream_id":1,"name":"x\\ud800"}]'],
     ['a name in another encoding', () => new Uint8Array([...bytes('[{"stream_id":1,"name":"'), 0xe9, ...bytes('"}]')])],
     ['an id JavaScript rounds', () => '[{"stream_id":1,"name":"x"},{"stream_id":9007199254740993,"name":"ANOTHER CHANNEL"}]'],
@@ -216,6 +245,12 @@ describe('what it writes', () => {
     await run();
     expect(toProvider()).toHaveLength(1);
     expect(snapshot()).toEqual(before);
+  });
+
+  it('distinguishes row keys from quoted text and nested metadata', async () => {
+    reply = () => '[{"name":"} \\"stream_id\\":1.0","extra":[{"stream_id":2.0}],"stream_id":1}]';
+    await run();
+    expect(nameOf('a_1')).toBe('} "stream_id":1.0');
   });
 
   it('never writes to the channel a rounded id points at, but takes a long id sent as text', async () => {
@@ -280,6 +315,69 @@ describe('what it writes', () => {
     ]);
     expect(console.error).not.toHaveBeenCalled();
   });
+});
+
+describe('backup restore', () => {
+  async function backup() {
+    const { importAllData } = await import('../../../utils/exportImport');
+    const data = JSON.stringify({ version: 1, sources, settings: { epgRefreshHours: 6 },
+      favorites: [{ streamId: 'a_1', sourceId: 'a', name: 'Restored' }] });
+    vi.spyOn(bridge, 'openJsonFile').mockResolvedValue({ success: true, data });
+    return importAllData;
+  }
+
+  it('discards the list if a restore completed during the download', async () => {
+    const restore = await backup();
+    reply = async () => {
+      const result = await restore();
+      h.done.push(result.error ?? 'restored');
+      return RENAMED;
+    };
+    await run();
+    expect(h.done[h.done.length - 1]).toBe('restored');
+    expect(nameOf('a_1')).toBe('Restored');
+  });
+
+  it('lets a queued edit finish while a restore holds the gate', async () => {
+    const restore = await backup();
+    const save = bridge.updateSettings({ epgRefreshHours: 0 });
+    const [edit, restored] = await Promise.all([save, restore()]);
+    expect([edit.success, restored.success, h.hours]).toEqual([true, true, 6]);
+    expect(adapter.dbEvents.syncMark).not.toBeNull();
+  });
+
+  it('lets a restore queued during a rename finish after it', async () => {
+    const restore = await backup();
+    let restoring;
+    h.onNameWrite = () => { restoring = restore(); };
+    await run();
+    expect(await restoring).toEqual({ success: true });
+    expect(h.done[0]).toBe('names written');
+    expect(nameOf('a_1')).toBe('Restored');
+  });
+
+  it('releases the gate and write queue after a failed restore', async () => {
+    const restore = await backup();
+    const mark = adapter.dbEvents.syncMark;
+    vi.spyOn(h.stored, 'save').mockRejectedValueOnce(new Error('failed'));
+    expect((await restore()).success).toBe(false);
+    expect(adapter.dbEvents.syncMark).toBeGreaterThan(mark!);
+    await run();
+    expect(nameOf('a_1')).toBe(RENAMED[0].name);
+  });
+});
+
+it('ignores an older scheduled entry for a postponed match only', async () => {
+  const postponed = cached(30, 'STATUS_POSTPONED', 'pre');
+  const storeSchedule = (events: unknown[]) => localStorage.setItem('ynotv_kickoff_refresh_schedule',
+    JSON.stringify({ readAt: NOW, events }));
+  const event = { ...espn(30), status: 'STATUS_SCHEDULED' };
+  storeSchedule([event]);
+  await run([postponed]);
+  expect(requests).toEqual([]);
+  storeSchedule([event, { ...event, uid: event.uid + '2' }]);
+  await run([postponed]);
+  expect(toProvider()).toHaveLength(1);
 });
 
 describe('next to a sync', () => {

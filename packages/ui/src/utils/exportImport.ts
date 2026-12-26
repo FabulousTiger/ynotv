@@ -12,6 +12,7 @@ import i18n, { translateNativeError } from '../i18n';
 import type { Source } from '@ynotv/core';
 import type { AppSettings } from '../types/app';
 import { Bridge } from '../services/tauri-bridge';
+import { withSyncGate } from '../db/sqlite-adapter';
 import { normalizeBoolean } from './db-helpers';
 import type { FavoriteItem } from '../stores/vodFavoritesStore';
 import type { Playlist } from '../stores/vodPlaylistStore';
@@ -803,11 +804,18 @@ export async function importAllData(): Promise<{ success: boolean; error?: strin
             );
         }
 
-        // Note: We no longer use PRAGMA foreign_keys = OFF here.
-        // tauri-plugin-sql v2 uses sqlx 0.8 which enables foreign_keys = ON
-        // per-connection in the pool, so a single PRAGMA call is unreliable.
-        // FK constraints have been removed from import-affected tables (see v17 migration).
+        await restoreData(data);
+        return { success: true };
+    } catch (err) {
+        console.error('Import failed:', err);
+        return { success: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
 
+function restoreData(data: ExportData) {
+    return withSyncGate(async () => {
+        // A foreign_keys PRAGMA affects only one pooled connection. Migration v17
+        // removed the foreign keys from the tables restored here.
         // 2. Restore Settings
         await window.storage.updateSettings(data.settings);
 
@@ -1463,11 +1471,5 @@ export async function importAllData(): Promise<{ success: boolean; error?: strin
                 throw new Error(i18n.t('settings:importExport.restoreCustomGroupsFailed', { detail: e instanceof Error ? e.message : String(e) }));
             }
         }
-
-        return { success: true };
-
-    } catch (err) {
-        console.error('Import failed:', err);
-        return { success: false, error: err instanceof Error ? err.message : String(err) };
-    }
+    });
 }

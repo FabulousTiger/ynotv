@@ -47,7 +47,7 @@ const warn = (what: 'channel names' | 'schedule' | 'check', err: unknown) =>
   console.warn(`[KickoffRefresh] ${what} failed: ${err instanceof Failure ? err.category : 'unexpected error'}`);
 
 /** One request, never repeated. A partial reply (206) counts as a failure, as in the native sync. */
-async function getJson(url: string, userAgent: string): Promise<any> {
+async function getJson(url: string, userAgent: string, validateRaw?: (text: string) => void): Promise<any> {
   const options = { method: 'GET', headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
   const isTauri = '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
   const noAnswer = () => { throw new Failure('no answer'); };
@@ -56,7 +56,10 @@ async function getJson(url: string, userAgent: string): Promise<any> {
   const body = await res.arrayBuffer().catch(noAnswer);
   try {
     // Fails on broken UTF-8, as the native sync does; res.json() would put in replacement characters
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body));
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body);
+    const parsed = JSON.parse(text);
+    validateRaw?.(text);
+    return parsed;
   } catch {
     throw new Failure('invalid reply');
   }
@@ -64,6 +67,27 @@ async function getJson(url: string, userAgent: string): Promise<any> {
 
 const isText = (v: unknown) => v == null || (typeof v === 'string' && !/\p{Surrogate}/u.test(v));
 const TEXT_FIELDS = ['name', 'stream_type', 'stream_icon', 'epg_channel_id', 'category_id', 'direct_source', 'added', 'custom_sid'];
+
+// JSON.parse has checked syntax but lost duplicate keys and the spelling of numbers.
+// Consume whole strings so quoted punctuation and nested metadata cannot impersonate row fields.
+function validateRawRows(text: string) {
+  const fields = new Set<string>();
+  let depth = 0;
+  const tokens = /[\[\]{}]|("(?:[^"\\]|\\.)*")(?:\s*:\s*(-?[\d.eE+-]+)?)?/g;
+  for (const [token, quoted, number] of text.matchAll(tokens)) {
+    if (!quoted) {
+      if (token === '{' && depth === 1) fields.clear();
+      depth += token === '{' || token === '[' ? 1 : -1;
+    } else if (depth === 2 && token.length > quoted.length) {
+      const key = JSON.parse(quoted);
+      if (fields.has(key)) throw new Failure('invalid reply');
+      fields.add(key);
+      if ((key === 'stream_id' || key === 'tv_archive') && number && (number === '-0' || /[.eE]/.test(number))) {
+        throw new Failure('invalid reply');
+      }
+    }
+  }
+}
 
 /** Whether the native sync's `XtreamStream` accepts the row; it rejects the whole reply for one it does not. */
 const isValidRow = (row: any) =>
@@ -76,7 +100,7 @@ const isValidRow = (row: any) =>
 async function fetchNames(source: Source): Promise<{ stream_id: string; name: string }[]> {
   const { url, username, password, user_agent } = await resolveSourceUserAgent(source);
   const reply = await getJson(`${url.replace(/\/+$/, '')}/player_api.php?username=${encodeURIComponent(username)}` +
-    `&password=${encodeURIComponent(password)}&action=get_live_streams`, user_agent?.trim() ? user_agent : 'VLC/3.0.18 LibVLC/3.0.18');
+    `&password=${encodeURIComponent(password)}&action=get_live_streams`, user_agent?.trim() ? user_agent : 'VLC/3.0.18 LibVLC/3.0.18', validateRawRows);
   if (!Array.isArray(reply) || !reply.every(isValidRow)) throw new Failure('invalid reply');
   const seen = new Set<string>();
   return reply.flatMap((row) => {
@@ -116,7 +140,9 @@ async function chosenMatchSoon(cached: MappedSportsEvent[]): Promise<boolean> {
   if (leagues.length === 0) return false;
   if (cached.some((e) => e.espnStatus === 'STATUS_SCHEDULED' && leagues.includes(e.league.id) && kicksOffSoon(new Date(e.startTime).getTime()))) return true;
   const numbers = new Set(leagues.map((id) => `l:${ESPN_LEAGUE_NUMBERS[id]}`));
+  const excluded = new Set(cached.filter(e => e.espnStatus && e.espnStatus !== 'STATUS_SCHEDULED').map(e => `e:${e.id}`));
   return (await readSchedule()).some((e) => e.status === 'STATUS_SCHEDULED' &&
+    !e.uid?.split('~').some(part => excluded.has(part)) &&
     e.uid?.split('~').some((part) => numbers.has(part)) && kicksOffSoon(Date.parse(e.date)));
 }
 
