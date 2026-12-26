@@ -4,8 +4,10 @@ import { syncSource, syncVodForSource, isEpgStale, isVodStale, syncAllStaleGloba
 import { bulkOps } from '../services/bulk-ops';
 import { getCachedSettings } from '../services/settings-cache';
 import { pruneLogoCache } from '../services/logoCache';
+import { refreshNamesBeforeKickoff } from '../services/sports/kickoffChannelRefresh';
 import { useToastStore } from '../stores/toastStore';
 import { reportVodSyncFailures } from '../utils/vodSyncFailures';
+import { getSportsCacheEvents } from './useSportsPolling';
 import {
     useSetChannelSyncing,
     useSetVodSyncing,
@@ -369,8 +371,10 @@ export function useAutoSync(callbacks: AutoSyncSettings = {}) {
                 // Only start interval if at least one refresh setting is active
                 if (epgActive || vodActive) {
                     console.log(`[AutoSync] Starting periodic check every ${CHECK_INTERVAL_MS / 60000} minutes`);
-                    intervalRef.current = setInterval(() => {
-                        checkAndSyncStaleSources();
+                    intervalRef.current = setInterval(async () => {
+                        await checkAndSyncStaleSources();
+                        // Event channels get the match in their name only shortly before kick-off
+                        await refreshNamesBeforeKickoff(getSportsCacheEvents());
                     }, CHECK_INTERVAL_MS);
                 }
             } catch (err) {

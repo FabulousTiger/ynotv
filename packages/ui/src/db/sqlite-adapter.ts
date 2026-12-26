@@ -55,8 +55,15 @@ class DbEvents {
         };
     }
 
+    /** Null while a sync runs, otherwise a number that changes with every sync that starts. */
+    get syncMark(): number | null {
+        return this.gateDepth > 0 ? null : this.gateOpenings;
+    }
+    private gateOpenings = 0;
+
     openSyncGate() {
         this.gateDepth++;
+        this.gateOpenings++;
     }
 
     closeSyncGate() {

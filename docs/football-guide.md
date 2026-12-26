@@ -18,3 +18,11 @@ The terms of use of Virgin and Allente were not reviewed line by line. Both endp
 - A programme matches a fixture when it names both teams (title, or Virgin's episode name such as "Hull City v Liverpool"). A title with only the competition (`EFL Championship`) matches nothing.
 - Live: on air at kick-off (starts at most 15 minutes after it, runs at least 45 minutes past it), no replay, highlights or studio words, and Virgin's own `isLive` flag set. Later airings are returned with `live: false`.
 - Requests: only the sources of configured channels. Each chunk is cached for 6 hours (memory and localStorage), a failed one for 20 minutes, with a 12-second timeout. Every source fails on its own and silently.
+
+## Channel names before kick-off
+
+Providers often put the match in the name of an event channel only shortly before kick-off. `kickoffChannelRefresh.ts` runs after the 10-minute auto-refresh check: when a match in a chosen football league starts within 60 minutes, it reads the live channel list of each Xtream source (one request) and updates `channels.name` of the channels that already exist. Nothing else is written; new and dropped channels wait for the next normal sync.
+
+- At most once per source per 2 hours (failed attempts count, also across restarts), and not within 60 minutes of a normal sync. Skipped when the global refresh interval or the source's own is 0.
+- It does not start during a sync. Nothing is written when a sync started during the request, when the source was deleted, disabled or got another address or login meanwhile, or when the reply is empty or not a list.
+- The kick-off times come from the sports section's cached matches, else from ESPN's all-football schedule for the day (one request an hour at most, failures included).

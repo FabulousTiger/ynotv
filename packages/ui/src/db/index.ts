@@ -2364,6 +2364,19 @@ export async function updateChannelsBatch(
   return totalUpdated;
 }
 
+/** Rename the source's channels that already exist; one statement, so all or nothing. Returns how many changed. */
+export async function updateChannelNames(sourceId: string, channels: Pick<Channel, 'stream_id' | 'name'>[]): Promise<number> {
+  const dbInstance = await (db as any).dbPromise;
+  const result = await dbInstance.execute(
+    `UPDATE channels SET name = listed.name
+     FROM (SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS name FROM json_each($1)) AS listed
+     WHERE channels.stream_id = listed.id AND channels.source_id = $2 AND channels.name IS NOT listed.name`,
+    [JSON.stringify(channels.map(c => [c.stream_id, c.name])), sourceId]
+  );
+  if (result.rowsAffected > 0) dbEvents.notify('channels', 'update');
+  return result.rowsAffected;
+}
+
 /** Batch update categories (enabled state and/or display order) in a single SQL statement */
 export async function updateCategoriesBatch(
   updates: Array<{ categoryId: string; enabled?: boolean; displayOrder?: number; folderId?: string | null; alias?: string | null }>
