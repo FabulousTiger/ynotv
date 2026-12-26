@@ -4,6 +4,37 @@ import { channelInHiddenCategories, isOtherLanguageCategory, otherLanguageCatego
 
 describe('isOtherLanguageCategory', () => {
   it.each([
+    'DE | Arena', 'AR: Arena', 'FR - Arena', '[FR] Arena', '(IT) Cinema', '|PT| Stage',
+    'jp / Courts', 'BR • Arena', 'PL–Arena', 'TR_Arena', 'ES', 'Germany', 'Deutschland',
+    'France', 'Arabic', 'French', 'Italia', 'Polska', 'Turkey', 'Türkiye', 'Deutsch',
+    'Français', 'Español', 'Português', 'Polski', 'Italiano', 'Türkçe', 'Hrvatska',
+    'Nederland', 'Suomi', 'Greece', 'Brazil', 'Brasil', 'Czechia', 'Česko', 'Hindi cinema',
+    'رياضة ٢', 'Спорт HD', 'Αθλητικά', 'חדשות', 'समाचार', 'செய்திகள்', 'খেলা', 'กีฬา',
+    '体育', 'テレビ', '스포츠', '🎥 映画 4K', 'FR | Direct', 'DE | No limits',
+    'CA | Canada FR', 'CA: Québec', 'French Canadian', 'DE | Arena NO LIMITS', 'GER: Courts',
+    'DE | French', 'FI - Finnish', 'Brasil • Notícias', 'Україна', 'SA | Courts', 'TR: Stage',
+  ])('hides a clear language outside the selection in %s', (name) => {
+    expect(isOtherLanguageCategory(name)).toBe(true);
+  });
+
+  it.each([
+    'UK: Courts', 'US - Arena', 'CA | Local', '[AU] Arena', 'NZ: Local', 'IE - News',
+    'ZA: Stage', 'Jamaica', 'South Africa', 'Canada', 'Australia', 'New Zealand', 'Ireland',
+    'NO: Arena', 'SE - Stage', '[DK] Arena', 'Norge', 'Sverige', 'Danmark', 'Norsk', 'Svenska', 'Dansk',
+    'FR / EN | Stage', 'DE + NO | Courts', 'FR | Arena EN', 'DE | English', 'Arabic / Swedish',
+    'France & Denmark', 'Polski + Norsk', 'English / العربية', '日本語 + Dansk', 'FI | Svenska',
+    'HR| Horse Racing Club', "IT\'S SHOWTIME", 'NO LIMITS', 'Tour de Coast', 'Club de Nuit',
+    'Sports DE Extra', 'IN THE ZONE', 'IT Crowd', 'TV | Kids', 'HD: Replay', 'SD | Classics',
+    'FM: Radio', '4K | Showcase', 'ZZ - Unknown', 'Stage [HD]', 'Arena 24', '🎬 123', 'World',
+    'Frenchman Creek', 'Polishers', 'Studio 東京', 'Music & News', 'Live', 'Kids', 'Asia',
+    'EN: French', 'EN | Deutsch', 'FR | EN | Cinema', 'FR | NO', '[SE] [FR] Films',
+    'FR-SE: Courts', 'Arabic / EN / Sport', 'DE | DK: Courts', 'FR | Sport (EN)',
+    'EN + বাংলা', 'French / Norwegian', 'EU | Arena', '4K: Stars', 'JAzz', 'World Tour de France EN',
+  ])('keeps selected languages, mixed feeds and ambiguous topics in %s', (name) => {
+    expect(isOtherLanguageCategory(name)).toBe(false);
+  });
+
+  it.each([
     'UK| Arena ᴴᴰ', 'US| Arena Plus PPV', 'CA| Arena EN', 'IE| Vista IRELAND HD/4K', 'AU| Arena Pacific PPV', 'NZ| Arena Sky Sport',
     'NO| NORWAY Extra ᴴᴰ/ᴿᴬᵂ', 'SE| SWEDEN Extra ⱽᴵᴾ', 'DK| DENMARK Extra ᴴᴰ', 'ASIA| Vista ENGLISH', 'ASIA| Vista UK', 'CR| CARIBBEAN WAVE',
   ])('keeps English and Scandinavian %s', (name) => {
