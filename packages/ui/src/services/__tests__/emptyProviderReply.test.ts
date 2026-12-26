@@ -512,6 +512,16 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(metaUpdates[0]).toMatchObject({ vod_movie_count: 3, vod_series_count: 3 });
   });
 
+  it('a failed category write leaves the saved VOD categories in place', async () => {
+    raw.replies = rows;
+    const before = structuredClone(tables.vodCategories);
+    const write = vi.spyOn(fakeDb.vodCategories, 'bulkPut').mockRejectedValue(new Error('database is locked'));
+    const result = await syncVodForSource(source('xtream'));
+    write.mockRestore();
+    expect(result).toMatchObject({ success: false, error: 'database is locked' });
+    expect(tables.vodCategories).toEqual(before);
+  });
+
   it.each(['get_live_categories', 'get_live_streams'])('%s: writes and deletes nothing', async (action) => {
     raw.replies = { ...rows, [action]: { data: [] } };
     const before = structuredClone(tables);

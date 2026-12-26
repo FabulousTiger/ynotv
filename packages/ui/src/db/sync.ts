@@ -3753,11 +3753,11 @@ export async function syncVodMovies(
     return sanitizeMovie(item, existing);
   });
 
-  // Replace categories atomically (delete old, insert new)
-  // Use whereRaw for SQL-level filtering instead of loading all into memory
+  // Write before deleting: a failed write must not leave the source without categories
   if (vodCategories.length > 0) {
-    await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'movie']).delete();
     await db.vodCategories.bulkPut(vodCategories);
+    const staleIds = findStaleIds(existingCategories.map(c => c.category_id), new Set(vodCategories.map(c => c.category_id)));
+    if (staleIds.length > 0) await db.vodCategories.bulkDelete(staleIds);
   }
 
     // Upsert all movies using optimized bulk operation
@@ -3989,11 +3989,11 @@ export async function syncVodSeries(
     return sanitized;
   });
 
-  // Replace categories atomically (delete old, insert new)
-  // Use whereRaw to delete only series categories for this source directly in SQL
+  // Write before deleting: a failed write must not leave the source without categories
   if (vodCategories.length > 0) {
-    await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'series']).delete();
     await db.vodCategories.bulkPut(vodCategories);
+    const staleIds = findStaleIds(existingSeriesCategories.map(c => c.category_id), new Set(vodCategories.map(c => c.category_id)));
+    if (staleIds.length > 0) await db.vodCategories.bulkDelete(staleIds);
   }
 
   // Upsert all series using optimized bulk operation
