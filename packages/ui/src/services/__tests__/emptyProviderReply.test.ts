@@ -656,6 +656,21 @@ describe('M3U playlists, parsed by the real parser', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
+  it('keeps both saved URLs when a shared tvg-id loses its first URL', async () => {
+    const b = entry('a', 'http://x/b').replace(',a', ',B');
+    raw.m3u = `#EXTM3U\n${entry('a')}${b}`;
+    await syncSource(source('m3u'));
+    const saved = () => tables.channels.map(({ stream_id, direct_url, name, is_favorite }) =>
+      [stream_id, direct_url, name, is_favorite]);
+    const before = saved();
+    expect(before).toHaveLength(2);
+    for (const url of ['http://x/b', 'http://x/unknown']) {
+      raw.m3u = `#EXTM3U\n#EXTINF:-1 tvg-id="a",a\n${b.replace('http://x/b', url)}`;
+      await syncSource(source('m3u'));
+      expect(saved()).toEqual(before);
+    }
+  });
+
   it('prunes normally when the only oddity is a URL the app cannot play', async () => {
     raw.m3u = `#EXTM3U\n${entry('a')}${entry('multicast', 'udp://@239.0.0.1:1')}${entry('b')}`;
     expect((await syncSource(source('m3u'))).success).toBe(true);

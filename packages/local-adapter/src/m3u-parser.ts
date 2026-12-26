@@ -108,6 +108,7 @@ function generateStableStreamId(
 
 
 export interface M3UParseResult {
+  repeatedIds?: Set<string>;
   channels: ListReply<Channel>;
   categories: ListReply<Category>;
   epgUrl: string | null;
@@ -294,7 +295,19 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
   }
   if (currentMetadata) incomplete = true;
 
+  // Count headers too: a missing URL can move a backup onto the first channel's ID.
+  const repeatedIds = new Set<string>();
+  if (incomplete) {
+    const headers = new Set<string>();
+    for (const line of lines) {
+      if (!line.startsWith('#EXTINF')) continue;
+      const id = extractAttribute(line, ['tvg-id'])?.replace(/[^a-zA-Z0-9._-]/g, '_');
+      if (id && headers.has(id)) repeatedIds.add(sourceId + '_' + id);
+      if (id) headers.add(id);
+    }
+  }
   return {
+    ...(repeatedIds.size && { repeatedIds }),
     channels: markIncomplete(channels, incomplete),
     categories: markIncomplete(Array.from(categoriesMap.values()), incomplete),
     epgUrl,

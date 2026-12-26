@@ -2592,6 +2592,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
     let channels: Channel[] = [];
     let categories: Category[] = [];
+    let repeatedIds = new Set<string>();
     let epgUrl: string | undefined;
     // Set when a local playlist couldn't be read as a playlist this time (its
     // file is missing and the kept copy carried it, or neither produced
@@ -2729,6 +2730,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
           if (plan.use === 'parsed') {
             channels = parsed!.channels;
+            repeatedIds = parsed!.repeatedIds ?? repeatedIds;
             categories = parsed!.categories;
             epgUrl = parsed!.epgUrl ?? undefined;
             debugLog(
@@ -2795,6 +2797,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         onProgress?.(i18n.t('common:fetchingM3uPlaylist'));
         const result = await fetchAndParseM3U(source.url, source.id, source.user_agent);
         channels = result.channels;
+        repeatedIds = result.repeatedIds ?? repeatedIds;
         categories = result.categories;
         epgUrl = result.epgUrl ?? undefined;
         if (channels.length === 0 && isIncomplete(channels)) throw new EmptyProviderReplyError();
@@ -2942,6 +2945,20 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         { items: channels.length, categories: categories.length },
         { items: existingChannels.length, categories: existingCategories.length }
       );
+      if (source.type === 'm3u' && isIncomplete(channels)) {
+        const base = (id?: string | null) => source.id + '_' + (id ?? '').replace(/[^a-zA-Z0-9._-]/g, '_');
+        for (const old of existingChannels) {
+          if (old.epg_channel_id && old.stream_id !== base(old.epg_channel_id)) repeatedIds.add(base(old.epg_channel_id));
+        }
+        channels = Object.assign(channels.filter(ch => {
+          const old = existingChannelMap.get(ch.stream_id);
+          if (!old) return true;
+          const id = base(ch.epg_channel_id);
+          return old.direct_url === ch.direct_url ||
+            (!!ch.epg_channel_id && ch.stream_id === id && !repeatedIds.has(id) &&
+              (!old.epg_channel_id || old.epg_channel_id === ch.epg_channel_id));
+        }), { incomplete: true });
+      }
       const uncertain = (channels as Channel[] & { uncertainGenres?: string[] }).uncertainGenres;
       if (uncertain && categories.length && !isIncomplete(categories)) {
         const protectedGenres = new Set(uncertain);

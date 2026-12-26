@@ -1130,6 +1130,38 @@ pub async fn sync_m3u_source(
     for b in &bulk_channels {
         parsed_channel_ids.push(b.stream_id.clone());
     }
+    if incomplete {
+        let base = |id: &str| format!("{}_{}", source_id, id.replace(
+            |c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_' | '-'), "_"));
+        let mut repeated = HashSet::new();
+        let mut headers = HashSet::new();
+        for line in content.lines().map(str::trim).filter(|l| l.starts_with("#EXTINF")) {
+            let id = extract_attr(line, &["tvg-id"]);
+            if !id.is_empty() && !headers.insert(base(&id)) {
+                repeated.insert(base(&id));
+            }
+        }
+        let conn = state.db.get_conn().map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare("SELECT stream_id, epg_channel_id, direct_url FROM channels WHERE source_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let mut stored = HashMap::new();
+        let rows = stmt.query_map([&source_id], |r| Ok((r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get::<_, Option<String>>(2)?)))
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (key, id, url) = row.map_err(|e| e.to_string())?;
+            if !id.is_empty() && key != base(&id) {
+                repeated.insert(base(&id));
+            }
+            stored.insert(key, (id, url));
+        }
+        bulk_channels.retain(|ch| {
+            let Some((old_id, url)) = stored.get(&ch.stream_id) else { return true };
+            let id = ch.epg_channel_id.as_deref().unwrap_or_default();
+            *url == ch.direct_url || (!id.is_empty() && ch.stream_id == base(id)
+                && !repeated.contains(&ch.stream_id) && (old_id.is_empty() || old_id == id))
+        });
+    }
     let result_chans = db_bulk_ops::bulk_upsert_channels(&state.db, bulk_channels).map_err(|e| e.to_string())?;
 
     info!("[M3U Sync] Competed successfully: {} categories, {} channels", result_cats.inserted + result_cats.updated, result_chans.inserted + result_chans.updated);
