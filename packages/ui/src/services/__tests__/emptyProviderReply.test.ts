@@ -85,7 +85,9 @@ const { tables, fakeDb, prefs, reply, raw, native, metaUpdates, invokeMock, clie
       case 'bulk_upsert_series': put('vodSeries', args.series); return result;
       case 'bulk_delete_channels': await fakeDb.channels.bulkDelete(args.streamIds); return args.streamIds.length;
       case 'bulk_delete_categories': await fakeDb.categories.bulkDelete(args.categoryIds); return args.categoryIds.length;
-      case 'read_local_playlist_file': return raw.m3u;
+      case 'read_local_playlist_file':
+        if (raw.m3u === undefined) throw 'file not found';
+        return raw.m3u;
       case 'update_source_meta': metaUpdates.push(args.meta); return undefined;
       default: return [];
     }
@@ -690,6 +692,24 @@ describe('M3U playlists, parsed by the real parser', () => {
     expect((await syncSource(local)).success).toBe(true);
     expect([...prefs.values()].map((r) => r.value)).toEqual([whole]);
     expect(ids('channels', 'stream_id')).toEqual(['src_a', 'src_gone']);
+  });
+
+  it('an older kept copy deletes nothing that was added to the file later', async () => {
+    (window as any).__TAURI__ = {};
+    const local = source('m3u', { url: 'file:/tmp/list.m3u' });
+    raw.m3u = `#EXTM3U\n${entry('a')}`;
+    await syncSource(local);
+    expect(ids('channels', 'stream_id')).toEqual(['src_a']);
+    // The heading makes the list incomplete, so the kept copy still lacks "c"
+    raw.m3u = `#EXTM3U\n#EXTINF:-1,== UK ==\n${entry('a')}${entry('c')}`;
+    await syncSource(local);
+    tables.channels.find((r) => r.stream_id === 'src_c')!.is_favorite = 1;
+
+    raw.m3u = undefined; // moved or deleted
+    await syncSource(local);
+    expect(ids('channels', 'stream_id')).toEqual(['src_a', 'src_c']);
+    expect(ids('categories', 'category_id')).toEqual(['src_a', 'src_c']);
+    expect(tables.channels.find((r) => r.stream_id === 'src_c')!.is_favorite).toBe(1);
   });
 
   it('adding catch-up data keeps the incomplete mark', async () => {

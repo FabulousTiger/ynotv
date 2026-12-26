@@ -2737,6 +2737,11 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
                 `${channels.length} channels, ${categories.length} categories`,
               'sync'
             );
+            if (resolved.source !== 'file') {
+              // The kept copy can be older than what is stored: it deletes nothing.
+              Object.assign(channels, { incomplete: true });
+              Object.assign(categories, { incomplete: true });
+            }
             if (plan.refreshCopy && !isIncomplete(channels)) {
               // Keep the copy current so a later restore has the latest edit.
               await writeLocalPlaylistSnapshot(source.id, resolved.content!);
