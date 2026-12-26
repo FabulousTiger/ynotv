@@ -853,24 +853,38 @@ export class StalkerClient {
             // We must ALSO paginate through them, as get_ordered_list often defaults to returning only 14 items (p=1)
             const uncertainGenres: string[] = [];
             if (censoredGenreIds.length > 0) {
+                // Reserve first pages until we know which genres report totals.
                 let pagesLeft = MAX_ADULT_PAGES - censoredGenreIds.length;
                 let msLeft = ADULT_BUDGET_MS;
                 console.log(`[Stalker] Fetching explicitly for ${censoredGenreIds.length} adult categories to bypass common-list hiding`);
                 
-                for (const genreId of censoredGenreIds) {
+                const queue = censoredGenreIds.map(genreId => ({
+                    genreId, seenIds: new Set<string>(), next: 1, partial: false,
+                }));
+                for (const job of queue) {
+                    const { genreId, seenIds } = job;
                     const inMainList = channelsData.some(ch =>
                         String(ch.tv_genre_id) === String(genreId) || String(ch.genre_id) === String(genreId));
-                    const seenIds = new Set<string>();
                     let total: number | undefined;
-                    let partial = false;
+                    let partial = job.partial;
+                    let deferred = false;
                     let started = Date.now();
                     const genreDeadline = started + ADULT_GENRE_BUDGET_MS;
 
                     try {
-                        for (let page = 1; page <= MAX_ADULT_GENRE_PAGES; page++) {
+                        for (let page = job.next; page <= MAX_ADULT_GENRE_PAGES; page++) {
                             started = Date.now();
                             const hasTotal = !!total && total > 0;
-                            if (hasTotal ? started >= genreDeadline : page > 1 && (pagesLeft-- <= 0 || msLeft <= 0)) break;
+                            if (hasTotal ? started >= genreDeadline : page > 1 && msLeft <= 0) break;
+                            if (!hasTotal && page > 1 && pagesLeft <= 0) {
+                                // Later first pages may free up the remaining allowance.
+                                if (job.next === 1) {
+                                    queue.push({ genreId, seenIds, next: page, partial });
+                                    deferred = true;
+                                }
+                                break;
+                            }
+                            if (!hasTotal && page > 1) pagesLeft--;
                             const resp = await this.fetchStalker<any>('get_ordered_list', 'itv', {
                                 genre: genreId,
                                 force_ch_link_check: '0',
@@ -884,7 +898,10 @@ export class StalkerClient {
                             if (resp?.total_items != null) {
                                 const count = Number(resp.total_items);
                                 if (!Number.isSafeInteger(count) || count < 0 || (total != null && total !== count)) partial = true;
-                                total = count;
+                                if (Number.isSafeInteger(count) && count >= 0) {
+                                    total = count;
+                                    if (!hasTotal && (count > 0 || !adultChannels.length)) pagesLeft++;
+                                }
                             }
                             if (!total) msLeft -= Date.now() - started;
 
@@ -906,6 +923,7 @@ export class StalkerClient {
                         if (!total) msLeft -= Date.now() - started;
                     }
 
+                    if (deferred) continue;
                     // Only the portal's own total proves that the list is whole. An empty list is
                     // believed when the main list has the genre: else its channels may just be missing now.
                     const whole = seenIds.size > 0 ? !!total && seenIds.size === total : total === 0 && inMainList;

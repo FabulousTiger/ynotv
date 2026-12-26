@@ -264,6 +264,17 @@ describe('StalkerClient lists', () => {
             const page = (p: any, count: number) =>
                 Array.from({ length: count }, (_, i) => channel(Number(p.genre) * 1000 + Number(p.p) * 20 + i, p.genre));
 
+            it('keeps page two before 24 genres with totals', async () => {
+                const channels = await live({
+                    'itv/get_genres': many(25),
+                    'itv/get_ordered_list': (p: any) => p.genre === '90'
+                        ? adultPage(page(p, Number(p.p) <= 2 ? 1 : 0))
+                        : adultPage(page(p, 1), 1),
+                });
+                expect(channels).toHaveLength(27);
+                expect(channels.incomplete).toBe(true);
+            });
+
             it('reads every genre to the total the portal reports', async () => {
                 const channels = await live({
                     'itv/get_genres': many(3),
