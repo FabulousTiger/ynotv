@@ -69,6 +69,15 @@ fn rows_with_id<T>(rows: Vec<T>, id_of: impl Fn(&T) -> &serde_json::Value) -> Re
     Ok((usable, incomplete))
 }
 
+/// The IDs that keep their stored row: those of the parsed titles, and of the titles `skipped` for
+/// having no name or artwork, which the provider does list. Skipped ones alone are no usable list.
+fn listed_ids(mut parsed: Vec<String>, skipped: Vec<String>) -> Vec<String> {
+    if !parsed.is_empty() {
+        parsed.extend(skipped);
+    }
+    parsed
+}
+
 // ============================================================================
 // Sync Xtream (Live)
 // ============================================================================
@@ -442,8 +451,8 @@ pub(crate) fn extract_m3u_attr(text: &str, keys: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        create_m3u_category_id, extract_m3u_attr, read_local_playlist_file, rows_with_id,
-        XtreamCategory, XtreamSeriesStream, XtreamStream, XtreamVodStream,
+        create_m3u_category_id, extract_m3u_attr, listed_ids, read_local_playlist_file,
+        rows_with_id, XtreamCategory, XtreamSeriesStream, XtreamStream, XtreamVodStream,
     };
 
     fn ids_of<T: serde::de::DeserializeOwned>(
@@ -481,6 +490,14 @@ mod tests {
                 assert!(result.is_err(), "{raw}: {result:?}");
             }
         }
+    }
+
+    #[test]
+    fn titles_skipped_for_having_no_name_or_artwork_still_count_as_listed() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        assert_eq!(listed_ids(ids(&["s_1"]), ids(&["s_2"])), ["s_1", "s_2"]);
+        // Nothing usable at all: an empty list, which the caller refuses to prune with
+        assert!(listed_ids(vec![], ids(&["s_2"])).is_empty());
     }
 
     #[test]
@@ -1194,6 +1211,7 @@ pub async fn sync_xtream_vod_movies(
     use crate::db_bulk_ops::BulkMovie;
 
     let mut bulk_movies = Vec::with_capacity(xtream_streams.len());
+    let mut skipped_ids = Vec::new();
     for (stream_id_str, stream) in xtream_streams {
         let category_ids_json = extract_xtream_category_ids(
             &stream.category_id,
@@ -1215,6 +1233,7 @@ pub async fn sync_xtream_vod_movies(
         if final_name.is_empty() {
             let has_icon = stream.stream_icon.as_ref().map(|i| is_valid_stream_icon(i)).unwrap_or(false);
             if !has_icon {
+                skipped_ids.push(format!("{}_{}", source_id, stream_id_str));
                 continue;
             } else {
                 final_name = format!("Untitled Movie ({})", stream_id_str);
@@ -1274,6 +1293,7 @@ pub async fn sync_xtream_vod_movies(
     for b in &bulk_movies {
         parsed_content_ids.push(b.stream_id.clone());
     }
+    let parsed_content_ids = listed_ids(parsed_content_ids, skipped_ids);
     
     let result_content = db_bulk_ops::bulk_upsert_movies(&state.db, bulk_movies).map_err(|e| e.to_string())?;
 
@@ -1390,6 +1410,7 @@ pub async fn sync_xtream_vod_series(
     use crate::db_bulk_ops::BulkSeries;
 
     let mut bulk_series = Vec::with_capacity(xtream_streams.len());
+    let mut skipped_ids = Vec::new();
     for (series_id_str, stream) in xtream_streams {
         let category_ids_json = extract_xtream_category_ids(
             &stream.category_id,
@@ -1415,6 +1436,7 @@ pub async fn sync_xtream_vod_series(
             }).unwrap_or(false);
 
             if !has_cover {
+                skipped_ids.push(format!("{}_{}", source_id, series_id_str));
                 continue;
             } else {
                 final_name = format!("Untitled Series ({})", series_id_str);
@@ -1480,6 +1502,7 @@ pub async fn sync_xtream_vod_series(
     for b in &bulk_series {
         parsed_content_ids.push(b.series_id.clone());
     }
+    let parsed_content_ids = listed_ids(parsed_content_ids, skipped_ids);
     
     let result_content = db_bulk_ops::bulk_upsert_series(&state.db, bulk_series).map_err(|e| e.to_string())?;
 
