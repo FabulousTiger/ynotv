@@ -577,6 +577,18 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(metaUpdates).toEqual([{ source_id: 'src', error: expect.any(String) }]);
   });
 
+  it.each([true, false])('a wrong password is named as such and preserves counts (native %s)', async isNative => {
+    (window as any).__TAURI__ = isNative ? {} : undefined;
+    raw.replies = rows;
+    vi.stubGlobal('fetch', async () => ({ status: 200, ok: true, json: async () => ({ user_info: { auth: 0 } }) }));
+    const before = structuredClone(tables);
+    const result = await syncSource(source('xtream'));
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/authentication/i);
+    expect(tables).toEqual(before);
+    expect(metaUpdates).toEqual([{ source_id: 'src', error: result.error }]);
+  });
+
   it('mixed VOD lists keep their valid rows and delete nothing', async () => {
     raw.replies = {
       ...rows,

@@ -2821,8 +2821,8 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       const connTest = await client.testConnection();
       if (!connTest.success) {
         debugLog(`Connection test failed: ${connTest.error}`, 'sync');
-        if (connTest.receivedReply) throw new EmptyProviderReplyError();
-        throw new Error(translateNativeError(connTest.error) || i18n.t('common:connectionFailed'));
+        const failure = new Error(translateNativeError(connTest.error) || i18n.t('common:connectionFailed'));
+        throw Object.assign(failure, connTest.receivedReply && { receivedReply: true });
       }
       debugLog('Connection test passed', 'sync');
 
