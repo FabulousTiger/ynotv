@@ -3639,9 +3639,9 @@ export async function syncVodMovies(
       dbEvents.notify('vodMovies', 'add');
       dbEvents.notify('vodCategories', 'add');
 
-      return { 
-        count: result.content.inserted + result.content.updated, 
-        categoryCount: result.categories.inserted + result.categories.updated 
+      return {
+        count: existingMovies.length - staleMovieIds.length,
+        categoryCount: existingCategories.length - staleCategoryIds.length,
       };
 
     } catch (err) {
@@ -3817,7 +3817,9 @@ export async function syncVodMovies(
     console.error('[Sync] Failed to restore VOD movie customizations:', err);
   }
 
-  return { count: storedMovies.length, categoryCount: vodCategories.length };
+  // Rows an incomplete list leaves out are still there
+  const count = await db.vodMovies.where('source_id').equals(source.id).count();
+  return { count, categoryCount: vodCategories.length };
 }
 
 // Sync VOD series for a single source (Xtream or Stalker)
@@ -3875,9 +3877,9 @@ export async function syncVodSeries(
       dbEvents.notify('vodSeries', 'add');
       dbEvents.notify('vodCategories', 'add');
 
-      return { 
-        count: result.content.inserted + result.content.updated, 
-        categoryCount: result.categories.inserted + result.categories.updated 
+      return {
+        count: existingSeries.length - staleSeriesIds.length,
+        categoryCount: existingCategories.length - staleCategoryIds.length,
       };
 
     } catch (err) {
@@ -4064,7 +4066,9 @@ export async function syncVodSeries(
     console.error('[Sync] Failed to restore VOD series customizations:', err);
   }
 
-  return { count: storedSeries.length, categoryCount: vodCategories.length };
+  // Rows an incomplete list leaves out are still there
+  const count = await db.vodSeries.where('source_id').equals(source.id).count();
+  return { count, categoryCount: vodCategories.length };
 }
 
 // Sync episodes for a specific series (on-demand when user views series details)

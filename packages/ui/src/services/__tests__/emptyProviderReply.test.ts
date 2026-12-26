@@ -508,6 +508,8 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(ids('vodMovies', 'stream_id')).toEqual(['src_1', 'src_2', 'src_3']);
     expect(ids('vodSeries', 'series_id')).toEqual(['src_1', 'src_2', 'src_3']);
     expect(ids('vodCategories', 'category_id')).toEqual(['src_series_1', 'src_series_2', 'src_vod_1', 'src_vod_2']);
+    expect(result).toMatchObject({ movieCount: 3, seriesCount: 3, movieCategoryCount: 2, seriesCategoryCount: 2 });
+    expect(metaUpdates[0]).toMatchObject({ vod_movie_count: 3, vod_series_count: 3 });
   });
 
   it.each(['get_live_categories', 'get_live_streams'])('%s: writes and deletes nothing', async (action) => {
@@ -589,8 +591,8 @@ describe('native Xtream lists that dropped rows', () => {
     reply.categories = ['a'];
     native.extra = { content_incomplete: true, categories_incomplete: true };
     // One at a time: two mocked dynamic imports at once can give the second one the unmocked module
-    await syncVodMovies(source('xtream'));
-    await syncVodSeries(source('xtream'));
+    expect(await syncVodMovies(source('xtream'))).toEqual({ count: 2, categoryCount: 2 });
+    expect(await syncVodSeries(source('xtream'))).toEqual({ count: 2, categoryCount: 2 });
     expect(tables.vodMovies).toHaveLength(2);
     expect(tables.vodSeries).toHaveLength(2);
     expect(tables.vodCategories).toHaveLength(4);
