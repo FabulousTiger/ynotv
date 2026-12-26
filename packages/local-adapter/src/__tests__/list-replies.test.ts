@@ -49,6 +49,13 @@ describe.each([
         expect(await idsOf(data)).toEqual([`${prefix}1`, `${prefix}2`]);
     });
 
+    it('prefers a named duplicate after a blank row', async () => {
+        const rows = await clientFor([{ ...row(1), name: '', category_name: ' ' }, row('1')])[method]();
+        expect((rows as any[]).map(r => r[mappedId])).toEqual([`${prefix}1`]);
+        expect(rows.skippedIds).toBeUndefined();
+        expect(rows.incomplete).toBeUndefined();
+    });
+
     it('rejects a list of only nameless rows', async () => {
         await expect(idsOf([{ [rawId]: 1 }])).rejects.toThrow('Unexpected reply');
     });

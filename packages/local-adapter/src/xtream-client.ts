@@ -347,12 +347,14 @@ export class XtreamClient {
     const rows = keys.length > 0 && keys.every(key => /^\d+$/.test(key))
       ? (Object.values(data) as T[])
       : this.ensureArray<T>(data);
-    const usable = usableRows(rows, idField);
-    if (idField === 'id') return usable;
+    if (idField === 'id') return usableRows(rows, idField);
     const hasName = (row: any) => {
+      if (!row) return false;
       const name = idField === 'category_id' ? row.category_name : nameOf(row);
       return typeof name === 'string' && !!name.trim();
     };
+    // Stable ordering keeps the first named copy and the provider order of named rows.
+    const usable = usableRows(rows.slice().sort((a, b) => Number(hasName(b)) - Number(hasName(a))), idField);
     const named = usable.filter(hasName);
     if (usable.length > 0 && named.length === 0) throw new Error(`${UNEXPECTED_REPLY}: no entry has a name`);
     const skippedIds = usable.filter(row => !hasName(row)).map(row => String(row[idField]));
