@@ -694,6 +694,17 @@ describe('Stalker replies, parsed by the real client', () => {
     expect(tables.channels).toHaveLength(2);
   });
 
+  it('refreshes lazy categories after titles are cached', async () => {
+    tables.vodMovies = [{ source_id: 'src', stream_id: 'm' }];
+    tables.vodSeries = [{ source_id: 'src', series_id: 's' }];
+    for (let i = 0; i < 2; i++) {
+      expect(await syncVodForSource(source('stalker'))).toMatchObject({
+        movieCategoryCount: 1, seriesCategoryCount: 1, movieCount: 1, seriesCount: 1,
+      });
+      expect(tables.vodCategories).toHaveLength(2);
+    }
+  });
+
   it('still removes what whole lists no longer have', async () => {
     expect((await syncSource(source('stalker'))).success).toBe(true);
     expect((await syncVodForSource(source('stalker'))).success).toBe(true);

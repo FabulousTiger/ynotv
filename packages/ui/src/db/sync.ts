@@ -3639,7 +3639,7 @@ export async function syncVodMovies(
     { items: lazy ? categories.length : movies.length, categories: categories.length },
     { items: existingCount, categories: existingCategories.length }
   );
-  if (movies.length === 0 && existingCount > 0) {
+  if (!lazy && movies.length === 0 && existingCount > 0) {
     console.warn('[VOD Movies] Fetch returned empty but we have existing data, keeping it');
     return { count: existingCount, categoryCount: 0, skipped: true };
   }
@@ -3879,7 +3879,7 @@ export async function syncVodSeries(
     { items: lazy ? categories.length : series.length, categories: categories.length },
     { items: existingCount, categories: existingSeriesCategories.length }
   );
-  if (series.length === 0 && existingCount > 0) {
+  if (!lazy && series.length === 0 && existingCount > 0) {
     console.warn('[VOD Series] Fetch returned empty but we have existing data, keeping it');
     return { count: existingCount, categoryCount: 0, skipped: true };
   }
