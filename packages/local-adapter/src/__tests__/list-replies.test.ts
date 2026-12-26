@@ -17,6 +17,19 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
+it.each([
+    ['getVodStreams', 'stream_id'],
+    ['getSeries', 'series_id'],
+] as const)('XtreamClient.%s uses the title of a row without a name', async (method, id) => {
+    const rows = await clientFor([
+        { [id]: 1, name: null, title: 'Dune', category_id: '1' },
+        { [id]: 2, name: '', title: 'Alien', category_id: '1' },
+        { [id]: 3, name: 'Heat (1995)', title: 'Heat', category_id: '1' },
+    ])[method]();
+    expect(rows.map((row) => row.name)).toEqual(['Dune', 'Alien', 'Heat (1995)']);
+    expect((rows as any).skippedIds).toBeUndefined();
+});
+
 describe.each([
     ['getLiveCategories', 'category_id', 'category_id', 'src_'],
     ['getLiveStreams', 'stream_id', 'stream_id', 'src_'],

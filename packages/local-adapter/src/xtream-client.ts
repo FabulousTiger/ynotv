@@ -342,7 +342,7 @@ export class XtreamClient {
   }
 
   /** The usable rows of a list reply: an array, an object keyed by index, or one bare row. */
-  private parseRows<T>(data: any, idField: keyof T & string): ListReply<T> {
+  private parseRows<T>(data: any, idField: keyof T & string, nameOf = (row: any): unknown => row.name): ListReply<T> {
     const keys = data && typeof data === 'object' && !Array.isArray(data) ? Object.keys(data) : [];
     const rows = keys.length > 0 && keys.every(key => /^\d+$/.test(key))
       ? (Object.values(data) as T[])
@@ -350,7 +350,7 @@ export class XtreamClient {
     const usable = usableRows(rows, idField);
     if (idField === 'id') return usable;
     const hasName = (row: any) => {
-      const name = idField === 'category_id' ? row.category_name : row.name;
+      const name = idField === 'category_id' ? row.category_name : nameOf(row);
       return typeof name === 'string' && !!name.trim();
     };
     const named = usable.filter(hasName);
@@ -432,11 +432,11 @@ export class XtreamClient {
     }
 
     const rawData = await this.fetchJson<any>(url);
-    const data = this.parseRows<XtreamVodStream>(rawData, 'stream_id');
+    const data = this.parseRows<XtreamVodStream>(rawData, 'stream_id', nameOrTitle);
 
     return this.withMarks(data.map(vod => ({
       stream_id: `${this.sourceId}_${vod.stream_id}`,
-      name: vod.name,
+      name: nameOrTitle(vod),
       title: vod.title,
       container_extension: vod.container_extension || undefined,
       year: vod.year,
@@ -515,11 +515,11 @@ export class XtreamClient {
     }
 
     const rawData = await this.fetchJson<any>(url);
-    const data = this.parseRows<XtreamSeries>(rawData, 'series_id');
+    const data = this.parseRows<XtreamSeries>(rawData, 'series_id', nameOrTitle);
 
     return this.withMarks(data.map(series => ({
       series_id: `${this.sourceId}_${series.series_id}`,
-      name: series.name,
+      name: nameOrTitle(series),
       title: series.title,
       year: series.year,
       cover: series.cover || '',
@@ -682,6 +682,11 @@ interface XtreamStream {
   category_id: string;
   tv_archive: number;
   direct_source: string;
+}
+
+/** Some panels name a movie or series only in `title`; the native sync accepts that too. */
+function nameOrTitle(row: { name: string; title?: string }): string {
+  return typeof row.name === 'string' && row.name.trim() ? row.name : row.title ?? row.name;
 }
 
 interface XtreamVodStream {
