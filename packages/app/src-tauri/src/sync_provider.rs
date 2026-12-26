@@ -539,6 +539,48 @@ mod tests {
     }
 
     #[test]
+    fn named_row_wins_when_a_nameless_duplicate_comes_first() {
+        let input = vec![serde_json::json!({"id": 1}), serde_json::json!({"id": "1", "name": "A"})];
+        let (rows, incomplete) = rows_with_id(input, |r| &r["id"], |r| r["name"].is_string()).unwrap();
+        assert!(!incomplete);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1["name"], "A");
+    }
+
+    #[test]
+    fn scheme_case_preserves_playback_and_stream_id() {
+        let parse = |scheme: &str| {
+            let body = format!("#EXTINF:-1,B\n{scheme}://host/B");
+            super::parse_m3u("s", &body).unwrap().channels.pop().unwrap()
+        };
+        let upper = parse("HTTPS");
+        assert_eq!(upper.stream_id, parse("https").stream_id);
+        assert_eq!(upper.direct_url.as_deref(), Some("https://host/B"));
+    }
+
+    #[test]
+    fn shared_id_refresh_requires_an_unambiguous_primary() {
+        let a = "#EXTINF:-1 tvg-id=\"a\",A\n";
+        let b = "#EXTINF:-1 tvg-id=\"a\",B\n";
+        let old = super::parse_m3u("s", &format!("{a}http://x/a\n{b}http://x/b")).unwrap();
+        let stored = old.channels.into_iter().map(|c|
+            (c.stream_id, (c.epg_channel_id.unwrap(), c.direct_url, c.name))).collect();
+        let refresh = |body: String| {
+            let mut parsed = super::parse_m3u("s", &body).unwrap();
+            assert!(parsed.incomplete);
+            super::filter_partial_m3u("s", &mut parsed.channels, &parsed.missing_ids, parsed.unmatched, &stored);
+            parsed.channels.into_iter().find(|c| c.stream_id == "s_a").and_then(|c| c.direct_url)
+        };
+        for url in ["http://x/b", "http://unknown"] {
+            assert_eq!(refresh(format!("{a}{b}{url}")), None);
+        }
+        let rotated = format!("{a}http://new/a\n{b}http://new/b");
+        assert_eq!(refresh(format!("#EXTINF:-1,== UK ==\n{rotated}")).as_deref(), Some("http://new/a"));
+        assert_eq!(refresh(format!("#EXTINF:broken\n{rotated}")), None);
+        assert_eq!(refresh(format!("{rotated}\nhttp://orphan")), None);
+    }
+
+    #[test]
     fn xtream_lists_without_any_usable_id_are_an_error() {
         for raw in [r#""""#, r#"" ""#, "null", "true", "{}", "[]", "missing"] {
             for result in ids_of_every_list(&[raw]) {
@@ -981,20 +1023,76 @@ pub async fn sync_m3u_source(
         msg
     })?;
 
+    let ParsedM3u {
+        channels: mut bulk_channels, categories: bulk_categories, epg_url,
+        incomplete, missing_ids, unmatched,
+    } = parse_m3u(&source_id, &content)?;
+    let mut parsed_category_ids = Vec::with_capacity(bulk_categories.len());
+    for b in &bulk_categories {
+        parsed_category_ids.push(b.category_id.clone());
+    }
+    let result_cats = db_bulk_ops::bulk_upsert_categories(&state.db, bulk_categories).map_err(|e| e.to_string())?;
+
+    let mut parsed_channel_ids = Vec::with_capacity(bulk_channels.len());
+    for b in &bulk_channels {
+        parsed_channel_ids.push(b.stream_id.clone());
+    }
+    if incomplete {
+        let conn = state.db.get_conn().map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare("SELECT stream_id, epg_channel_id, direct_url, name FROM channels WHERE source_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let mut stored = HashMap::new();
+        let rows = stmt.query_map([&source_id], |r| Ok((r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get::<_, Option<String>>(2)?, r.get::<_, String>(3)?)))
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (key, id, url, name) = row.map_err(|e| e.to_string())?;
+            stored.insert(key, (id, url, name));
+        }
+        filter_partial_m3u(&source_id, &mut bulk_channels, &missing_ids, unmatched, &stored);
+    }
+    let result_chans = db_bulk_ops::bulk_upsert_channels(&state.db, bulk_channels).map_err(|e| e.to_string())?;
+
+    info!("[M3U Sync] Competed successfully: {} categories, {} channels", result_cats.inserted + result_cats.updated, result_chans.inserted + result_chans.updated);
+
+    Ok(M3uSyncResult {
+        categories: result_cats,
+        channels: result_chans,
+        epg_url,
+        parsed_channel_ids,
+        parsed_category_ids,
+        channels_incomplete: incomplete,
+        categories_incomplete: incomplete,
+    })
+}
+
+struct ParsedM3u {
+    channels: Vec<BulkChannel>,
+    categories: Vec<BulkCategory>,
+    epg_url: Option<String>,
+    incomplete: bool,
+    missing_ids: HashSet<String>,
+    unmatched: bool,
+}
+
+fn m3u_base(source_id: &str, id: &str) -> String {
+    format!("{}_{}", source_id, id.replace(
+        |c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_' | '-'), "_"))
+}
+
+fn parse_m3u(source_id: &str, content: &str) -> Result<ParsedM3u, String> {
     let mut bulk_channels = Vec::new();
     let mut bulk_categories = Vec::new();
     let mut categories_map = HashMap::new();
     let mut seen_ids = HashSet::new();
 
     let mut current_extinf: Option<String> = None;
-    let base = |id: &str| format!("{}_{}", source_id, id.replace(
-        |c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_' | '-'), "_"));
     let mut missing_ids = HashSet::new();
     let mut unmatched = false;
     let mut missing = |header: &str| {
         let id = extract_m3u_attr(header, &["tvg-id"]);
         if !id.is_empty() {
-            missing_ids.insert(base(&id));
+            missing_ids.insert(m3u_base(source_id, &id));
         }
         id.is_empty()
     };
@@ -1102,11 +1200,11 @@ pub async fn sync_m3u_source(
                 };
 
                 let id_url = format!("{}://{}", scheme.to_ascii_lowercase(), rest);
-                let stream_id = generate_stable_stream_id(&source_id, &tvg_id, &id_url, &mut seen_ids);
+                let stream_id = generate_stable_stream_id(source_id, &tvg_id, &id_url, &mut seen_ids);
 
                 let mut category_ids = Vec::new();
                 let category_name = if group_title.is_empty() { "Uncategorized".to_string() } else { group_title.clone() };
-                let category_id = create_m3u_category_id(&source_id, &category_name);
+                let category_id = create_m3u_category_id(source_id, &category_name);
                 category_ids.push(category_id.clone());
 
                 if !categories_map.contains_key(&category_id) {
@@ -1115,7 +1213,7 @@ pub async fn sync_m3u_source(
                     bulk_categories.push(BulkCategory {
                         category_id,
                         category_name,
-                        source_id: source_id.clone(),
+                        source_id: source_id.to_owned(),
                         parent_id: None,
                         enabled: None,
                         display_order: Some(display_order),
@@ -1128,7 +1226,7 @@ pub async fn sync_m3u_source(
                 let xtream_stream_id = extract_xtream_stream_id(line);
                 bulk_channels.push(BulkChannel {
                     stream_id,
-                    source_id: source_id.clone(),
+                    source_id: source_id.to_owned(),
                     category_ids: if category_ids.is_empty() { Some("[]".to_string()) } else { Some(format!("[\"{}\"]", category_ids[0])) },
                     name: if !display_name.is_empty() { display_name } else { tvg_name.clone() },
                     channel_num: tvg_chno,
@@ -1170,63 +1268,40 @@ pub async fn sync_m3u_source(
         return Err("Unexpected reply from the provider: no complete M3U entry".into());
     }
 
-    let mut parsed_category_ids = Vec::with_capacity(bulk_categories.len());
-    for b in &bulk_categories {
-        parsed_category_ids.push(b.category_id.clone());
-    }
-    let result_cats = db_bulk_ops::bulk_upsert_categories(&state.db, bulk_categories).map_err(|e| e.to_string())?;
-    
-    let mut parsed_channel_ids = Vec::with_capacity(bulk_channels.len());
-    for b in &bulk_channels {
-        parsed_channel_ids.push(b.stream_id.clone());
-    }
-    if incomplete {
-        let mut previous = HashSet::new();
-        let current: HashSet<_> = bulk_channels.iter().filter_map(|ch| {
-            let id = ch.epg_channel_id.as_deref()?;
-            (!id.is_empty() && ch.stream_id != base(id)).then(|| base(id))
-        }).collect();
-        let conn = state.db.get_conn().map_err(|e| e.to_string())?;
-        let mut stmt = conn.prepare("SELECT stream_id, epg_channel_id, direct_url, name FROM channels WHERE source_id = ?1")
-            .map_err(|e| e.to_string())?;
-        let mut stored = HashMap::new();
-        let rows = stmt.query_map([&source_id], |r| Ok((r.get::<_, String>(0)?,
-            r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get::<_, Option<String>>(2)?, r.get::<_, String>(3)?)))
-            .map_err(|e| e.to_string())?;
-        for row in rows {
-            let (key, id, url, name) = row.map_err(|e| e.to_string())?;
-            if !id.is_empty() && key != base(&id) {
-                previous.insert(base(&id));
-            }
-            stored.insert(key, (id, url, name));
-        }
-        let saved_urls: HashSet<_> = stored.values().filter_map(|(_, url, _)| url.as_ref()).collect();
-        bulk_channels.retain(|ch| {
-            let Some((old_id, url, name)) = stored.get(&ch.stream_id) else { return true };
-            let id = ch.epg_channel_id.as_deref().unwrap_or_default();
-            let safe = if current.contains(&ch.stream_id) {
-                !unmatched && *name == ch.name
-            } else {
-                !previous.contains(&ch.stream_id)
-            };
-            *url == ch.direct_url || (!id.is_empty() && ch.stream_id == base(id)
-                && safe && !missing_ids.contains(&ch.stream_id) && (old_id.is_empty() || old_id == id)
-                && !ch.direct_url.as_ref().is_some_and(|u| saved_urls.contains(u)))
-        });
-    }
-    let result_chans = db_bulk_ops::bulk_upsert_channels(&state.db, bulk_channels).map_err(|e| e.to_string())?;
-
-    info!("[M3U Sync] Competed successfully: {} categories, {} channels", result_cats.inserted + result_cats.updated, result_chans.inserted + result_chans.updated);
-
-    Ok(M3uSyncResult {
-        categories: result_cats,
-        channels: result_chans,
-        epg_url,
-        parsed_channel_ids,
-        parsed_category_ids,
-        channels_incomplete: incomplete,
-        categories_incomplete: incomplete,
+    Ok(ParsedM3u {
+        channels: bulk_channels, categories: bulk_categories, epg_url,
+        incomplete, missing_ids, unmatched,
     })
+}
+
+fn filter_partial_m3u(
+    source_id: &str,
+    bulk_channels: &mut Vec<BulkChannel>,
+    missing_ids: &HashSet<String>,
+    unmatched: bool,
+    stored: &HashMap<String, (String, Option<String>, String)>,
+) {
+    let base = |id: &str| m3u_base(source_id, id);
+    let previous: HashSet<_> = stored.iter().filter_map(|(key, (id, _, _))| {
+        (!id.is_empty() && *key != base(id)).then(|| base(id))
+    }).collect();
+    let current: HashSet<_> = bulk_channels.iter().filter_map(|ch| {
+        let id = ch.epg_channel_id.as_deref()?;
+        (!id.is_empty() && ch.stream_id != base(id)).then(|| base(id))
+    }).collect();
+    let saved_urls: HashSet<_> = stored.values().filter_map(|(_, url, _)| url.as_ref()).collect();
+    bulk_channels.retain(|ch| {
+        let Some((old_id, url, name)) = stored.get(&ch.stream_id) else { return true };
+        let id = ch.epg_channel_id.as_deref().unwrap_or_default();
+        let safe = if current.contains(&ch.stream_id) {
+            !unmatched && *name == ch.name
+        } else {
+            !previous.contains(&ch.stream_id)
+        };
+        *url == ch.direct_url || (!id.is_empty() && ch.stream_id == base(id)
+            && safe && !missing_ids.contains(&ch.stream_id) && (old_id.is_empty() || old_id == id)
+            && !ch.direct_url.as_ref().is_some_and(|u| saved_urls.contains(u)))
+    });
 }
 
 // ============================================================================
