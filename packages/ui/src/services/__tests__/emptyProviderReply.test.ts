@@ -671,6 +671,19 @@ describe('M3U playlists, parsed by the real parser', () => {
     }
   });
 
+  it('preserves favourites and URL hashes across scheme case changes', async () => {
+    const refresh = async (scheme: string) => {
+      raw.m3u = `#EXTM3U\n${entry('a')}#EXTINF:-1,B\n${scheme}://host/B\n`;
+      expect((await syncSource(source('m3u'))).success).toBe(true);
+    };
+    await refresh('https');
+    const b = tables.channels.find(r => r.name === 'B')!;
+    b.is_favorite = 1;
+    await refresh('HTTPS');
+    expect(tables.channels.find(r => r.stream_id === b.stream_id))
+      .toMatchObject({ direct_url: 'HTTPS://host/B', is_favorite: 1 });
+  });
+
   it('prunes normally when the only oddity is a URL the app cannot play', async () => {
     raw.m3u = `#EXTM3U\n${entry('a')}${entry('multicast', 'udp://@239.0.0.1:1')}${entry('b')}`;
     expect((await syncSource(source('m3u'))).success).toBe(true);

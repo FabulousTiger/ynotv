@@ -1015,7 +1015,8 @@ pub async fn sync_m3u_source(
         }
 
         if let Some(extinf) = current_extinf.take() {
-            if line.starts_with("http://") || line.starts_with("https://") || line.starts_with("rtmp://") {
+            if let Some((scheme, rest)) = line.split_once("://").filter(|(scheme, _)|
+                ["http", "https", "rtmp"].iter().any(|s| scheme.eq_ignore_ascii_case(s))) {
                 channel_counter += 1;
 
                 let duration_str = extinf[8..].split_whitespace().next().unwrap_or("-1").replace(",", "");
@@ -1057,7 +1058,8 @@ pub async fn sync_m3u_source(
                     format!("Channel {}", channel_counter)
                 };
 
-                let stream_id = generate_stable_stream_id(&source_id, &tvg_id, line, &mut seen_ids);
+                let id_url = format!("{}://{}", scheme.to_ascii_lowercase(), rest);
+                let stream_id = generate_stable_stream_id(&source_id, &tvg_id, &id_url, &mut seen_ids);
 
                 let mut category_ids = Vec::new();
                 let category_name = if group_title.is_empty() { "Uncategorized".to_string() } else { group_title.clone() };

@@ -240,14 +240,14 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
     }
 
     // This should be a URL - create channel if we have metadata
-    if (currentMetadata && (line.startsWith('http://') || line.startsWith('https://') || line.startsWith('rtmp://'))) {
+    if (currentMetadata && /^(?:https?|rtmp):\/\//i.test(line)) {
       channelCounter++;
 
       // Generate stable stream_id that persists across re-syncs
       const streamId = generateStableStreamId(
         sourceId,
         currentMetadata.tvgId,
-        line,
+        line.replace(/^[a-z]+/i, scheme => scheme.toLowerCase()),
         seenStreamIds
       );
 
