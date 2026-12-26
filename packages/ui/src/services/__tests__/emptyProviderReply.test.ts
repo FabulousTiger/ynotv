@@ -2,7 +2,7 @@
 // favourites, aliases and order live on the channel and category rows.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { tables, fakeDb, reply, raw, native, metaUpdates, invokeMock, clientErrors } = vi.hoisted(() => {
+const { tables, fakeDb, prefs, reply, raw, native, metaUpdates, invokeMock, clientErrors } = vi.hoisted(() => {
   type Row = Record<string, any>;
   const tables: Record<string, Row[]> = {
     channels: [], categories: [], vodCategories: [], vodMovies: [], vodSeries: [], vodEpisodes: [], sourcesMeta: [],
@@ -44,11 +44,13 @@ const { tables, fakeDb, reply, raw, native, metaUpdates, invokeMock, clientError
     checkpoint: async () => {},
   };
   for (const name of Object.keys(tables)) fakeDb[name] = table(name);
+  const prefs = new Map<string, Row>();
+  fakeDb.prefs = { get: async (key: string) => prefs.get(key), put: async (row: Row) => { prefs.set(row.key, row); } };
 
   /** What the provider answers, whichever client asks. */
   const reply: { items: string[]; categories: string[] } = { items: [], categories: [] };
   /** Raw answers per API action: when set, the real Xtream and Stalker clients parse them. */
-  const raw: { replies: Record<string, unknown> | null } = { replies: null };
+  const raw: { replies: Record<string, unknown> | null; m3u?: string } = { replies: null };
   /** What the native sync adds to its result, or the error it gives. */
   const native: { extra: Record<string, unknown>; error?: string } = { extra: {} };
   /** Base URLs that cannot be reached at all. */
@@ -80,11 +82,12 @@ const { tables, fakeDb, reply, raw, native, metaUpdates, invokeMock, clientError
       case 'bulk_upsert_series': put('vodSeries', args.series); return result;
       case 'bulk_delete_channels': await fakeDb.channels.bulkDelete(args.streamIds); return args.streamIds.length;
       case 'bulk_delete_categories': await fakeDb.categories.bulkDelete(args.categoryIds); return args.categoryIds.length;
+      case 'read_local_playlist_file': return raw.m3u;
       case 'update_source_meta': metaUpdates.push(args.meta); return undefined;
       default: return [];
     }
   };
-  return { tables, fakeDb, reply, raw, native, metaUpdates, invokeMock, clientErrors };
+  return { tables, fakeDb, prefs, reply, raw, native, metaUpdates, invokeMock, clientErrors };
 });
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
@@ -95,6 +98,7 @@ vi.mock('@ynotv/local-adapter', async () => {
   const actual = {
     ...await import('../../../../local-adapter/src/xtream-client'),
     ...await import('../../../../local-adapter/src/stalker-client'),
+    ...await import('../../../../local-adapter/src/m3u-parser'),
   };
   const channels = () => reply.items.map((id) => ({ stream_id: id, source_id: 'src', name: id, category_ids: [] }));
   const categories = () => reply.categories.map((id) => ({ category_id: id, source_id: 'src', category_name: id }));
@@ -120,7 +124,10 @@ vi.mock('@ynotv/local-adapter', async () => {
     }];
   }
   return {
-    fetchAndParseM3U: async () => ({ channels: channels(), categories: categories() }),
+    parseM3U: actual.parseM3U,
+    extractXtreamStreamId: actual.extractXtreamStreamId,
+    fetchAndParseM3U: async (url: string, sourceId: string) => raw.m3u === undefined
+      ? { channels: channels(), categories: categories() } : actual.fetchAndParseM3U(url, sourceId),
     XtreamClient: class {
       constructor(config: any, sourceId: string) {
         return raw.replies ? new actual.XtreamClient(config, sourceId) : new Client(config);
@@ -134,7 +141,7 @@ vi.mock('@ynotv/local-adapter', async () => {
   };
 });
 
-import { syncSeriesEpisodes, syncSource, syncVodForSource, syncVodMovies, syncVodSeries } from '../../db/sync';
+import { enrichM3uWithXtreamCatchup, syncSeriesEpisodes, syncSource, syncVodForSource, syncVodMovies, syncVodSeries } from '../../db/sync';
 
 const source = (type: string, over: Record<string, unknown> = {}) => ({
   id: 'src', name: 'Provider', type, url: 'http://main', enabled: true, user_agent: 'test',
@@ -149,6 +156,8 @@ beforeEach(() => {
   metaUpdates.length = 0;
   clientErrors.clear();
   raw.replies = null;
+  raw.m3u = undefined;
+  prefs.clear();
   native.extra = {};
   native.error = undefined;
   reply.items = [];
@@ -584,6 +593,65 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     expect(result.success).toBe(false);
     expect(part()).toEqual(before);
     expect(stamped('vod_last_synced')).toBe(false);
+  });
+});
+
+describe('M3U playlists, parsed by the real parser', () => {
+  const entry = (id: string, url = `http://x/${id}`) => `#EXTINF:-1 tvg-id="${id}" group-title="${id}",${id}\n${url}\n`;
+  beforeEach(() => {
+    (window as any).__TAURI__ = undefined;
+    vi.stubGlobal('fetch', async () => new Response(raw.m3u));
+    tables.channels = ['a', 'gone'].map((id) => ({ stream_id: `src_${id}`, source_id: 'src', name: id, is_favorite: 1 }));
+    tables.categories = ['a', 'gone'].map((id) => ({ category_id: `src_${id}`, source_id: 'src', category_name: id, display_order: 4 }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('prunes normally when the only oddity is a URL the app cannot play', async () => {
+    raw.m3u = `#EXTM3U\n${entry('a')}${entry('multicast', 'udp://@239.0.0.1:1')}${entry('b')}`;
+    expect((await syncSource(source('m3u'))).success).toBe(true);
+    expect(ids('channels', 'stream_id')).toEqual(['src_a', 'src_b']);
+    expect(ids('categories', 'category_id')).toEqual(['src_a', 'src_b']);
+  });
+
+  it.each([
+    ['a heading', `#EXTINF:-1,== UK ==\n${entry('a')}${entry('multicast', 'udp://@239.0.0.1:1')}${entry('b')}`],
+    ['a cut-off end', `${entry('a')}${entry('b')}#EXTINF:-1 tvg-id="gone",go`],
+  ])('stores the valid channels and deletes nothing with %s', async (_name, m3u) => {
+    raw.m3u = `#EXTM3U\n${m3u}`;
+    expect((await syncSource(source('m3u'))).success).toBe(true);
+    expect(ids('channels', 'stream_id')).toEqual(['src_a', 'src_b', 'src_gone']);
+    expect(ids('categories', 'category_id')).toEqual(['src_a', 'src_b', 'src_gone']);
+  });
+
+  it.each([true, false])('reports a playlist cut off before its first channel (source has data: %s)', async (seeded) => {
+    if (!seeded) tables.channels = tables.categories = [];
+    raw.m3u = '#EXTM3U\n#EXTINF:-1 tvg-id="a",a';
+    const before = structuredClone(tables);
+    expect((await syncSource(source('m3u'))).success).toBe(false);
+    expect(tables).toEqual(before);
+    expect(stamped('last_synced')).toBe(false);
+  });
+
+  it('a local file replaces the kept copy only when it is whole', async () => {
+    (window as any).__TAURI__ = {};
+    const local = source('m3u', { url: 'file:/tmp/list.m3u' });
+    const whole = raw.m3u = `#EXTM3U\n${entry('a')}${entry('gone')}`;
+    await syncSource(local);
+    expect([...prefs.values()].map((r) => r.value)).toEqual([whole]);
+    raw.m3u = `#EXTM3U\n${entry('a')}#EXTINF:-1 tvg-id="gone",go`;
+    expect((await syncSource(local)).success).toBe(true);
+    expect([...prefs.values()].map((r) => r.value)).toEqual([whole]);
+    expect(ids('channels', 'stream_id')).toEqual(['src_a', 'src_gone']);
+  });
+
+  it('adding catch-up data keeps the incomplete mark', async () => {
+    raw.replies = {};
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify([{ stream_id: 1, name: 'a', category_id: '1', tv_archive: 1 }])));
+    const channels = Object.assign([{ stream_id: 'src_a', name: 'a', direct_url: 'http://x/a' }], { incomplete: true }) as any;
+    const enriched = await enrichM3uWithXtreamCatchup(
+      source('m3u', { xtream_catchup: { url: 'http://xc', username: 'u', password: 'p' } }), channels);
+    expect(enriched[0].tv_archive).toBe(1);
+    expect((enriched as any).incomplete).toBe(true);
   });
 });
 

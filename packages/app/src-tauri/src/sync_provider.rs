@@ -341,6 +341,15 @@ fn generate_stable_stream_id(source_id: &str, tvg_id: &str, url: &str, seen_ids:
     }
 }
 
+/// Whether a line is a URL, playable here or not (`udp://…`), rather than the remains of one
+fn has_url_scheme(line: &str) -> bool {
+    line.split_once("://").is_some_and(|(scheme, rest)| {
+        !rest.is_empty()
+            && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    })
+}
+
 fn create_m3u_category_id(source_id: &str, category_name: &str) -> String {
     let slug = category_name
         .to_lowercase()
@@ -708,6 +717,9 @@ pub struct M3uSyncResult {
     pub epg_url: Option<String>,
     pub parsed_channel_ids: Vec<String>,
     pub parsed_category_ids: Vec<String>,
+    /// An entry was broken or cut off: nothing may be deleted for not being in the list
+    pub channels_incomplete: bool,
+    pub categories_incomplete: bool,
 }
 
 #[derive(Serialize)]
@@ -938,6 +950,7 @@ pub async fn sync_m3u_source(
     let mut seen_ids = HashSet::new();
 
     let mut current_extinf: Option<String> = None;
+    let mut incomplete = false;
     let mut channel_counter = 0;
     let mut epg_url: Option<String> = None;
     let mut header_catchup_type: Option<String> = None;
@@ -980,10 +993,9 @@ pub async fn sync_m3u_source(
         }
 
         if line.starts_with("#EXTINF") {
-            if current_extinf.is_some() || !line.starts_with("#EXTINF:") || !line.contains(',') {
-                return Err("Unexpected reply from the provider: malformed M3U entry".into());
-            }
-            current_extinf = Some(line.to_string());
+            let valid = line.starts_with("#EXTINF:") && line.contains(',');
+            incomplete |= current_extinf.is_some() || !valid;
+            current_extinf = valid.then(|| line.to_string());
             continue;
         }
 
@@ -1085,15 +1097,16 @@ pub async fn sync_m3u_source(
                     catchup_source,
                     catchup_days,
                 });
-            } else {
-                return Err("Unexpected reply from the provider: invalid stream URL".into());
+            } else if !has_url_scheme(line) {
+                incomplete = true;
             }
         } else if !bulk_channels.is_empty() {
-            return Err("Unexpected reply from the provider: missing EXTINF".into());
+            incomplete = true;
         }
     }
-    if current_extinf.is_some() {
-        return Err("Unexpected reply from the provider: unfinished M3U entry".into());
+    incomplete |= current_extinf.is_some();
+    if incomplete && bulk_channels.is_empty() {
+        return Err("Unexpected reply from the provider: no complete M3U entry".into());
     }
 
     let mut parsed_category_ids = Vec::with_capacity(bulk_categories.len());
@@ -1116,6 +1129,8 @@ pub async fn sync_m3u_source(
         epg_url,
         parsed_channel_ids,
         parsed_category_ids,
+        channels_incomplete: incomplete,
+        categories_incomplete: incomplete,
     })
 }
 

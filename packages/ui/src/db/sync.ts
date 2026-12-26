@@ -2466,7 +2466,7 @@ export async function enrichM3uWithXtreamCatchup(
     });
 
     debugLog(`Matched ${matchedCount}/${channels.length} M3U channels to Xtream catchup data`, 'sync');
-    return enrichedChannels;
+    return Object.assign(enrichedChannels, isIncomplete(channels) && { incomplete: true });
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     console.error(`[Sync] Xtream catchup enrichment failed: ${errMsg}`);
@@ -2728,7 +2728,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
                 `${channels.length} channels, ${categories.length} categories`,
               'sync'
             );
-            if (plan.refreshCopy) {
+            if (plan.refreshCopy && !isIncomplete(channels)) {
               // Keep the copy current so a later restore has the latest edit.
               await writeLocalPlaylistSnapshot(source.id, resolved.content!);
             }
@@ -2783,6 +2783,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         channels = result.channels;
         categories = result.categories;
         epgUrl = result.epgUrl ?? undefined;
+        if (channels.length === 0 && isIncomplete(channels)) throw new EmptyProviderReplyError();
         debugLog(`M3U parsed: ${channels.length} channels, ${categories.length} categories`, 'sync');
       }
 

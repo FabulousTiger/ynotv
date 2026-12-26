@@ -12,7 +12,10 @@
 
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import type { Channel, Category } from '@ynotv/core';
+import { markIncomplete, type ListReply } from './list-reply';
 
+/** A whole URL, playable here or not (`udp://…`), rather than the remains of one. */
+const URL_RE = /^[a-z][a-z\d+.-]*:\/\/./i;
 const XTREAM_STREAM_ID_RE = /\/live\/[^/]+\/[^/]+\/(\d+)(?:\.(?:ts|m3u8|m3u))?/i;
 
 /**
@@ -105,8 +108,8 @@ function generateStableStreamId(
 
 
 export interface M3UParseResult {
-  channels: Channel[];
-  categories: Category[];
+  channels: ListReply<Channel>;
+  categories: ListReply<Category>;
   epgUrl: string | null;
 }
 
@@ -193,10 +196,9 @@ function extractHeaderCatchup(line: string): HeaderCatchupDefaults {
 }
 
 /**
- * Parse an M3U playlist content
+ * Parse an M3U playlist content. A broken or cut-off entry is left out and marks both lists incomplete.
  */
 export function parseM3U(content: string, sourceId: string): M3UParseResult {
-  const malformed = new Error('Unexpected reply from the provider: incomplete M3U entry');
   const lines = content.split('\n').map(line => line.trim());
   const channels: Channel[] = [];
   const categoriesMap = new Map<string, Category>();
@@ -205,6 +207,7 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
   let headerCatchup: HeaderCatchupDefaults = { tvArchive: false };
   let currentMetadata: ExtInfMetadata | null = null;
   let channelCounter = 0;
+  let incomplete = false;
 
   // Track seen stream_ids to handle duplicates (e.g., multiple channels with same tvg-id)
   const seenStreamIds = new Set<string>();
@@ -224,8 +227,9 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
 
     // Parse EXTINF line
     if (line.startsWith('#EXTINF')) {
-      if (currentMetadata || !line.startsWith('#EXTINF:') || !line.includes(',')) throw malformed;
-      currentMetadata = parseExtInf(line, headerCatchup);
+      const valid = line.startsWith('#EXTINF:') && line.includes(',');
+      if (currentMetadata || !valid) incomplete = true;
+      currentMetadata = valid ? parseExtInf(line, headerCatchup) : null;
       continue;
     }
 
@@ -283,15 +287,16 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
 
       channels.push(channel);
       currentMetadata = null;
-    } else if (currentMetadata || channels.length > 0) {
-      throw malformed;
+    } else {
+      if (currentMetadata ? !URL_RE.test(line) : channels.length > 0) incomplete = true;
+      currentMetadata = null;
     }
   }
-  if (currentMetadata) throw malformed;
+  if (currentMetadata) incomplete = true;
 
   return {
-    channels,
-    categories: Array.from(categoriesMap.values()),
+    channels: markIncomplete(channels, incomplete),
+    categories: markIncomplete(Array.from(categoriesMap.values()), incomplete),
     epgUrl,
   };
 }
