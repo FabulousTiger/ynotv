@@ -744,7 +744,7 @@ async function findCandidatesForTeams(
       : [[teams, leagueRows]];
 
   const categoryNames = groups.some(([, rows]) => rows.length > 0) ? await loadCategoryNames(targetSourceIds) : new Map<string, string>();
-  // Scoring a league against 5,000 rows takes over a second, so it gives the UI a turn every batch.
+  // Scoring a league against a large lineup takes over a second, so it gives the UI a turn every batch.
   const yieldToUi = () => new Promise((r) => setTimeout(r, 0));
   let sinceYield = 0;
   for (const [groupTeams, rows] of groups) {

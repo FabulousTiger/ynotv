@@ -48,14 +48,14 @@ describe('default rights for every competition', () => {
   });
 
   it.each([
-    ['soccer-eng.fa', 'us', 'CA', 'US: ESPN HD', 'US| SPORT', 'Rights US: ESPN'],
-    ['soccer-eng.fa', 'ca', 'CA', 'CA EN: SPORTSNET ONE 4K', 'CA| SPORTS EN', 'Rights CA: Sportsnet'],
-    ['soccer-esp.1', 'ca', 'CA', 'CA EN: TSN 1', 'CA| SPORTS EN', 'Rights CA: TSN'],
-    ['soccer-uefa.champions', 'ie', 'IE', 'IRL: RTE TWO 4K', 'IE| IRELAND HD/4K', 'Rights IE: RTÉ'],
-    ['soccer-ita.1', 'au', 'AU', 'AU: BEIN SPORTS 1 HD', 'AU| AUSTRALIA VIP', 'Rights AU: beIN SPORTS'],
-    ['soccer-ita.1', 'gb', 'GB', 'UK: DAZN 1 ᴴᴰ ◉', 'UK| SPORT ᴴᴰ', 'Rights GB: DAZN'],
-    ['soccer-uefa.nations', 'us', 'US', 'US: FOX SPORTS 1 HD', 'US| FOX', 'Rights US: FOX Sports'],
-    ['soccer-fifa.wwc', 'nz', 'NZ', 'NZ: TVNZ 1 ᴿᴬᵂ', 'NZ| NEW ZEALAND', 'Rights NZ: TVNZ'],
+    ['soccer-eng.fa', 'us', 'CA', 'US: ESPN [HD]', 'US| Vista SPORT', 'Rights US: ESPN'],
+    ['soccer-eng.fa', 'ca', 'CA', 'CA EN: Sportsnet ONE [4K]', 'CA| Arena EN', 'Rights CA: Sportsnet'],
+    ['soccer-esp.1', 'ca', 'CA', 'CA EN: TSN-1 FHD', 'CA| Arena EN', 'Rights CA: TSN'],
+    ['soccer-uefa.champions', 'ie', 'IE', 'IRL: Rte TWO [4K]', 'IE| Vista IRELAND HD/4K', 'Rights IE: RTÉ'],
+    ['soccer-ita.1', 'au', 'AU', 'AU: Bein SPORTS 1 [HD]', 'AU| Vista AUSTRALIA VIP', 'Rights AU: beIN SPORTS'],
+    ['soccer-ita.1', 'gb', 'GB', 'UK: DAZN 1 [ᴴᴰ ◉]', 'UK| Arena ᴴᴰ', 'Rights GB: DAZN'],
+    ['soccer-uefa.nations', 'us', 'US', 'US: Fox SPORTS 1 [HD]', 'US| Vista FOX', 'Rights US: FOX Sports'],
+    ['soccer-fifa.wwc', 'nz', 'NZ', 'NZ: TVNZ 1 [ᴿᴬᵂ]', 'NZ| Vista NEW ZEALAND', 'Rights NZ: TVNZ'],
   ])('%s suggests the %s rights channel', (leagueId, _c, _d, name, category, reason) => {
     const ranked = rankCandidates([row('x', name, category)], match(leagueId), [], tables);
     expect(ranked.map((r) => [r.matchReason, r.language])).toEqual([[reason, 'en']]);
@@ -69,19 +69,19 @@ describe('default rights for every competition', () => {
 
   it('keeps Norway before the UK and both before the English-speaking countries without a filter', () => {
     const ranked = withLanguageReserve(rankCandidates([
-      row('us', 'US: ESPN HD', 'US| SPORT'),
-      row('gb', 'UK: TNT SPORTS 1 ᴴᴰ', 'UK| SPORT ᴴᴰ'),
-      row('no', 'NO: V SPORT 1 ᴴᴰ', 'NO| NORWAY'),
+      row('us', 'US: ESPN [HD]', 'US| Vista SPORT'),
+      row('gb', 'UK: TNT SPORTS 1 [ᴴᴰ]', 'UK| Arena ᴴᴰ'),
+      row('no', 'NO: V SPORT 1 [ᴴᴰ]', 'NO| NORWAY Extra'),
     ], match('soccer-eng.fa'), [], tables), 15);
     expect(filterByLanguage(ranked, []).map((r) => r.stream_id)).toEqual(['no', 'gb', 'us']);
   });
 
   it('keeps an unlabelled DAZN channel Norwegian and leaves Spanish and regional feeds alone', () => {
     expect(broadcasterForChannel('dazn 1', tables)?.id).toBe('dazn-no');
-    expect(claim('AT&T: ESPN DEPORTES ᴿᴬᵂ', 'US| AT&T')).toBeUndefined();
-    expect(claim('MT: TSN 1', 'MA| MALTA')).toBeUndefined();
+    expect(claim('AT&T: ESPN DEPORTES [ᴿᴬᵂ]', 'US| Vista AT&T')).toBeUndefined();
+    expect(claim('MT: TSN-1 FHD', 'MA| Vista MALTA')).toBeUndefined();
     expect(claim('AT&T: SPORTSNET PITTSBURGH', 'US| AT&T')).toBeUndefined();
-    expect(claim('CA FR: TSN/RDS EXTRA 1', 'CA| SPORTS FR')).toBeUndefined();
+    expect(claim('CA FR: TSN/RDS Arena 3 FHD', 'CA| Arena FR')).toBeUndefined();
   });
 
   it('keeps NBCSN listings off the local NBC stations ("NBCSN Extra", "NBC Sports Network")', () => {
@@ -99,7 +99,7 @@ describe('default rights for every competition', () => {
   });
 
   it('never suggests the TV channels for a streaming-only listing (ESPN+, Paramount+, Fox One)', () => {
-    const cands = [row('espn', 'US: ESPN HD', 'US| SPORT'), row('cbssn', 'US: CBS SPORTS NETWORK HD', 'US| SPORT'), row('fs1', 'US: FOX SPORTS 1 HD', 'US| FOX')];
+    const cands = [row('espn', 'US: ESPN [HD]', 'US| Vista SPORT'), row('cbssn', 'US: CBS SPORTS NETWORK [HD]', 'US| Vista SPORT'), row('fs1', 'US: Fox SPORTS 1 [HD]', 'US| Vista FOX')];
     for (const [leagueId, name] of [['soccer-eng.fa', 'ESPN+'], ['soccer-eng.2', 'Paramount+ (US)'], ['soccer-uefa.nations', 'Fox One']]) {
       expect(broadcastersForListingName(name, 'us', tables), name).toEqual([]);
       expect(rankCandidates(cands, match(leagueId), [{ country: 'us', broadcasters: [name] }], tables), name).toEqual([]);
@@ -110,9 +110,9 @@ describe('default rights for every competition', () => {
   });
 
   it('reads "CA EN:" as Canada, not as part of the channel name', () => {
-    const l = parseChannelLabel('CA EN: TSN 1', 'CA| SPORTS EN');
-    expect([l.base, l.regions, channelLanguage(l, 'CA| SPORTS EN')]).toEqual(['tsn 1', ['ca'], 'en']);
-    expect(channelLanguage(parseChannelLabel('CA EN: UNIVISION HD', 'CA| CANADA'), 'CA| CANADA')).toBe('es');
+    const l = parseChannelLabel('CA EN: TSN-1 FHD', 'CA| Arena EN');
+    expect([l.base, l.regions, channelLanguage(l, 'CA| Arena EN')]).toEqual(['tsn 1', ['ca'], 'en']);
+    expect(channelLanguage(parseChannelLabel('CA EN: Univision [HD]', 'CA| Vista CANADA'), 'CA| Vista CANADA')).toBe('es');
   });
 });
 
@@ -124,7 +124,7 @@ describe('provider spellings of listed channels', () => {
   });
 
   it('gives NBC SN to NBCSN, not the local NBC stations, and TV 2 Direkte to TV 2', () => {
-    expect(claim('US: NBC SN HD', 'US| SPORTS')).toBe('nbcsn-us');
+    expect(claim('US: NBC SN [HD]', 'US| Vista SPORTS')).toBe('nbcsn-us');
     expect(claim('NO: TV 2 DIREKTE', 'NO| NORWAY')).toBe('tv2-no');
   });
 });

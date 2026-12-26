@@ -45,7 +45,7 @@ function row(sourceId: string, providerName: string): SearchRow {
   };
 }
 
-const rows = [row('a', 'Strong'), row('b', 'Trex')];
+const rows = [row('a', 'Provider A'), row('b', 'Provider B')];
 
 function render(results = rows, probeState: Record<string, unknown> = {}, extra: { matchLoading?: boolean } = {}) {
   return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(SearchProbePanel, {
@@ -62,11 +62,11 @@ function render(results = rows, probeState: Record<string, unknown> = {}, extra:
 beforeEach(() => useSearchPanelStore.setState(useSearchPanelStore.getInitialState()));
 
 it('lists a match search in the showing and might groups, with reasons, above the other results', () => {
-  const showing = { ...row('a', 'Strong'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV GB: Sky Sports Cricket', name: 'UK: Sky Sports Cricket', language: 'en' };
-  const first = { ...row('c', 'Strong'), matchGroup: 'showing' as const, matchRank: 1, matchReason: 'EPG: Arsenal v Brighton', language: 'en' };
-  const might = { ...row('b', 'Trex'), matchGroup: 'might' as const, matchRank: 6, matchReason: 'Rights NO: Viaplay', language: 'no' };
+  const showing = { ...row('a', 'Provider A'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV GB: Sky Sports Cricket', name: 'UK: Sky Sports Cricket', language: 'en' };
+  const first = { ...row('c', 'Provider A'), matchGroup: 'showing' as const, matchRank: 1, matchReason: 'EPG: Arsenal v Brighton', language: 'en' };
+  const might = { ...row('b', 'Provider B'), matchGroup: 'might' as const, matchRank: 6, matchReason: 'Rights NO: Viaplay', language: 'no' };
   // Before probing the evidence order holds: the guide naming the match above the listing.
-  const html = render([showing, might, first, row('d', 'Trex')].map((r) => ({ ...r, probe: undefined })));
+  const html = render([showing, might, first, row('d', 'Provider B')].map((r) => ({ ...r, probe: undefined })));
   expect(html).toMatch(/Showing this match[^]*EPG: Arsenal v Brighton[^]*TV GB: Sky Sports Cricket[^]*Might show it[^]*Rights NO: Viaplay[^]*Other search results[^]*Channel d/);
   expect(html).toContain('aria-label="Stream language"');
   expect(render()).not.toContain('Showing this match');
@@ -76,9 +76,9 @@ it('applies the stream language filter to both match groups and the other result
   useSportsStreamFilterStore.setState({ languageGroups: ['no'] });
   try {
     const html = render([
-      { ...row('a', 'Strong'), matchGroup: 'showing' as const, matchRank: 1, matchReason: 'TV GB: Sky', language: 'en' },
-      { ...row('b', 'Trex'), matchGroup: 'might' as const, matchRank: 6, matchReason: 'Rights NO: Viaplay', language: 'no' },
-      { ...row('c', 'Trex'), name: 'NO: TV 2 Sport 1', channel: { ...row('c', 'Trex').channel, name: 'NO: TV 2 Sport 1' } },
+      { ...row('a', 'Provider A'), matchGroup: 'showing' as const, matchRank: 1, matchReason: 'TV GB: Sky', language: 'en' },
+      { ...row('b', 'Provider B'), matchGroup: 'might' as const, matchRank: 6, matchReason: 'Rights NO: Viaplay', language: 'no' },
+      { ...row('c', 'Provider B'), name: 'NO: TV 2 Sport 1', channel: { ...row('c', 'Provider B').channel, name: 'NO: TV 2 Sport 1' } },
     ]);
     expect(html).not.toContain('TV GB: Sky');
     expect(html).toContain('Rights NO: Viaplay');
@@ -93,10 +93,10 @@ it('keeps linked channels and unknown-language match rows under a language filte
   useSportsStreamFilterStore.setState({ languageGroups: ['no'] });
   try {
     const html = render([
-      { ...row('l', 'Strong'), matchGroup: 'showing' as const, matchRank: 0, matchReason: 'Linked: Hull', language: 'en' },
-      { ...row('u', 'Strong'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV ZZ: Unknown', name: 'Event 7', channel: { ...row('u', 'Strong').channel, name: 'Event 7' } },
-      { ...row('g', 'Trex'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV GB: Sky', language: 'en' },
-      { ...row('p', 'Trex'), name: 'Plain 9', channel: { ...row('p', 'Trex').channel, name: 'Plain 9' } },
+      { ...row('l', 'Provider A'), matchGroup: 'showing' as const, matchRank: 0, matchReason: 'Linked: Hull', language: 'en' },
+      { ...row('u', 'Provider A'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV ZZ: Unknown', name: 'Event 7', channel: { ...row('u', 'Provider A').channel, name: 'Event 7' } },
+      { ...row('g', 'Provider B'), matchGroup: 'showing' as const, matchRank: 2, matchReason: 'TV GB: Sky', language: 'en' },
+      { ...row('p', 'Provider B'), name: 'Plain 9', channel: { ...row('p', 'Provider B').channel, name: 'Plain 9' } },
     ]);
     expect(html).toContain('Linked: Hull');
     expect(html).toContain('TV ZZ: Unknown');
@@ -115,8 +115,8 @@ it('disables Probe & rank while the match rows load', () => {
 });
 
 it('keeps probe order inside a match group once rows are probed', () => {
-  const dead = { ...row('a', 'Strong'), matchGroup: 'showing' as const, matchRank: 1, probe: { ...row('a', 'S').probe!, status: 'dead' as const, height: undefined } };
-  const alive = { ...row('b', 'Trex'), matchGroup: 'showing' as const, matchRank: 2 };
+  const dead = { ...row('a', 'Provider A'), matchGroup: 'showing' as const, matchRank: 1, probe: { ...row('a', 'S').probe!, status: 'dead' as const, height: undefined } };
+  const alive = { ...row('b', 'Provider B'), matchGroup: 'showing' as const, matchRank: 2 };
   expect(render([dead, alive])).toMatch(/Channel b[^]*Channel a/);
 });
 
@@ -128,8 +128,8 @@ it('renders a header and an independent scroll region for each provider', () => 
   expect(html.match(/aria-expanded="true"/g)).toHaveLength(2);
   expect(html.match(/Best <span class="spp-badge">1080p/g)).toHaveLength(2);
   expect(html.match(/role="separator"/g)).toHaveLength(1);
-  expect(html).toContain('role="region" aria-label="Strong"');
-  expect(html).toContain('role="region" aria-label="Trex"');
+  expect(html).toContain('role="region" aria-label="Provider A"');
+  expect(html).toContain('role="region" aria-label="Provider B"');
   expect(render(rows.slice(0, 1))).not.toContain('role="separator"');
 });
 
@@ -137,7 +137,7 @@ it('shows connection and last sync status for providers independently of filters
   const state = useSearchPanelStore.getState();
   state.setFilters({ ...state.filters, providers: ['a'] });
   const html = render();
-  expect(html).toMatch(/aria-label="Provider status"[^]*Strong[^]*in use 1\/1[^]*Synced [^]*Trex[^]*>free</);
+  expect(html).toMatch(/aria-label="Provider status"[^]*Provider A[^]*in use 1\/1[^]*Synced [^]*Provider B[^]*>free</);
   expect(html).not.toContain('Channel b');
 });
 
@@ -157,8 +157,8 @@ it('renders compact filters and rows that still show the category', () => {
 
 // Every HD/FHD/RAW copy of a station used to be its own row; country copies must stay apart.
 it('shows one row per station with its best probed copy and a count of the other copies', () => {
-  const copy = (id: string, name: string, height?: number) => ({ ...row(id, 'Strong'), name, channel: { ...row(id, 'Strong').channel, name },
-    probe: height ? { ...row(id, 'Strong').probe!, height } : undefined });
+  const copy = (id: string, name: string, height?: number) => ({ ...row(id, 'Provider A'), name, channel: { ...row(id, 'Provider A').channel, name },
+    probe: height ? { ...row(id, 'Provider A').probe!, height } : undefined });
   const html = render([copy('x1', 'UK: Sky Sports F1 HD', 720), copy('x2', 'UK: SKY SPORTS F1 FHD', 1080), copy('n1', 'NO: Sky Sports F1 HD')]);
   expect(html).toContain('UK: SKY SPORTS F1 FHD');
   expect(html).not.toContain('UK: Sky Sports F1 HD');
@@ -198,6 +198,6 @@ it('offers Play best for the best alive row once a ranking run has ended', () =>
 
 // The group heading counted every copy while the group showed one row per station.
 it('counts a match group per station, as its rows show it', () => {
-  const copy = (id: string, name: string) => ({ ...row(id, 'Strong'), name, matchGroup: 'showing' as const, matchRank: 1, channel: { ...row(id, 'Strong').channel, name } });
+  const copy = (id: string, name: string) => ({ ...row(id, 'Provider A'), name, matchGroup: 'showing' as const, matchRank: 1, channel: { ...row(id, 'Provider A').channel, name } });
   expect(render([copy('m1', 'UK: Sky Sports Main Event HD'), copy('m2', 'UK: Sky Sports Main Event FHD')])).toMatch(/Showing this match<span class="spp-group-count">1 result</);
 });

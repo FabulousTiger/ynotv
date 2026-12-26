@@ -17,4 +17,4 @@ The terms of use of Virgin and Allente were not reviewed line by line. Both endp
 - Channel mapping: guide id first (case, `@HD`, `sports/sport` and `premiere/premier` folded, so `tntsport1.uk` = `TNTSports1.uk`), then the channel name with its country (`UK: SKY SPORT PLUS`). A name without a country only maps when it is unique and its guide id is not from another country.
 - A programme matches a fixture when it names both teams (title, or Virgin's episode name such as "Hull City v Liverpool").
 - Live: on air at kick-off (starts at most 15 minutes after it, runs at least 45 minutes past it), no replay, highlights or studio words, and Virgin's own `isLive` flag set. Later airings are returned with `live: false`.
-- Requests: only the sources of channels the owner has. Each chunk is cached for 6 hours (memory and localStorage), a failed one for 20 minutes, with a 12-second timeout. Every source fails on its own and silently.
+- Requests: only the sources of configured channels. Each chunk is cached for 6 hours (memory and localStorage), a failed one for 20 minutes, with a 12-second timeout. Every source fails on its own and silently.

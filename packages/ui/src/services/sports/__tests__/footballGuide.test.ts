@@ -51,28 +51,28 @@ describe('normaliseGuideId', () => {
 describe('guideChannelFor', () => {
   it('maps by guide id first', () => {
     expect(guideChannelFor({ stream_id: '1', name: 'whatever', epg_channel_id: 'SkySportsMainEvent.uk' })).toMatchObject({ by: 'guide-id', def: { source: 'virgin', siteId: '1520' } });
-    expect(guideChannelFor({ stream_id: '2', name: 'UK: TNT SPORT 1 ᴿᴬᵂ', epg_channel_id: 'tntsport1.uk' })?.def.siteId).toBe('1744');
+    expect(guideChannelFor({ stream_id: '2', name: 'UK: TNT SPORT 1 [ᴿᴬᵂ]', epg_channel_id: 'tntsport1.uk' })?.def.siteId).toBe('1744');
   });
 
   it('falls back to the name when it names the country', () => {
-    expect(guideChannelFor({ stream_id: '3', name: 'UK: SKY SPORT PLUS ᴿᴬᵂ', epg_channel_id: '' })).toMatchObject({ by: 'name', def: { siteId: '1922' } });
+    expect(guideChannelFor({ stream_id: '3', name: 'UK: SKY SPORT PLUS [ᴿᴬᵂ]', epg_channel_id: '' })).toMatchObject({ by: 'name', def: { siteId: '1922' } });
     expect(guideChannelFor({ stream_id: '4', name: 'NO: V SPORT 1 HD' })?.def.source).toBe('allente-no');
     expect(guideChannelFor({ stream_id: '5', name: 'SE: V SPORT 1 HD' })?.def.source).toBe('allente-se');
     // Same name in two countries and no country in the label: no guess.
     expect(guideChannelFor({ stream_id: '6', name: 'V SPORT 1 HD' })).toBeNull();
-    expect(guideChannelFor({ stream_id: '7', name: 'NZ: SKY SPORT 1 ᴿᴬᵂ', epg_channel_id: 'skysport1.nz' })).toBeNull();
-    // Seen in the real list: "PL:" is not read as a country, the guide id says Poland.
-    expect(guideChannelFor({ stream_id: '8', name: 'PL: EUROSPORT 1 ᴿᴬᵂ', epg_channel_id: 'eurosport1.pl' })).toBeNull();
-    expect(guideChannelFor({ stream_id: '10', name: 'V SPORT+ ᴴᴰ', epg_channel_id: 'vsportplus.fi' })).toBeNull();
-    expect(guideChannelFor({ stream_id: '11', name: '4K: V SPORT+ ᵁᴴᴰ ³⁸⁴⁰ᴾ' })?.def.source).toBe('allente-no');
-    expect(guideChannelFor({ stream_id: '9', name: '4K: SKY SPORTS MAIN EVENTS ᵁᴴᴰ ³⁸⁴⁰ᴾ', categoryName: '4K| ᵁᴴᴰ ³⁸⁴⁰ᴾ' })?.def.siteId).toBe('1520');
+    expect(guideChannelFor({ stream_id: '7', name: 'NZ: SKY SPORT 1 [ᴿᴬᵂ]', epg_channel_id: 'skysport1.nz' })).toBeNull();
+    // "PL:" is not read as a country, the guide id says Poland.
+    expect(guideChannelFor({ stream_id: '8', name: 'PL: EUROSPORT 1 [ᴿᴬᵂ]', epg_channel_id: 'eurosport1.pl' })).toBeNull();
+    expect(guideChannelFor({ stream_id: '10', name: 'V SPORT+ [ᴴᴰ]', epg_channel_id: 'vsportplus.fi' })).toBeNull();
+    expect(guideChannelFor({ stream_id: '11', name: '4K: V SPORT+ [ᵁᴴᴰ ³⁸⁴⁰ᴾ]' })?.def.source).toBe('allente-no');
+    expect(guideChannelFor({ stream_id: '9', name: '4K: SKY SPORTS MAIN EVENTS [ᵁᴴᴰ ³⁸⁴⁰ᴾ]', categoryName: '4K| VISTA ᵁᴴᴰ ³⁸⁴⁰ᴾ' })?.def.siteId).toBe('1520');
   });
 
   it('reads the provider spellings V SPORT PL, V FOTBOLL, TV2 and TV2 SPORT PREMIUM 1', () => {
-    expect(guideChannelFor({ stream_id: 'a', name: 'NOR| V SPORT PL FHD' })?.def.siteId).toBe('10106');
-    expect(guideChannelFor({ stream_id: 'b', name: 'NOR| V SPORT PL 1 FHD' })?.def.siteId).toBe('10107');
-    expect(guideChannelFor({ stream_id: 'c', name: 'SWE| V FOTBOLL HD', epg_channel_id: 'ViasatFotboll.se' })?.def.siteId).toBe('50056');
-    expect(guideChannelFor({ stream_id: 'd', name: 'SE: V Fotboll ᴴᴰ' })?.def.siteId).toBe('50056');
+    expect(guideChannelFor({ stream_id: 'a', name: 'NOR| V Sport PL FHD' })?.def.siteId).toBe('10106');
+    expect(guideChannelFor({ stream_id: 'b', name: 'NOR| V Sport PL 1 FHD' })?.def.siteId).toBe('10107');
+    expect(guideChannelFor({ stream_id: 'c', name: 'SWE| V Fotboll HD', epg_channel_id: 'ViasatFotboll.se' })?.def.siteId).toBe('50056');
+    expect(guideChannelFor({ stream_id: 'd', name: 'SE: V Fotboll [ᴴᴰ]' })?.def.siteId).toBe('50056');
     expect(guideChannelFor({ stream_id: 'e', name: 'NO: TV2 SPORT PREMIUM 1' })?.def.siteId).toBe('10029');
     expect(guideChannelFor({ stream_id: 'f', name: 'NO: TV2 SPORT 1' })?.def.siteId).toBe('10099');
   });
@@ -83,7 +83,7 @@ describe('guideChannelFor', () => {
 
   it('trusts the name when the guide id names another guide channel', () => {
     expect(guideChannelFor({ stream_id: 'h', name: 'NO: TV2 SPORT PREMIUM', epg_channel_id: 'tv2sport1.no' })).toMatchObject({ by: 'name', def: { siteId: '10029' } });
-    expect(guideChannelFor({ stream_id: 'i', name: 'NO: V SPORT 1 ᴴᴰ', epg_channel_id: 'vsportlive1.no' })?.def.siteId).toBe('50047');
+    expect(guideChannelFor({ stream_id: 'i', name: 'NO: V SPORT 1 [ᴴᴰ]', epg_channel_id: 'vsportlive1.no' })?.def.siteId).toBe('50047');
     // A name the guide does not know keeps the id.
     expect(guideChannelFor({ stream_id: 'j', name: 'whatever', epg_channel_id: 'tv2sport1.no' })).toMatchObject({ by: 'guide-id', def: { siteId: '10099' } });
   });
@@ -163,13 +163,13 @@ describe('guideProgrammesForFixture (real 26 Dec data)', () => {
 
 describe('footballGuideMatches', () => {
   const channels = [
-    { stream_id: 'a', name: 'UK: SKY SPORT MAIN EVENT ᴿᴬᵂ', epg_channel_id: 'skysportsmainevent.uk' },
-    { stream_id: 'b', name: 'NO: V SPORT PREMIER LEAGUE ᴴᴰ', epg_channel_id: 'VSportPremierLeague.no' },
-    { stream_id: 'c', name: 'UK: SKY SPORT PLUS ᴿᴬᵂ', epg_channel_id: '' },
+    { stream_id: 'a', name: 'UK: SKY SPORT MAIN EVENT [ᴿᴬᵂ]', epg_channel_id: 'skysportsmainevent.uk' },
+    { stream_id: 'b', name: 'NO: V SPORT PREMIER LEAGUE [ᴴᴰ]', epg_channel_id: 'VSportPremierLeague.no' },
+    { stream_id: 'c', name: 'UK: SKY SPORT PLUS [ᴿᴬᵂ]', epg_channel_id: '' },
     { stream_id: 'd', name: 'US: ESPN', epg_channel_id: 'espn.us' },
   ];
 
-  it('returns the owner channels with title, start, stop, source and live flag', async () => {
+  it('returns configured channels with title, start, stop, source and live flag', async () => {
     const out = await footballGuideMatches(HULL_LIVERPOOL, channels, { fetcher: fixtureFetcher(), now: NOW });
     const a = out.find((m) => m.stream_id === 'a' && m.live);
     expect(a).toMatchObject({
@@ -183,7 +183,7 @@ describe('footballGuideMatches', () => {
     expect(out[0].live).toBe(true);
   });
 
-  it('only asks the sources of channels the owner has, and caches them', async () => {
+  it('only asks the sources of configured channels, and caches them', async () => {
     const calls: string[] = [];
     const only = [channels[0]];
     await footballGuideMatches(HULL_LIVERPOOL, only, { fetcher: fixtureFetcher(calls), now: NOW });
@@ -217,7 +217,7 @@ describe('footballGuideMatches', () => {
     }
   });
 
-  it('returns [] without fetching when the owner has none of the guide channels', async () => {
+  it('returns [] without fetching when there are none of the guide channels', async () => {
     const calls: string[] = [];
     expect(await footballGuideMatches(HULL_LIVERPOOL, [channels[3]], { fetcher: fixtureFetcher(calls), now: NOW })).toEqual([]);
     expect(calls).toEqual([]);

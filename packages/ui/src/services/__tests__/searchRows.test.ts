@@ -14,7 +14,7 @@ const probe: ProbeChannelResult = {
 const options = {
   nowMs, nameChannels: [], programEntries: [],
   probeLookup: () => probe,
-  providerName: (sourceId: string) => sourceId === 'p1' ? 'Strong' : null,
+  providerName: (sourceId: string) => sourceId === 'p1' ? 'Provider A' : null,
   categoryLabel: (ch: StoredChannel) => categoryLabelFor(ch, new Map([['p1_sports', 'Sports']])),
 };
 const program = (id: string, start: number, end: number) => ({
@@ -61,7 +61,7 @@ it('labels name-only rows and uses schedules for hover detail without creating e
     schedules: new Map([['one', [program('On now', 0, 90_000), program('After', 90_000, 100_000)]]]),
   });
   expect(row).toMatchObject({
-    match: 'name', providerName: 'Strong', categoryLabel: 'Sports', probe,
+    match: 'name', providerName: 'Provider A', categoryLabel: 'Sports', probe,
     nowProgramTitle: 'On now', nextProgramTitle: 'After',
   });
   expect(row.eventTitle).toBeUndefined();

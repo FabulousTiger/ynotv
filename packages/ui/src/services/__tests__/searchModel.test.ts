@@ -128,7 +128,7 @@ it('collapses copies of one station into the best probed copy, by EPG id or name
     named('1', 'UK: Sky Sports Main Event HD', 'SkySportsMainEvent.uk', { height: 720 }),
     named('2', 'UK: SKY SPORTS MAIN EVENT FHD', 'skysportsmainevent.uk', { height: 1080 }),
     named('3', 'NO: V Sport 1 HD', undefined, { status: 'dead' }),
-    named('4', 'NO: V SPORT 1 ᴿᴬᵂ'),
+    named('4', 'NO: V SPORT 1 [ᴿᴬᵂ]'),
     named('5', 'SE: V Sport 1 HD'),
     named('6', 'DK: V Sport 1 HD'),
     named('7', 'UK: V Sport 1 HD'),
@@ -143,20 +143,20 @@ it('collapses copies of one station into the best probed copy, by EPG id or name
 // Review 2026-12-24: one EPG id on different stations merged them (regional feeds, a league channel and its parent).
 it('keeps stations apart that share an EPG id but not a name', () => {
   const pairs: [string, string, string][] = [
-    ['US: Fox Sports West', 'US: Fox Sports Prime Ticket', 'FoxSports.us'],
+    ['US: Fox Sports Harbor', 'US: Fox Sports Prime Ticket', 'FoxSports.us'],
     ['DE: Sky Sport', 'DE: Sky Sport Bundesliga', 'SkySport.de'],
     ['US: TNT', 'US: TNT West', 'TNT.us'],
   ];
   for (const [a, b, epg] of pairs) {
     expect(collapseStations([named('a', a, epg), named('b', b, epg.toLowerCase())]), `${a} / ${b}`).toHaveLength(2);
   }
-  expect(collapseStations([named('a', 'US: TNT HD', 'TNT.us'), named('b', 'US: TNT FHD', 'tnt.us')])).toHaveLength(1);
+  expect(collapseStations([named('a', 'US: TNT [HD]', 'TNT.us'), named('b', 'US: TNT FHD', 'tnt.us')])).toHaveLength(1);
 });
 
-// The owner's provider list showed these spellings of one station as separate rows.
+// Typical provider labels can give one station several spellings.
 it('merges the provider spellings of one station', () => {
   const pairs: [string, string][] = [
-    ['NO: V SPORT PREMIER LEAGUE ᴿᴬᵂ', 'NO V SPORT PREMIER LEAGUE ⱽᴵᴾ'],
+    ['NO: V SPORT PREMIER LEAGUE [ᴿᴬᵂ]', 'NO V SPORT PREMIER LEAGUE [ⱽᴵᴾ]'],
     ['UK: SKY SPORT MAIN EVENT', 'UK: SKY SPORTS MAIN EVENT'],
     ['UK: SKY SPORTS PL', 'UK: SKY SPORTS PREMIER LEAGUE'],
     ['NO: VIAPLAY V SPORT +', 'NO: V SPORT +'],
@@ -170,8 +170,8 @@ it('merges the provider spellings of one station', () => {
 
 // A leftover "&" from "4K & 3840P" kept this copy as its own row.
 it('groups a copy whose quality tags are joined by "&"', () => {
-  const vip = { ...named('v', 'VIP: SKY SPORTS MAIN EVENT 4K & 3840P'), categoryLabel: 'UK| SPORTS' };
-  const uk = { ...named('u', 'UK: SKY SPORTS MAIN EVENT FHD'), categoryLabel: 'UK| SPORTS' };
+  const vip = { ...named('v', 'VIP: SKY SPORTS MAIN EVENT 4K & 3840P'), categoryLabel: 'UK| Vista SPORTS' };
+  const uk = { ...named('u', 'UK: SKY SPORTS MAIN EVENT FHD'), categoryLabel: 'UK| Vista SPORTS' };
   expect(stationKey(vip)).toBe(stationKey(uk));
   expect(collapseStations([uk, vip])).toHaveLength(1);
   expect(stationKey(named('a', 'UK: SPORT & NEWS'))).not.toBe(stationKey(named('b', 'UK: SPORT NEWS')));

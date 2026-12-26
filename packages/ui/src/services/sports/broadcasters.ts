@@ -226,7 +226,7 @@ export const PL_SHORT: [RegExp, string][] = [
   [/\bmain event\b/g, 'me'],
 ];
 
-/** Forms a listed channel can take in a provider list: full and short ("v sport pl 1", "vsport ..."). */
+/** Typical provider labels use full and short forms ("v sport pl 1", "vsport ..."). */
 export function channelNameForms(base: string): string[] {
   const forms = new Set([base]);
   let short = base;
@@ -249,9 +249,9 @@ export function channelNameForms(base: string): string[] {
     forms.add(f.replace(/^(v|viasat) ultra\b/, 'v sport ultra'));
     forms.add(f.replace(/^v sport football\b/, 'v fotboll'));
   }
-  // Sky's 4K listing names ("Sky Sports Ultra HDR", "Sky Sports UHD 1") are the 4K event slot in provider lists.
+  // Sky's 4K listing names ("Sky Sports Ultra HDR", "Sky Sports UHD 1") map to the 4K event slot.
   for (const f of [...forms]) forms.add(f.replace(/^sky sports (ultra hdr|ultra|uhd)( \d+)?$/, 'sky sports event'));
-  // "Sky Sports Premier League" is "NZ: SKY SPORT PREMIER LEAGUE" in provider lists, and the other way round.
+  // New Zealand listings may use either Sky Sport or Sky Sports for the Premier League.
   for (const f of [...forms]) {
     forms.add(f.replace(/\bsports\b/, 'sport'));
     forms.add(f.replace(/\bsport\b/, 'sports'));

@@ -21,7 +21,7 @@ function cand(id: string, name: string, titles: string[] = []): Candidate {
 }
 
 describe('match panel rows from the ranking', () => {
-  // The owner's case: the UK listing says the match is on Sky Sports Cricket, whose guide says cricket.
+  // The UK listing says the match is on Sky Sports Cricket, whose guide says cricket.
   const ranked = rankCandidates([
     cand('cricket', 'UK: Sky Sports Cricket', ['Live Test Cricket']),
     cand('main', 'UK: Sky Sports Main Event', ['Live Super Sunday']),
@@ -55,21 +55,21 @@ describe('match panel rows from the ranking', () => {
   });
 });
 
-// Names checked 2026-12-24 against a real provider list: every Sky, TNT, V Sport, Viaplay and TV 2 listing name
-// on the saved FotMob and live-footballontv pages maps to a channel, except services, apps and "TBC".
-describe('listing names on a real provider list', () => {
+// Typical provider labels for Sky, TNT, V Sport, Viaplay and TV 2
+// are matched against listings from FotMob and live-footballontv.
+describe('listing names and typical provider labels', () => {
   const rank = (names: string[], listings: { country: string; broadcasters: string[] }[]) =>
     buildMatchPanelRows([], rankCandidates(names.map((n, i) => cand(String(i), n, ['Live Football'])), event, listings, tables));
 
   it('maps Sky 4K listing names to the 4K event slot', () => {
     for (const listed of ['Sky Sports Ultra HDR', 'Sky Sports UHD 1', 'Sky Sports UHD 2']) {
-      const rows = rank(['4K: SKY SPORTS ᵁᴴᴰ ³⁸⁴⁰ᴾ (EVENT)'], [{ country: 'gb', broadcasters: [listed] }]);
+      const rows = rank(['4K: SKY SPORTS [ᵁᴴᴰ ³⁸⁴⁰ᴾ] (EVENT)'], [{ country: 'gb', broadcasters: [listed] }]);
       expect(rows.map((r) => [r.group, r.reason])).toEqual([['showing', `TV GB: ${listed}`]]);
     }
   });
 
   it('takes an Irish listing as naming the UK Sky and TNT channels', () => {
-    const rows = rank(['UK: SKY SPORTS FOOTBALL ᴴᴰ', 'UK: TNT SPORTS 1 ᴴᴰ ◉', 'UK: SKY SPORTS+ ᴴᴰ'],
+    const rows = rank(['UK: SKY SPORTS FOOTBALL [ᴴᴰ]', 'UK: TNT SPORTS 1 [ᴴᴰ ◉]', 'UK: SKY SPORTS+ [ᴴᴰ]'],
       [{ country: 'ie', broadcasters: ['Sky Sports Football', 'TNT Sports 1', 'Sky Sports+ HD'] }]);
     expect(rows.filter((r) => r.group === 'showing').map((r) => r.channel.stream_id).sort()).toEqual(['0', '1', '2']);
   });
@@ -100,10 +100,10 @@ describe('buildMatchPanelRows', () => {
 });
 
 describe('folded copies of a listed channel', () => {
-  // Review 2026-12-24: one row per region+name dropped the other provider/quality copies, so "+N" never showed.
+  // Regression: one row per region+name dropped the other provider/quality copies, so "+N" never showed.
   const cands: Candidate[] = [
     { channel: channel('a1', 'UK: TNT SPORTS 1 HD', { source_id: 'provA' }), categoryName: 'UK| SPORT', programs: [] },
-    { channel: channel('b1', 'UK: TNT Sports 1 FHD', { source_id: 'provB' }), categoryName: 'UK| SPORTS', programs: [] },
+    { channel: channel('b1', 'UK: TNT Sports 1 FHD', { source_id: 'provB' }), categoryName: 'UK| Vista SPORTS', programs: [] },
     { channel: channel('c1', 'UK: TNT SPORTS 1', { source_id: 'provC' }), categoryName: 'UK| SPORT', programs: [] },
   ];
   const ranked = rankCandidates(cands, event, [{ country: 'gb', broadcasters: ['TNT Sports 1'] }], tables);
@@ -127,7 +127,7 @@ describe('folded copies of a listed channel', () => {
   });
 });
 
-// Review 2026-12-24: with the Search & probe panel off, the old dialog only got the text search's channels.
+// Regression: with the Search & probe panel off, the old dialog only got the text search's channels.
 describe('matchChannelsFirst', () => {
   it('puts the match channels before the text search channels, each once', () => {
     const rows = [
@@ -141,7 +141,7 @@ describe('matchChannelsFirst', () => {
 
 describe('mergeMatchRows', () => {
   const textRow = (id: string): SearchRow => ({
-    channel: channel(id, `Ch ${id}`), key: `s1:${id}`, sourceId: 's1', providerName: 'P', categoryLabel: 'UK| SPORTS',
+    channel: channel(id, `Ch ${id}`), key: `s1:${id}`, sourceId: 's1', providerName: 'P', categoryLabel: 'UK| Vista SPORTS',
     name: `Ch ${id}`, match: 'live', matchedProgramTitle: 'Arsenal v Brighton',
   });
 
@@ -155,7 +155,7 @@ describe('mergeMatchRows', () => {
     expect(merged[1].match).toBe('name');
   });
 
-  // Review 2026-12-24: every match row was 'name', so the "Airing now" filter hid the channels showing the match.
+  // Regression: every match row was 'name', so the "Airing now" filter hid the channels showing the match.
   it('marks name-only match rows airing or upcoming from the kick-off', () => {
     const toRow = (ch: StoredChannel) => ({ ...textRow(ch.stream_id), match: 'name' as const, matchedProgramTitle: undefined });
     const match = [{ channel: channel('c', 'Ch c'), group: 'showing' as const, rank: 2, reason: 'TV GB' }];
@@ -176,7 +176,7 @@ describe('mergeMatchRows', () => {
 
   it('reads the language of a plain row from its name and category', () => {
     expect(rowLanguage({ channel: channel('n', 'NO: TV 2 Sport 1'), categoryLabel: '' })).toBe('no');
-    expect(rowLanguage({ channel: channel('n', 'Sky Sports Mix'), categoryLabel: 'UK| SPORTS' })).toBe('en');
+    expect(rowLanguage({ channel: channel('n', 'Sky Sports Mix'), categoryLabel: 'UK| Vista SPORTS' })).toBe('en');
   });
 
   it('tags a plain row with no country by brand or as Nordic', () => {

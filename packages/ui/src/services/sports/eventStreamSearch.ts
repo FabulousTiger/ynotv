@@ -236,7 +236,7 @@ export function withEspnUsListing(listings: EventListing[], event: SportsEvent, 
 // Extra time the search waits for the football guide once its own results are ready; a slower guide is skipped.
 export const GUIDE_WAIT_MS = 1200;
 
-// Owner channels that may be football guide channels: by guide id prefix or by name (checked again by guideChannelFor).
+// Configured channels that may be football guide channels: by guide id prefix or by name (checked again by guideChannelFor).
 async function guideOwnerChannels(scope: SearchScope, categoryNames: Map<string, string>): Promise<StoredChannel[]> {
   const idLikes = [...new Set(GUIDE_CHANNELS.flatMap((d) => d.guideIds.map((g) => `${g.toLowerCase().replace(/\.[a-z]{2}$/, '')}%`)))];
   const nameLikes = [...new Set(GUIDE_CHANNELS.flatMap((d) => d.names.map((n) => `%${n.replace(/\s+/g, '%')}%`)))];
@@ -252,7 +252,7 @@ async function guideOwnerChannels(scope: SearchScope, categoryNames: Map<string,
   });
 }
 
-/** Live football guide airings of the fixture on the owner's channels; never throws, [] when the guide has nothing. */
+/** Live football guide airings of the fixture on configured channels; never throws, [] when the guide has nothing. */
 async function liveGuideHits(
   event: SportsEvent,
   scope: SearchScope,
@@ -402,7 +402,7 @@ export async function channelLanguages(channels: StoredChannel[]): Promise<Map<s
 }
 
 // Station -> country index of the whole loaded list, rebuilt after any source's sync, an app
-// channel write, a channel count change or a category rename. About 1 s per 60,000 channels,
+// channel write, a channel count change or a category rename. Large lineups can take a second,
 // so it is built once and yields to the UI while it runs.
 let stationsCache: { key: string; index: Promise<StationCountries> } | null = null;
 // Every channel write made in the app bumps this, so a sync whose metadata write failed still rebuilds.

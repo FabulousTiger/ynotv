@@ -26,9 +26,9 @@ const SUPERSCRIPT = /[²³¹ʰ-˿ᴬ-ᵪᶛ-ᶿ⁰-₟ⱼⱽ]+/g;
 const CODE_ALIASES: Record<string, string> = {
   uk: 'gb', en: 'gb', eng: 'gb', fl: 'fi', nor: 'no', swe: 'se', den: 'dk', ger: 'de', usa: 'us', irl: 'ie', aus: 'au', rsa: 'za', alb: 'al',
 };
-// Service prefixes that name a country's platform ("DSTV: SUPERSPORT PL HD" is South Africa's DStv).
+// Service prefixes that name a country's platform ("DSTV: Supersport PL [HD]" is South Africa's DStv).
 const SERVICE_REGION: Record<string, string> = { dstv: 'za' };
-// Region words in old-style categories and suffixes ("NORWAY | SPORT", "TV 2 Play (NO)").
+// Region words in old-style categories and suffixes ("NORWAY | Stadium", "TV 2 Play (NO)").
 const REGION_WORDS: Record<string, string[]> = {
   no: ['no', 'nor', 'norway', 'norge', 'norsk', 'nordic', 'nordics', 'scandinavia'],
   gb: ['uk', 'gb', 'en', 'eng', 'united kingdom', 'england', 'british'],
@@ -81,12 +81,12 @@ function categoryRegion(category: string): string | null {
   const head = /^\s*([A-Za-z]{2,3})\s*\|/.exec(category);
   if (!head) return null;
   if (/\bukraine\b/i.test(category)) return 'ua';
-  // "PL| SPORTOWE" is Poland; a "PL:" name head may be the Premier League, so only the category counts.
+  // "PL| Liga Sportowa" is Poland; a "PL:" name head may be the Premier League, so only the category counts.
   if (head[1].toLowerCase() === 'pl' && !/\bpremier\b/i.test(category)) return 'pl';
   return code(head[1]);
 }
 
-// Country names spelled out in a category ("LAT| MEXICO VIP", "ASIA| BANGLADESH"); a few are also words or US states.
+// Country names spelled out in a category ("LAT| Vista MEXICO VIP", "ASIA| Vista BANGLADESH"); a few are also words or US states.
 const NOT_COUNTRY_NAME = new Set(['eu', 'un', 'ez', 'qo', 'xa', 'xb', 'zz', 'je', 'td', 'jo', 'ge', 'tr']);
 let countryNameList: [string, string][] | null = null;
 const countryNameCache = new Map<string, string | null>();
@@ -130,10 +130,10 @@ function parseDates(raw: string): ChannelLabel['dates'] {
   return out;
 }
 
-/** "NO: V SPORT PREMIER LEAGUE 1 ᴿᴬᵂ" in "NO| NORWAY ᴴᴰ/ᴿᴬᵂ" -> base "v sport premier league 1", regions ["no"]. */
+/** "NO: V SPORT PREMIER LEAGUE 1 [ᴿᴬᵂ]" in "NO| NORWAY Extra ᴴᴰ/ᴿᴬᵂ" -> base "v sport premier league 1", regions ["no"]. */
 export function parseChannelLabel(name: string, categoryName?: string, epgId?: string | null): ChannelLabel {
   const tags: string[] = [];
-  // "beIN SP⚽RTS 1 ENGLISH": a ball standing in for the letter o.
+  // "beIN SP⚽RTS 7 ENGLISH": a ball standing in for the letter o.
   let raw = (name || '').replace(/(?<=[A-Za-z])⚽(?=[A-Za-z])/g, 'o').replace(SUPERSCRIPT, (s) => {
     tags.push(...s.normalize('NFKD').toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(Boolean));
     return ' ';
@@ -148,7 +148,7 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   else if (/^\s*[#=*~_-]{2,}|[#=*~]{2,}\s*$/.test(raw)) kind = 'separator';
   else if (/^\s*:/.test(raw)) kind = 'placeholder';
 
-  // "CA EN: TSN 1" is Canada's English feed, not a channel called "en tsn 1".
+  // "CA EN: TSN-1 FHD" is Canada's English feed, not a channel called "en tsn 1".
   const canadaEnglish = /^\s*CA\s+EN\s*[:|]\s*/i.exec(raw);
   if (canadaEnglish) {
     regions.push('ca');
@@ -159,7 +159,7 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   const withService = /^\s*([A-Za-z]{2,3})\s*\([^)]*\)\s*[|:]\s*/.exec(raw);
   let head = canadaEnglish ? null : withService || /^\s*[[(|]*\s*([A-Z]{2,3}-[A-Z0-9+]{4,8}|[^\s:|\])[(]{1,5}(?:\s*[-/]\s*[A-Za-z]{2,3})?)\s*[\])|:»>]+\s*/.exec(raw);
   // "SKY-SPORTS: 1" is a channel name; only "UK-NOWTV|" with a country first is a service prefix,
-  // or "PL-ELEVEN|" when the category names that country ("PL| SPORTOWE").
+  // or "PL-ARENA|" when the category names that country ("PL| Liga Sportowa").
   const catRegion = categoryRegion(category);
   if (head && !withService && /^[A-Z]{2,3}-[A-Z0-9+]{4,8}$/.test(head[1])) {
     const prefix = head[1].split('-')[0];
@@ -168,7 +168,7 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   if (head) {
     const parts = head[1].split(/\s*[-/]\s*/);
     const c = code(parts[0]) || (REGION_WORD_SET.has(head[1].toLowerCase()) ? code(head[1]) : null) || SERVICE_REGION[head[1].toLowerCase()];
-    // "AF: TRACE GOSPEL" in "FR| CANAL+ AFRICA" is Africa, not Afghanistan.
+    // "AF: HORIZON GOSPEL" in "FR| Arena Plus AFRICA" is Africa, not Afghanistan.
     if (c && !(c === 'af' && /\bafrica\b/.test(foldedCategory))) regions.push(c);
     raw = raw.slice(head[0].length);
   }
@@ -194,7 +194,7 @@ export function parseChannelLabel(name: string, categoryName?: string, epgId?: s
   const catHead = /^\s*([A-Za-z]{2,3})\s*\|/.exec(category)?.[1].toLowerCase();
   if (catRegion && head && catHead === head[1].toLowerCase() && regions[0] !== catRegion) regions.splice(0, 1, catRegion);
   else if (catRegion && !regions.includes(catRegion)) regions.push(catRegion);
-  // "AUS| ORF 1" in "AT| AUSTRIA": AUS is Austria here, not Australia.
+  // "AUS| ORF 1" in "AT| Vista AUSTRIA": AUS is Austria here, not Australia.
   if (catRegion === 'at' && head?.[1].toLowerCase() === 'aus') regions.splice(0, regions.length, 'at');
   if (!catRegion && foldedCategory) regionWords(foldedCategory, regions);
   if (regions.length === 0 && !catRegion && foldedCategory) {
@@ -240,7 +240,7 @@ export function datesFitKickoff(dates: ChannelLabel['dates'], kickoff: number): 
 
 // English-speaking countries; Canada is English unless the category or name says French.
 const ENGLISH = new Set(['gb', 'us', 'ie', 'au', 'nz', 'za', 'jm', 'tt']);
-// Spanish-language US networks and feeds ("Universo", "TUDN", "beIN Sports en Español", "US| LATIN UNIVISION").
+// Spanish-language US networks and feeds ("Universo", "TUDN", "beIN Sports en Español", "US| Vista LATIN UNIVISION").
 // Also TyC Sports, GolTV and "Yes Network Latin".
 const SPANISH_NAME = /\b(universo|teleuniverso|telemundo|tudn|univision\d*|unimas|galavision|deportes|espanol|spanish|latin|latino|vix|tyc|gol tv|goltv)\b/;
 const SPANISH_CATEGORY = /\b(latin|latino|telemundo|univision|unimas)\b/;
@@ -284,7 +284,7 @@ export function channelLanguage(label: ChannelLabel, categoryName?: string): str
   if (HINDI.test(name) || HINDI.test(category)) return 'hi';
   const spoken = SPOKEN.exec(category) ?? SPOKEN.exec(name);
   if (spoken) return SPOKEN_CODES[spoken[1]];
-  // "LAT| GENERAL": Latin America without a country is Spanish; Brazil has its own "BR|" lists.
+  // "LAT| Vista Mix": Latin America without a country is Spanish; Brazil has its own "BR|" lists.
   if (!label.regions[0] && /^lat\b/.test(category) && !/\bbra[sz]il\b/.test(category)) return 'es';
   const catRegion = categoryRegion(categoryName || '');
   let r = label.regions[0];
@@ -298,7 +298,7 @@ export function channelLanguage(label: ChannelLabel, categoryName?: string): str
   if (r === 'se') return 'sv';
   if (r === 'dk') return 'da';
   if (ENGLISH.has(r) || r === 'ca') return 'en';
-  // "CR| CARIBBEAN AMP" is the English-speaking Caribbean, not Costa Rica.
+  // "CR| CARIBBEAN WAVE" is the English-speaking Caribbean, not Costa Rica.
   if (r === 'cr' && /\bcaribbean\b/.test(category)) return 'en';
   return r;
 }

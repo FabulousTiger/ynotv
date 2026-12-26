@@ -43,7 +43,7 @@ const top = (homeName: string, n = 4, withListings = true) => {
 
 describe('channel name normalisation', () => {
   it('strips region prefixes and quality suffixes', () => {
-    for (const raw of ['NO| V SPORT PREMIER LEAGUE 1 FHD', 'NO: V sport Premier League 1', '|NO| V Sport Premier League 1 HD', '[NO] V Sport Premier League 1 ᴴᴰ', 'V sport Premier League 1 NO']) {
+    for (const raw of ['NO| V SPORT PREMIER LEAGUE 1 FHD', 'NO: V sport Premier League 1', '|NO| V Sport Premier League 1 HD', '[NO] V Sport Premier League 1 [ᴴᴰ]', 'V sport Premier League 1 NO']) {
       expect(normaliseChannelName(raw)).toEqual({ base: 'v sport premier league 1', regions: ['no'] });
     }
     expect(normaliseChannelName('UK: Sky Sports Main Event UHD')).toEqual({ base: 'sky sports main event', regions: ['gb'] });
@@ -143,7 +143,7 @@ describe('namesAFixture', () => {
   });
 });
 
-// Real provider label shapes (names only) that the first version ranked wrongly.
+// Typical provider labels that the first version ranked wrongly.
 describe('provider label shapes', () => {
   const row = (id: string, name: string, categoryName: string, epg?: string) => ({
     channel: { stream_id: id, name, epg_channel_id: epg, source_id: 'src1', category_ids: ['1'] } as any,
@@ -155,12 +155,12 @@ describe('provider label shapes', () => {
 
   it('keeps separators, empty event slots, other countries\' slots and kids channels out', () => {
     const ranked = rankCandidates([
-      row('a', '##### VIAPLAY PPV #####', 'NO| VIAPLAY PPV'),
-      row('b', ':Viaplay NL  03', 'NL| VIAPLAY PPV'),
-      row('c', 'FL: V SPORT FOOTBALL ᴿᴬᵂ', '8K| SPORT ON AIR ⁸ᴷ', 'vsportfootball.fi'),
-      row('d', 'NO: V GOLF ᴴᴰ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ'),
-      row('e', 'NO: V SPORT PREMIER LEAGUE 1 ᴿᴬᵂ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ'),
-      row('f', 'NO: V SPORT GOLF ⱽᴵᴾ', 'NO| NORWAY ⱽᴵᴾ'),
+      row('a', '##### NORDIC PPV #####', 'NO| Arena Nordic PPV'),
+      row('b', ':Viaplay NL  86', 'NL| Arena Nordic PPV'),
+      row('c', 'FL: V SPORT FOOTBALL [ᴿᴬᵂ]', '8K| ARENA LIVE ⁸ᴷ', 'vsportfootball.fi'),
+      row('d', 'NO: V GOLF [ᴴᴰ]', 'NO| NORWAY Extra ᴴᴰ/ᴿᴬᵂ'),
+      row('e', 'NO: V SPORT PREMIER LEAGUE 1 [ᴿᴬᵂ]', 'NO| NORWAY Extra ᴴᴰ/ᴿᴬᵂ'),
+      row('f', 'NO: V SPORT GOLF [ⱽᴵᴾ]', 'NO| NORWAY Extra ⱽᴵᴾ'),
     ], ev, listings, tables);
     expect(ranked.map((r) => r.stream_id)).toEqual(['e']);
     expect(ranked[0]).toMatchObject({ language: 'no', region: 'no', matchReason: 'TV NO: V sport Premier League 1' });
@@ -186,11 +186,11 @@ describe('provider label shapes', () => {
 
   it('shows one row per channel, best quality first, and counts the copies', () => {
     const ranked = rankCandidates([
-      row('1', 'UK: TNT SPORTS 1 SD', 'UK| SPORT SD'),
-      row('2', 'UK: TNT SPORTS 1 HEVC 4K', 'UK| SPORT ʰᵉᵛᶜ'),
-      row('3', 'UK: TNT SPORTS 1 ᴴᴰ ◉', 'UK| SPORT ᴴᴰ'),
-      row('4', 'VIP: TNT SPORTS 1 ᴿᴬᵂ ⁵⁰ FPS', 'UK| TNT SPORT ᴿᴬᵂ ⱽᴵᴾ', 'TNTSport1.uk'),
-      row('5', 'UK: TNT SPORTS 2 ᴴᴰ ◉', 'UK| SPORT ᴴᴰ'),
+      row('1', 'UK: TNT Sports 1 [SD]', 'UK| Arena SD'),
+      row('2', 'UK: TNT Sports 1 HEVC [4K]', 'UK| Arena ʰᵉᵛᶜ'),
+      row('3', 'UK: TNT SPORTS 1 [ᴴᴰ ◉]', 'UK| Arena ᴴᴰ'),
+      row('4', 'VIP: Tnt Sports 1 [ᴿᴬᵂ ⁵⁰ FPS]', 'UK| Vista TNT SPORT ᴿᴬᵂ ⱽᴵᴾ', 'TNTSport1.uk'),
+      row('5', 'UK: TNT SPORTS 2 [ᴴᴰ ◉]', 'UK| Arena ᴴᴰ'),
     ], fixture('Aston Villa'), [{ country: 'gb', broadcasters: ['TNT Sports 1'] }], tables);
     expect(ranked.map((r) => `${r.stream_id} ${r.variantCount ?? 0}`)).toEqual(['3 3', '5 0']);
   });
@@ -198,8 +198,8 @@ describe('provider label shapes', () => {
   it('drops an event channel named for another round', () => {
     const cup = { ...fixture('Fulham'), start: Date.parse('2027-01-09T15:00:00Z'), leagueId: 'soccer-eng.fa' };
     const ranked = rankCandidates([
-      row('old', 'EPL 03: 15:00 Fulham vs Brighton & Hove Albion 26/12', 'UK| PPV EVENT'),
-      row('new', 'EPL 03: 15:00 Fulham vs Brighton & Hove Albion 09/01', 'UK| PPV EVENT'),
+      row('old', 'EPL 17: 15:00 Fulham vs Brighton & Hove Albion 26/12', 'UK| Vista PPV EVENT'),
+      row('new', 'EPL 17: 15:00 Fulham vs Brighton & Hove Albion 09/01', 'UK| Vista PPV EVENT'),
     ], cup, [], tables);
     expect(ranked.map((r) => r.stream_id)).toEqual(['new']);
   });
@@ -207,7 +207,7 @@ describe('provider label shapes', () => {
   it('puts Swedish and Danish copies after Norway and before the UK on equal evidence', () => {
     const both = (id: string, name: string, cat: string) => ({ ...row(id, name, cat), programs: [{ title: 'Everton - Sunderland', start: ev.start, end: ev.start + 7200000 }] });
     const ranked = rankCandidates([
-      both('uk', 'UK: CHANNEL 9', 'UK| GENERAL'),
+      both('uk', 'UK: CHANNEL 9', 'UK| Vista Mix'),
       both('dk', 'DK: KANAL 9', 'DK| DENMARK'),
       both('no', 'NO: KANAL 9', 'NO| NORWAY'),
       both('se', 'SE: KANAL 9', 'SE| SWEDEN'),
@@ -224,12 +224,12 @@ describe('provider label shapes', () => {
       { country: 'gb', broadcasters: ['Sky Sports Main Event'] },
     ];
     const ranked = rankCandidates([
-      row('gb', 'UK: SKY SPORTS MAIN EVENT ᴴᴰ', 'UK| SPORT ᴴᴰ'),
-      row('dkmax', 'DK: TV3 MAX ᴴᴰ', 'DK| DENMARK ᴴᴰ/ᴿᴬᵂ', 'tv3max.dk'),
-      row('seultra', 'SE: V SPORT ULTRA ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ', 'viasatsportultra.se'),
-      row('se1', 'SE: V Sport 1 ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ', 'viasatsport.se'),
-      row('sepremium', 'SE: V Sport Premium ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ', 'viasatsportpremium.se'),
-      row('no', 'NO: V SPORT PREMIER LEAGUE ᴿᴬᵂ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ'),
+      row('gb', 'UK: SKY SPORTS MAIN EVENT [ᴴᴰ]', 'UK| Arena ᴴᴰ'),
+      row('dkmax', 'DK: TV3 MAX [ᴴᴰ]', 'DK| DENMARK Extra ᴴᴰ/ᴿᴬᵂ', 'tv3max.dk'),
+      row('seultra', 'SE: V SPORT ULTRA [ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ]', 'SE| SWEDEN Extra ᴴᴰ/ᴿᴬᵂ', 'viasatsportultra.se'),
+      row('se1', 'SE: V Sport 1 [ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ]', 'SE| SWEDEN Extra ᴴᴰ/ᴿᴬᵂ', 'viasatsport.se'),
+      row('sepremium', 'SE: V Sport Premium [ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ]', 'SE| SWEDEN Extra ᴴᴰ/ᴿᴬᵂ', 'viasatsportpremium.se'),
+      row('no', 'NO: V SPORT PREMIER LEAGUE [ᴿᴬᵂ]', 'NO| NORWAY Extra ᴴᴰ/ᴿᴬᵂ'),
     ], hull, listed, tables);
     expect(ranked.map((r) => `${r.stream_id} ${r.matchReason} ${r.language}`)).toEqual([
       'no TV NO: V sport Premier League no',
@@ -248,17 +248,17 @@ describe('provider label shapes', () => {
       { country: 'se', broadcasters: ['V Sport 1'] },
     ];
     const ranked = rankCandidates([
-      row('no1', 'NO: V SPORT 1 ᴴᴰ', 'NO| NORWAY ᴴᴰ/ᴿᴬᵂ'),
-      row('se1', 'SE: V Sport 1 ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ'),
+      row('no1', 'NO: V SPORT 1 [ᴴᴰ]', 'NO| NORWAY Extra ᴴᴰ/ᴿᴬᵂ'),
+      row('se1', 'SE: V Sport 1 [ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ]', 'SE| SWEDEN Extra ᴴᴰ/ᴿᴬᵂ'),
     ], ful, listed, tables);
     expect(ranked.map((r) => `${r.stream_id} ${r.matchReason}`)).toEqual(['no1 TV NO: V Sport 1', 'se1 TV SE: V Sport 1']);
   });
 
   it('without listings, Swedish and Danish Viaplay channels carry the Premier League rights', () => {
     const ranked = rankCandidates([
-      row('se', 'SE: V Sport 1 ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ', 'SE| SWEDEN ᴴᴰ/ᴿᴬᵂ'),
-      row('dk', 'DK: TV3 MAX ᴴᴰ', 'DK| DENMARK ᴴᴰ/ᴿᴬᵂ'),
-      row('segolf', 'SE: V SPORT GOLF ⱽᴵᴾ', 'SE| SWEDEN ⱽᴵᴾ'),
+      row('se', 'SE: V Sport 1 [ᴴᴰ ◉ *MULTI* ⁵⁰ᶠᵖˢ]', 'SE| SWEDEN Extra ᴴᴰ/ᴿᴬᵂ'),
+      row('dk', 'DK: TV3 MAX [ᴴᴰ]', 'DK| DENMARK Extra ᴴᴰ/ᴿᴬᵂ'),
+      row('segolf', 'SE: V SPORT GOLF [ⱽᴵᴾ]', 'SE| SWEDEN Extra ⱽᴵᴾ'),
     ], ev, [], tables);
     expect(ranked.map((r) => `${r.stream_id} ${r.matchReason}`).sort()).toEqual(['dk Rights DK: Viaplay', 'se Rights SE: Viaplay']);
   });
@@ -301,18 +301,18 @@ describe('English-speaking countries', () => {
   ];
   const row = (id: string, name: string, cat: string, epg?: string) => ({ channel: { stream_id: id, name, epg_channel_id: epg ?? null } as any, categoryName: cat, programs: [] });
   const lineup = () => [
-    row('vplus', 'NO: V SPORT + ᴴᴰ ⱽᴵᴾ', 'NO| NORWAY ⱽᴵᴾ'),
-    row('tnt1', 'UK: TNT SPORTS 1 ᴴᴰ ◉', 'UK| SPORT ᴴᴰ'),
-    row('skyme', 'NOW: SKY SPORTS MAIN EVENT ᴴᴰ', 'UK| NOW TV SPORT ᴴᴰ/ᴿᴬᵂ'),
-    row('usa', 'US: USA NETWORK HD', 'US| SPORT ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ', 'USANetwork.us'),
-    row('nbcnews', 'US: NBC BOSTON NEWS ᴿᴬᵂ', 'US| PEACOCK ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
-    row('nbc', 'US: NBC HD', 'US| NBC ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
-    row('universo', 'AT&T: UNIVERSO ᴿᴬᵂ', 'US| AT&T ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
-    row('skynzpl', 'NZ: SKY SPORT PREMIER LEAGUE ᴿᴬᵂ', '8K| SPORT ON AIR ⁸ᴷ'),
-    row('skynz1', 'NZ: SKY SPORT 1 ᴿᴬᵂ', 'NZ| SKY SPORT ᴿᴬᵂ'),
-    row('sspl', 'DSTV: SUPERSPORT PL HD', 'AFR| DSTV VIP HD/4K', 'SuperSportPL.ng'),
-    row('premie', 'IRL: PREMIER SPORTS 1 4K ◉', 'IE| IRELAND HD/4K'),
-    row('stan', 'AU (STAN 02) | Aston Villa v Leeds United  Premier League Matchweek 17 2026/2027 (2026-12-26 22:30:50)', 'AU| STAN PPV'),
+    row('vplus', 'NO: V SPORT + [ᴴᴰ ⱽᴵᴾ]', 'NO| NORWAY Extra ⱽᴵᴾ'),
+    row('tnt1', 'UK: TNT SPORTS 1 [ᴴᴰ ◉]', 'UK| Arena ᴴᴰ'),
+    row('skyme', 'NOW: SKY SPORTS MAIN EVENT [ᴴᴰ]', 'UK| Arena Select SPORT ᴴᴰ/ᴿᴬᵂ'),
+    row('usa', 'US: USA NETWORK [HD]', 'US| Arena ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ', 'USANetwork.us'),
+    row('nbcnews', 'US: NBC BOSTON NEWS [ᴿᴬᵂ]', 'US| Vista PEACOCK ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
+    row('nbc', 'US: NBC HD', 'US| Vista NBC ᴴᴰ/ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
+    row('universo', 'AT&T: UNIVERSO [ᴿᴬᵂ]', 'US| Vista AT&T ᴿᴬᵂ ⁶⁰ᶠᵖˢ'),
+    row('skynzpl', 'NZ: SKY SPORT PREMIER LEAGUE [ᴿᴬᵂ]', '8K| ARENA LIVE ⁸ᴷ'),
+    row('skynz1', 'NZ: SKY SPORT 1 [ᴿᴬᵂ]', 'NZ| Arena Sky Sport ᴿᴬᵂ'),
+    row('sspl', 'DSTV: Supersport PL [HD]', 'AFR| ARENA VIP HD/4K', 'SuperSportPL.ng'),
+    row('premie', 'IRL: Premier SPORTS 1 [4K] ◉', 'IE| Vista IRELAND HD/4K'),
+    row('stan', 'AU (STAN 82) | Aston Villa v Leeds United  Premier League Matchweek 17 2026/2027 (2026-12-26 22:30:50)', 'AU| Arena Pacific PPV'),
   ];
 
   it('finds the US, NZ, ZA and AU channels for Aston Villa v Leeds United from their listings', () => {
@@ -356,14 +356,14 @@ describe('English-speaking countries', () => {
 
   it('a SuperSport motorsport channel is no football channel of the family', () => {
     const ev = fixture('Hull City');
-    const ranked = rankCandidates([row('ssmotor', 'DSTV: SUPERSPORT MOTORSPORT HD', 'AFR| DSTV VIP HD/4K')], ev, listingsFor(ev), tables);
+    const ranked = rankCandidates([row('ssmotor', 'DSTV: Supersport MOTORSPORT [HD]', 'AFR| ARENA VIP HD/4K')], ev, listingsFor(ev), tables);
     expect(ranked).toHaveLength(0);
   });
 
   it('SuperSport PSL, LaLiga, Play and Blitz channels are not other channels of a listed SuperSport', () => {
     const ev = fixture('Aston Villa');
-    const cands = ['PSL', 'LIGA', 'LA LIGA', 'PLAY 1', 'BLITZ'].map((n, i) => row(`ss${i}`, `DSTV: SUPERSPORT ${n} HD`, 'AFR| DSTV VIP HD/4K'));
-    cands.push(row('ssfb', 'DSTV: SUPERSPORT FOOTBALL HD', 'AFR| DSTV VIP HD/4K'));
+    const cands = ['PSL', 'LIGA', 'LA LIGA', 'PLAY 1', 'BLITZ'].map((n, i) => row(`ss${i}`, `DSTV: SUPERSPORT ${n} HD`, 'AFR| ARENA VIP HD/4K'));
+    cands.push(row('ssfb', 'DSTV: SUPERSPORT FOOTBALL HD', 'AFR| ARENA VIP HD/4K'));
     const ranked = rankCandidates(cands, ev, [{ country: 'za', broadcasters: ['SuperSport Premier League'] }], tables);
     expect(ranked.map((r) => [r.stream_id, r.matchReason])).toEqual([['ssfb', 'TV ZA: SuperSport']]);
   });
@@ -372,7 +372,7 @@ describe('English-speaking countries', () => {
     const start = Date.parse('2026-12-26T15:00:00Z');
     const ev = { start, home: 'Boston Bruins', away: 'New York Rangers', leagueId: 'hockey-nhl' };
     const cands = [
-      { ...row('us-epg', 'US: ESPN HD', 'US| SPORT'), programs: [{ title: 'NHL Hockey: New York Rangers at Boston Bruins', start: start - 600_000, end: start + 7_200_000 }] },
+      { ...row('us-epg', 'US: ESPN [HD]', 'US| Vista SPORT'), programs: [{ title: 'NHL Hockey: New York Rangers at Boston Bruins', start: start - 600_000, end: start + 7_200_000 }] },
       ...Array.from({ length: 16 }, (_, i) => ({ ...row(`no${i}`, `NO: TV ${i} HD`, 'NO| NORWAY'), legacyHit: true })),
     ];
     const kept = filterByLanguage(withLanguageReserve(rankCandidates(cands, ev, [], tables), 15), []);

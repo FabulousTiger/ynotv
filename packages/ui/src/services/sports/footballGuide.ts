@@ -154,7 +154,7 @@ for (const d of GUIDE_CHANNELS) {
   }
 }
 
-/** The guide channel an owner channel is, by guide id first, then by name and country. */
+/** Match a configured channel to the guide, by guide id first, then by name and country. */
 export function guideChannelFor(ch: OwnerChannel): { def: GuideChannelDef; by: 'guide-id' | 'name' } | null {
   const byId = BY_GUIDE_ID.get(normaliseGuideId(ch.epg_channel_id));
   const byName = guideChannelByName(ch);
@@ -337,7 +337,7 @@ async function loadChunk(source: GuideSource, key: string, url: string, fetcher:
 export interface GuideOptions {
   fetcher?: Fetcher;
   now?: number;
-  /** Sources to read; default all. Pass only the ones whose channels the owner has to save requests. */
+  /** Sources to read; default all. Pass only sources with configured channels to save requests. */
   sources?: GuideSource[];
 }
 
@@ -373,7 +373,7 @@ export async function guideProgrammesForFixture(
   return out.sort((a, b) => Number(b.live) - Number(a.live) || a.programme.start - b.programme.start);
 }
 
-/** Owner channels carrying the fixture per the football guide (title, start, stop, source, live). Live first. Never throws. */
+/** Configured channels carrying the fixture per the football guide (title, start, stop, source, live). Live first. Never throws. */
 export async function footballGuideMatches(fx: GuideFixture, channels: OwnerChannel[], opts: GuideOptions = {}): Promise<GuideMatch[]> {
   try {
     const owned = new Map<string, { ch: OwnerChannel; by: 'guide-id' | 'name' }[]>();

@@ -27,7 +27,7 @@ beforeAll(() => {
     CREATE TABLE epg_channel_overrides (stream_id TEXT PRIMARY KEY, timeshift_hours REAL);
     CREATE TABLE epg_program_overrides (id TEXT PRIMARY KEY, stream_id TEXT, title TEXT, subtitle TEXT, description TEXT, start TEXT, end TEXT, is_deleted INTEGER DEFAULT 0, is_custom INTEGER DEFAULT 0);
     CREATE TABLE categories (category_id TEXT PRIMARY KEY, source_id TEXT, category_name TEXT);
-    INSERT INTO categories VALUES ('10', 'no1', 'NORWAY | SPORT'), ('20', 'uk1', 'UK | SPORTS');
+    INSERT INTO categories VALUES ('10', 'no1', 'NORWAY | Stadium'), ('20', 'uk1', 'UK | Matchday');
     INSERT INTO sourcesMeta (source_id, epg_timeshift_hours) VALUES ('no1', 1), ('uk1', 0);
     INSERT INTO channels VALUES
       ('A', 'NO| V SPORT PREMIER LEAGUE FHD', NULL, 'no1', '["10"]', 1),
@@ -78,7 +78,7 @@ describe('rankEventStreams on SQLite', () => {
   it('finds the listed channel behind hundreds of LIKE lookalikes ("TV SPORT n" matches %v_sport%)', async () => {
     const ins = sqlite.prepare(`INSERT INTO channels VALUES (?, ?, NULL, 'no1', '["10"]', 1)`);
     for (let i = 0; i < 700; i++) ins.run(`T${i}`, `XX: TV SPORT ${i}`);
-    ins.run('PL1', 'NO: V SPORT PREMIER LEAGUE 1 ᴿᴬᵂ');
+    ins.run('PL1', 'NO: V SPORT PREMIER LEAGUE 1 [ᴿᴬᵂ]');
     const scope = { sourceIds: ['no1', 'uk1'], categoryIds: ['10', '20'] };
     const everton = { ...event, id: 'ev2', homeTeam: { id: '1', name: 'Everton' }, awayTeam: { id: '2', name: 'Sunderland' } } as unknown as SportsEvent;
     const ranked = await rankEventStreams(everton, [], scope, 5, [{ country: 'no', broadcasters: ['V sport Premier League 1 NO'] }]);
@@ -189,7 +189,7 @@ describe('rankEventStreams with the football guide', () => {
   beforeAll(() => {
     // Added here, after the tests above, which insert rows without the column.
     sqlite.exec(`ALTER TABLE channels ADD COLUMN epg_channel_id TEXT;
-      INSERT INTO channels VALUES ('ME', 'UK: SKY SPORTS MAIN EVENT ᴿᴬᵂ', NULL, 'uk1', '["20"]', 1, 'SkySportsMainEvent.uk');
+      INSERT INTO channels VALUES ('ME', 'UK: SKY SPORTS MAIN EVENT [ᴿᴬᵂ]', NULL, 'uk1', '["20"]', 1, 'SkySportsMainEvent.uk');
       INSERT INTO channels VALUES ('GEN', 'UK: TNT SPORTS 1', NULL, 'uk1', '["20"]', 1, NULL);
       INSERT INTO programs VALUES ('pME', 'ME', 'Sky Sports Main Event', '', '', '2026-12-26T12:00:00Z', '2026-12-26T23:00:00Z', 'uk1');`);
   });

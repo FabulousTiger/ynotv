@@ -17,7 +17,7 @@ import {
   yearFromMeta,
 } from '../downloadNaming';
 
-describe('cleanTitle (real provider titles)', () => {
+describe('cleanTitle (typical provider titles)', () => {
   const cases: Array<[string, string]> = [
     ['EN - Taskmaster (2015)', 'Taskmaster (2015)'],
     ['NF - Arcane 4K (2021) (US)', 'Arcane (2021)'],

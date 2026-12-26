@@ -9,7 +9,7 @@ import { buildMatchPanelRows, mergeMatchRows } from '../../services/sports/match
 
 const row: SearchRow = {
   channel: { stream_id: 'one', source_id: 'p1', name: 'Sports 1', category_ids: [], direct_url: '' },
-  key: 'p1::one', sourceId: 'p1', name: 'Sports 1', providerName: 'Strong', categoryLabel: 'Sports',
+  key: 'p1::one', sourceId: 'p1', name: 'Sports 1', providerName: 'Provider A', categoryLabel: 'Sports',
   match: 'live', matchedProgramTitle: 'The match', nextProgramTitle: 'Highlights',
   probe: { stream_id: 'one', source_id: 'p1', name: 'Sports 1', url: '', status: 'alive', height: 1080, fps: 50 },
 };
@@ -25,7 +25,7 @@ describe('ResultRow', () => {
   it('renders the provider, category, live and quality chips with programme detail on the play control', () => {
     const html = renderRow(row);
     expect(html).toContain('class="provider-tag provider-tag-compact"');
-    expect(html).toContain('>Strong</span>');
+    expect(html).toContain('>Provider A</span>');
     expect(html).toContain('class="category-chip" title="Sports"');
     expect(html).toContain('>LIVE</span>');
     expect(html).toContain('>1080p</span>');
@@ -40,7 +40,7 @@ describe('ResultRow', () => {
       row, color: '#06b6d4', probing: false, canSend: true, compact: true,
       onPlay: () => {}, onSend: () => {}, onReprobe: () => {},
     })));
-    expect(html).toContain('>Strong</span>');
+    expect(html).toContain('>Provider A</span>');
     expect(html).toContain('class="category-chip" title="Sports"');
   });
 

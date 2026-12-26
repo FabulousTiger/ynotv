@@ -13,7 +13,7 @@ For football, the app also reads the English-speaking countries' guides: `/tv-gu
 
 ## Broadcasters per country
 
-A channel is matched to a broadcaster of its own country (the country read from its label), longest name pattern first. Patterns for Sweden and Denmark were checked against a real provider list in December 2026:
+A channel is matched to a broadcaster of its own country (the country read from its label), longest name pattern first. Typical provider labels for Sweden and Denmark include the following.
 
 | Country | Broadcaster | Channel names | FotMob listing names |
 |---|---|---|---|
@@ -24,7 +24,7 @@ A channel is matched to a broadcaster of its own country (the country read from 
 | Denmark | TV 2 | TV 2 Sport, TV 2 Sport X | TV 2 |
 | Denmark | See, DAZN, Prime Video | See, DAZN ..., Prime Video ... | See, DAZN Danmark, Prime Video (DK) |
 
-English-speaking countries (patterns checked against the same provider list):
+English-speaking countries
 
 | Country | Broadcaster | Channel names | FotMob listing names |
 |---|---|---|---|
@@ -42,7 +42,7 @@ English-speaking countries (patterns checked against the same provider list):
 | South Africa | StarTimes, SABC | StarTimes ..., SABC 1-3 | as named |
 | UK | DAZN | DAZN ... (an unlabelled `DAZN` stays Norwegian) | DAZN |
 
-The real provider list of December 2026 has no beIN or DAZN channel labelled New Zealand, no Irish DAZN, Sky or TNT channel and no StarTimes channel. DAZN Canada, DAZN New Zealand and Paramount+ appear there only as event (PPV) slots, which are suggested only when their name or guide names both teams.
+Some providers offer only event slots for a broadcaster. These slots are suggested only when the channel name or guide names both teams.
 
 A broadcaster of these countries only claims channels that carry a country label (`NZ: SKY SPORT 1`), so an unlabelled `4K: SKY SPORT` stays with the UK. Listing names for apps (`NBC Sports app`, `... online`) and streaming services of TV companies (ESPN+, Paramount+, Fox One, TSN+, Sportsnet+) match no channel family; only a channel named exactly as listed counts. FotMob's 26 December 2026 Championship listings for the US name Paramount+ alone for 5 of 7 matches, so the Championship has no US default row. Each of these countries keeps up to 80 of its own broadcaster channels, the listed ones first, apart from the usual cap of 600, so UK and Norwegian lookalikes cannot crowd them out.
 
@@ -177,7 +177,7 @@ There is no settings screen for it yet.
 
 - The country comes from the name prefix (`NO:`, `NO|`, `|NO|`, `[NO]`, `NO V SPORT 1` when the category says NO, `AU (STAN 46) |`), else the category head (`NO| NORWAY`), else the EPG id's ending (`vsportultra.no`). Service prefixes such as `VIP:`, `GOLD:`, `NOW:`, `PRIME:` and `4K:` are dropped and the category decides. When name and category use the same head code, the category's meaning wins (`UK|` for Ukraine).
 - Quality tags are removed, including superscript ones (`ᴴᴰ`, `ᴿᴬᵂ`, `ⱽᴵᴾ`, `³⁸⁴⁰ᴾ`, `ʰᵉᵛᶜ`). Copies of one channel in one country become one row, the best copy first (FHD, HD, RAW, UHD, plain, SD; HEVC and backup copies lower), with the number of other copies kept.
-- Separator rows (`##### NORWAY #####`), empty event slots (`:Viaplay NO 21`, `NO EVENT STREAMING`), finished events (`End |`, `ENDED |`) and film, series, 24/7, replay, radio and kids categories are never suggested.
+- Separator rows (`##### NORWAY #####`), empty event slots (`:Arena NO 87`, `NO EVENT STREAMING`), finished events (`End |`, `ENDED |`) and film, series, 24/7, replay, radio and kids categories are never suggested.
 - Event channels (PPV/EVENT categories, or a date in the name) count only when their name or EPG names both teams, and only if a date in the name is within a day of kick-off. A broadcaster's channels for another sport (`V Sport Golf`) do not count as that broadcaster's football.
 
 Country order is the user's order with Sweden and Denmark together right after Norway (default NO, SE, DK, GB; SE and DK share one place when ranking). Leaving `se` and `dk` out of the `countries` override stops their listings from being fetched. Each suggestion gets a likely language from its country: NO is Norwegian; SE and DK are Scandinavian; UK, US, IE, AU, NZ, ZA, Jamaica, Trinidad and English-language Canada are English. Spanish-language networks (Univision, TyC Sports, GolTV, `... Latin`), Quebec channels (RDS, TVA, Canal D), Hindi channels (Zee TV), Albania's own SuperSport and the Portuguese SuperSport Máximo are not English; `CL:` is Chile. The language filter keeps a few rows of each group beyond the usual 15: 5 for Norwegian and Scandinavian, 40 for English. With a filter on, the strongest evidence comes first (listed channel, then guide or name match, then other channels of a listed broadcaster), and channels with the same score take turns by broadcaster, so SuperSport, Sky NZ and NBC each show before any one of them fills the list. Lists longer than 15 fold behind `Show all`.
@@ -186,13 +186,13 @@ The phone remote gets the whole result for each match, with the language tag, gr
 
 ### English and the feeds around it
 
-Checked against a real provider list (58,000 rows) in December 2026, in this order:
+The matcher reads typical provider labels in this order.
 
-1. Spanish (ES) first: names with Universo, Telemundo, TUDN, Univision, UniMás, Galavisión, Deportes, Español, Spanish, Latino or ViX, and `LATIN`, Telemundo or Univision categories. This keeps `US: TUDN EXTRA 1`, `TUBI: BEIN SPORTS XTRA EN ESPAÑOL` and `CA EN: UNIVISION HD` out of English.
+1. Spanish (ES) first: names with Universo, Telemundo, TUDN, Univision, UniMás, Galavisión, Deportes, Español, Spanish, Latino or ViX, and `LATIN`, Telemundo or Univision categories. These signals take priority over an English country code.
 2. French Canada (FR): a Canadian channel whose category or name says FR, French, Québec, RDS, TVA, ICI or Noovo.
-3. English by name or category, whatever the country label: `ENGLISH` (`8K: beIN SP⚽RTS 1 ENGLISH` in an Arabic category, `ENGLISH:` rows in `ASIA| ENGLISH`), SuperSport (DStv rows labelled ZA, KE or NG), StarHub Hub Premier and Hub Sports (`SG:`, `MY:`), SportsMax and Flow Sports (`CRB:`), ESPN Caribbean, Willow, and categories ending in `EN` (`CA| SPORTS EN`).
-4. The country: the countries listed above are English. `CR| CARIBBEAN AMP` is the English-speaking Caribbean, not Costa Rica (`CR| HAITI` stays HT).
+3. English by name or category, whatever the country label: `ENGLISH`, SuperSport (DStv rows labelled ZA, KE or NG), StarHub Hub Premier and Hub Sports (`SG:`, `MY:`), SportsMax and Flow Sports (`CRB:`), ESPN Caribbean, Willow, and categories ending in `EN` (`CA| Arena EN`).
+4. The country: the countries listed above are English. `CR| CARIBBEAN WAVE` is the English-speaking Caribbean, not Costa Rica (`CR| ISLAND HAITI` stays HT).
 
 A service prefix that is not a country (`RK:` for Roku, `NY:`, `WA:`) in a US, UK, Irish, Australian, New Zealand or Canadian category takes the category's country. A football standing in for the letter o (`SP⚽RTS`) is read as an o.
 
-Left as they are, because the language is mixed or unknown: Hong Kong Now Premier Sports (Cantonese and English), Indian sports channels in `ASIA| SPORTS`, Philippine Premier Sports, beIN MENA channels without `ENGLISH`, Indian entertainment channels labelled `UK:` in `ASIA| UK` (tagged EN; none carry football), and Vidio EPL rows in the UK category (kept English, as the provider files them).
+Mixed or unknown feeds keep their existing language tags.

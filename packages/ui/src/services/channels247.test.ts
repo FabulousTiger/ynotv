@@ -33,7 +33,7 @@ describe('is247Name', () => {
 
 const categories = [
   { category_id: 'c1', category_name: 'UK| 24/7 MOVIES' },
-  { category_id: 'c2', category_name: 'UK| ENTERTAINMENT' },
+  { category_id: 'c2', category_name: 'UK| Vista ENTERTAINMENT' },
   { category_id: 'c3', category_name: 'AR| 24/7 AFLAM' },
 ];
 
@@ -46,7 +46,7 @@ describe('which channels are hidden and which go to the 24/7 tab', () => {
 
   it.each([
     ['only in a 24/7 category', { name: 'Friends', category_ids: '["c1"]' }, true, true],
-    ['24/7 name in an ordinary category', { name: '24/7 Seinfeld', category_ids: '["c2"]' }, true, true],
+    ['24/7 name in an ordinary category', { name: '24/7 Orbit House', category_ids: '["c2"]' }, true, true],
     ['in a 24/7 and an ordinary category', { name: 'Friends', category_ids: '["c1","c2"]' }, false, true],
     ['ordinary channel', { name: 'BBC One', category_ids: '["c2"]' }, false, false],
     ['near miss name', { name: 'F1 24', category_ids: '["c2"]' }, false, false],
@@ -81,7 +81,7 @@ try {
     db.exec(`CREATE TABLE channels (stream_id TEXT PRIMARY KEY, name TEXT, enabled INTEGER, category_ids TEXT);
       CREATE TABLE channel_categories (stream_id TEXT, source_id TEXT, category_id TEXT)`);
     const rows: [string, string, number | null, string][] = [
-      ['a', 'Friends', null, '["c1"]'], ['b', '24/7 Seinfeld', 1, '["c2"]'], ['c', '²⁴/⁷ Cartoons', null, '["c2"]'],
+      ['a', 'Friends', null, '["c1"]'], ['b', '24/7 Orbit House', 1, '["c2"]'], ['c', '²⁴/⁷ Cartoons', null, '["c2"]'],
       ['d', 'F1 24', null, '["c2"]'], ['e', 'BBC One', null, '["c2"]'], ['f', '24/7 Off', 0, '["c2"]'],
     ];
     for (const [id, name, enabled, cats] of rows) {

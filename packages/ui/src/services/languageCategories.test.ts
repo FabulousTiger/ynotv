@@ -4,23 +4,23 @@ import { channelInHiddenCategories, isOtherLanguageCategory, otherLanguageCatego
 
 describe('isOtherLanguageCategory', () => {
   it.each([
-    'UK| SPORT ᴴᴰ', 'US| ESPN+ PPV', 'CA| SPORTS EN', 'IE| IRELAND HD/4K', 'AU| STAN PPV', 'NZ| SKY SPORT',
-    'NO| NORWAY ᴴᴰ/ᴿᴬᵂ', 'SE| SWEDEN ⱽᴵᴾ', 'DK| DENMARK ᴴᴰ', 'ASIA| ENGLISH', 'ASIA| UK', 'CR| CARIBBEAN AMP',
+    'UK| Arena ᴴᴰ', 'US| Arena Plus PPV', 'CA| Arena EN', 'IE| Vista IRELAND HD/4K', 'AU| Arena Pacific PPV', 'NZ| Arena Sky Sport',
+    'NO| NORWAY Extra ᴴᴰ/ᴿᴬᵂ', 'SE| SWEDEN Extra ⱽᴵᴾ', 'DK| DENMARK Extra ᴴᴰ', 'ASIA| Vista ENGLISH', 'ASIA| Vista UK', 'CR| CARIBBEAN WAVE',
   ])('keeps English and Scandinavian %s', (name) => {
     expect(isOtherLanguageCategory(name)).toBe(false);
   });
 
   it.each([
-    '4K| ᵁᴴᴰ ³⁸⁴⁰ᴾ', '8K| SPORT ON AIR', 'FOR ADULTS', 'AFR| DSTV VIP HD/4K', 'TS| TENNIS LIVE', 'WT| WORLD CRICKET',
-    'HR| HORSE RACING HD/4K', 'CS| CHRISTMAS', 'PPV EVENTS', '',
+    '4K| VISTA ᵁᴴᴰ ³⁸⁴⁰ᴾ', '8K| ARENA LIVE', 'ADULT PICKS', 'AFR| ARENA VIP HD/4K', 'TS| COURT LIVE', 'WT| GLOBAL CRICKET',
+    'HR| Horse Racing Finals HD/4K', 'CS| WINTER SPECIALS', 'PPV EVENTS', '',
   ])('keeps unknown language %s', (name) => {
     expect(isOtherLanguageCategory(name)).toBe(false);
   });
 
   it.each([
-    'AR| BEIN SPORTS', 'DE| SKY SPORT', 'FR| CANAL+ LIVE', 'ES| DAZN PPV', 'CA| SPORTS FR', 'US| LATIN UNIVISION',
-    'US| TELEMUNDO NETWORK', 'UK| UKRAINE HD/4K', 'FI| FINLAND ᴴᴰ', 'NL| SPORT HD/4K', 'PL| SPORTOWE', 'EXYU| 24/7',
-    'ASIA| TAMIL', 'ASIA| HINDI', 'KU| KURDISH SPORT', 'AL| ALBANIA SPORT',
+    'AR| Arena World SPORTS', 'DE| Arena Sky Sport', 'FR| Arena Plus LIVE', 'ES| Arena Live PPV', 'CA| Arena FR', 'US| Vista LATIN UNIVISION',
+    'US| Vista TELEMUNDO NETWORK', 'UK| Vista UKRAINE HD/4K', 'FI| Vista FINLAND ᴴᴰ', 'NL| Arena HD/4K', 'PL| Liga Sportowa', 'EXYU| Vista 24/7',
+    'ASIA| Cinema TAMIL', 'ASIA| Vista HINDI', 'KU| Vista KURDISH SPORT', 'AL| Vista ALBANIA SPORT',
   ])('hides other language %s', (name) => {
     expect(isOtherLanguageCategory(name)).toBe(true);
   });
