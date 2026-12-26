@@ -27,6 +27,20 @@ fn extract_xtream_stream_id(url: &str) -> Option<String> {
 // Xtream Types
 // ============================================================================
 
+// Match encodeURIComponent for both player_api query values and playback path segments.
+pub(crate) fn xtream_credential(value: &str) -> String {
+    use std::fmt::Write;
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            write!(encoded, "%{byte:02X}").unwrap();
+        }
+    }
+    encoded
+}
+
 #[derive(Debug, Deserialize)]
 pub struct XtreamCategory {
     #[serde(default)]
@@ -105,6 +119,7 @@ pub async fn sync_xtream_source(
     let client = client_builder.user_agent(ua).build().map_err(|e| e.to_string())?;
 
     let base_url = base_url.trim_end_matches('/');
+    let (username, password) = (xtream_credential(&username), xtream_credential(&password));
 
     // 1. Fetch Categories
     let cat_url = format!(
@@ -1206,6 +1221,7 @@ pub async fn sync_xtream_vod_movies(
     let client = client_builder.user_agent(ua).build().map_err(|e| e.to_string())?;
 
     let base_url = base_url.trim_end_matches('/');
+    let (username, password) = (xtream_credential(&username), xtream_credential(&password));
 
     // 1. Fetch Categories
     let cat_url = format!(
@@ -1315,10 +1331,7 @@ pub async fn sync_xtream_vod_movies(
         }
 
         let ext = stream.container_extension.clone().filter(|e| !e.is_empty()).unwrap_or_else(|| "mp4".to_string());
-        let direct_url = format!(
-            "{}/movie/{}/{}/{}.{}",
-            base_url, username, password, stream_id_str, ext
-        );
+        let direct_url = format!("{base_url}/movie/{username}/{password}/{stream_id_str}.{ext}");
 
         let rating_str = stream.rating.as_ref().and_then(json_value_to_plain_string);
         let year_str = stream.year.as_ref().and_then(json_value_to_plain_string);
@@ -1412,6 +1425,7 @@ pub async fn sync_xtream_vod_series(
     let client = client_builder.user_agent(ua).build().map_err(|e| e.to_string())?;
 
     let base_url = base_url.trim_end_matches('/');
+    let (username, password) = (xtream_credential(&username), xtream_credential(&password));
 
     let cat_url = format!(
         "{}/player_api.php?username={}&password={}&action=get_series_categories",

@@ -1332,6 +1332,9 @@ mod tests {
         upsert(Some("mkv"), Some("http://old/movie/u/p1/5.mkv"));
         assert_eq!(upsert(None, Some("http://new/movie/u/p2/5.mp4")), "http://new/movie/u/p2/5.mkv");
         assert_eq!(upsert(None, None), "http://new/movie/u/p2/5.mkv");
+        use crate::sync_provider::xtream_credential;
+        let encoded = format!("http://new/movie/{}/{}/5.mp4", xtream_credential("a/b"), xtream_credential("p?2 #%"));
+        assert_eq!(upsert(None, Some(&encoded)), "http://new/movie/a%2Fb/p%3F2%20%23%25/5.mkv");
         assert_eq!(upsert(Some("avi"), Some("http://new/movie/u/p2/5.avi")), "http://new/movie/u/p2/5.avi");
         // Not made from an extension, such as a Stalker command: taken as it is
         assert_eq!(upsert(None, Some("stalker_vod:9")), "stalker_vod:9");
