@@ -175,6 +175,56 @@ describe('StalkerClient lists', () => {
         expect(channels.incomplete).toBeUndefined();
     });
 
+    describe('getLiveStreams: adult channel paging', () => {
+        const rows = (from: number, count: number) => Array.from({ length: count }, (_, i) => channel(from + i, '9'));
+        /** `answer` by page number; the portal gives up after `limit` requests so a runaway walk still ends. */
+        const walk = async (answer: (page: number) => unknown, limit = 50) => {
+            const pages: number[] = [];
+            const channels = await live({ 'itv/get_ordered_list': (p: any) => {
+                pages.push(Number(p.p));
+                return pages.length > limit ? new Error('runaway') : answer(Number(p.p));
+            } });
+            return { count: channels.length - 1, incomplete: channels.incomplete ?? false, pages };
+        };
+
+        it.each([
+            ['with a total', 20],
+            ['with a total that is too high', 99],
+            ['without a total', undefined],
+        ])('stops when the portal ignores the page number, %s', async (_name, total) => {
+            const { count, incomplete, pages } = await walk(() => adultPage(rows(100, 14), total));
+            expect({ count, incomplete, pages }).toEqual({ count: 14, incomplete: true, pages: [1, 2] });
+        });
+
+        it('stops at a page limit when every page is new', async () => {
+            const { incomplete, pages } = await walk((p) => adultPage(rows(p * 100, 14)), 2000);
+            expect(pages.length).toBeLessThanOrEqual(500);
+            expect(incomplete).toBe(true);
+        });
+
+        it('walks past short pages to the total', async () => {
+            const { count, incomplete, pages } = await walk((p) => ({ data: rows(p * 100, 10), total_items: '30' }));
+            expect({ count, incomplete, pages }).toEqual({ count: 30, incomplete: false, pages: [1, 2, 3] });
+        });
+
+        it('walks past short pages without a total, and does not call the end certain', async () => {
+            const { count, incomplete } = await walk((p) => ({ data: p <= 3 ? rows(p * 100, 10) : [] }));
+            expect({ count, incomplete }).toEqual({ count: 30, incomplete: true });
+        });
+
+        it('does not count a repeated channel towards the total', async () => {
+            const { count, incomplete } = await walk((p) => adultPage(p === 1 ? rows(100, 14) : rows(110, 6), 20));
+            expect({ count, incomplete }).toEqual({ count: 16, incomplete: true });
+        });
+    });
+
+    it.each([
+        ['an adult reply that is no list', { 'itv/get_all_channels': { data: [channel(1, '9')] }, 'itv/get_ordered_list': {} }],
+        ['a main list shorter than its total', { 'itv/get_all_channels': { data: [channel(1)], total_items: 2 }, 'itv/get_genres': [genres[0]] }],
+    ])('getLiveStreams: %s is incomplete', async (_name, answers) => {
+        expect((await live(answers)).incomplete).toBe(true);
+    });
+
     describe('getSeriesInfo', () => {
         const season = (id: string) => ({ id, is_season: true, season_number: id, name: `Season ${id}` });
         const episodes = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ id: `e${from + i}` }));

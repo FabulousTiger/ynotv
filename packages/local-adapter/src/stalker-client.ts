@@ -46,6 +46,9 @@ interface StalkerGenre {
     censored?: string | number;
 }
 
+/** Bound for a portal that never ends an adult category; a list cut off here counts as incomplete. */
+const MAX_ADULT_PAGES = 500;
+
 export interface StalkerCatchupOptions {
     startTimeMs: number;
     durationMinutes: number;
@@ -795,7 +798,7 @@ export class StalkerClient {
             // Use safeJsonList to handle both {js: []} and {js: {}} responses
             // For get_all_channels, data is often in 'data' key instead of 'js'
             const channelsData = usableRows(this.safeJsonList<any>(rawData, 'data'), 'id');
-            let incomplete = channelsData.incomplete ?? false;
+            let incomplete = channelsData.incomplete || Number(rawData?.total_items) > channelsData.length;
 
             console.log(`[Stalker] Received ${channelsData.length} channels from get_all_channels`);
 
@@ -833,15 +836,13 @@ export class StalkerClient {
                 console.log(`[Stalker] Fetching explicitly for ${censoredGenreIds.length} adult categories to bypass common-list hiding`);
                 
                 for (const genreId of censoredGenreIds) {
-                    let page = 1;
-                    let hasMore = true;
-                    let fetched = 0;
-                    let total = 0;
                     const inMainList = channelsData.some(ch =>
                         String(ch.tv_genre_id) === String(genreId) || String(ch.genre_id) === String(genreId));
-                    
-                    while (hasMore) {
-                        try {
+                    const seenIds = new Set<string>();
+                    let total: number | undefined;
+
+                    try {
+                        for (let page = 1; page <= MAX_ADULT_PAGES; page++) {
                             const resp = await this.fetchStalker<any>('get_ordered_list', 'itv', {
                                 genre: genreId,
                                 force_ch_link_check: '0',
@@ -849,35 +850,31 @@ export class StalkerClient {
                                 censored: '1',
                                 p: page.toString()
                             });
-                            
+
                             const adultChannels = usableRows(this.safeJsonList<any>(resp, 'data'), 'id');
                             if (adultChannels.incomplete) incomplete = true;
-                            total = Math.max(total, Number(resp?.total_items) || 0);
-                            fetched += adultChannels.length;
-                            if (adultChannels.length > 0) {
+                            if (resp?.total_items != null) total = Math.max(total ?? 0, Number(resp.total_items));
+
+                            const newChannels = adultChannels.filter(ac => !seenIds.has(String(ac.id)));
+                            // Past the end a portal answers with nothing or repeats a page
+                            if (newChannels.length === 0) break;
+                            for (const ac of newChannels) {
+                                seenIds.add(String(ac.id));
                                 // Force adult flag for these channels just in case the server marked them 0
-                                for (const ac of adultChannels) {
-                                    ac._forced_adult = true;
-                                }
-                                channelsData.push(...adultChannels);
-                                page++;
-                                
-                                // Standard stalker page size is 14. If we get less, there are no more pages.
-                                if (adultChannels.length < (Number(resp?.max_page_items) || 14)) {
-                                    hasMore = false;
-                                }
-                            } else {
-                                hasMore = false;
-                                // Hidden channels the portal gave earlier may just be missing now
-                                if (page === 1 ? !inMainList : total === 0) incomplete = true;
+                                ac._forced_adult = true;
                             }
-                        } catch (e) {
-                            console.warn(`[Stalker] Failed to fetch adult category ${genreId} page ${page}:`, e);
-                            hasMore = false;
-                            incomplete = true;
+                            channelsData.push(...newChannels);
+                            if (total && seenIds.size >= total) break;
                         }
+                    } catch (e) {
+                        console.warn(`[Stalker] Failed to fetch adult category ${genreId}:`, e);
+                        incomplete = true;
                     }
-                    if (fetched < total) incomplete = true;
+
+                    // Only the portal's own total proves that the list is whole. An empty list is
+                    // believed when the main list has the genre: else its channels may just be missing now.
+                    const whole = seenIds.size > 0 ? !!total && seenIds.size >= total : total === 0 && inMainList;
+                    if (!whole) incomplete = true;
                 }
                 console.log(`[Stalker] Total channels after adding adult categories: ${channelsData.length}`);
             }
