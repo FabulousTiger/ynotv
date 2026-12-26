@@ -630,7 +630,7 @@ export class SqliteTable<T, TKey> {
         });
     }
 
-    async bulkPut(items: T[]): Promise<void> {
+    async bulkPut(items: T[], provider = false): Promise<void> {
         if (items.length === 0) return;
 
         const executeBulkPut = async () => {
@@ -640,15 +640,15 @@ export class SqliteTable<T, TKey> {
             for (let i = 0; i < items.length; i += MEMORY_BATCH_SIZE) {
                 const chunk = items.slice(i, i + MEMORY_BATCH_SIZE);
 
-                if (chunk.length >= 100) {
+                if (!provider && chunk.length >= 100) {
                     try {
                         await this.nativeBulkInsert(chunk, 'replace');
                     } catch (e) {
                         console.warn(`[SqliteAdapter] Native bulk insert failed for chunk, using plugin:`, e);
-                        await this.pluginBulkPut(chunk);
+                        await this.pluginBulkPut(chunk, provider);
                     }
                 } else {
-                    await this.pluginBulkPut(chunk);
+                    await this.pluginBulkPut(chunk, provider);
                 }
 
                 // Allow GC to collect processed items
@@ -666,7 +666,7 @@ export class SqliteTable<T, TKey> {
         await writeLock.run(executeBulkPut);
     }
 
-    private async pluginBulkPut(items: T[]): Promise<void> {
+    private async pluginBulkPut(items: T[], provider: boolean): Promise<void> {
         const db = await this.getDb();
         const keys = Object.keys(items[0] as any);
         const columns = keys.join(',');
@@ -709,7 +709,9 @@ export class SqliteTable<T, TKey> {
                 const sql = `INSERT OR IGNORE INTO ${this.tableName} (${columns}) VALUES ${rowPlaceholders.join(',')}`;
                 await db.execute(sql, allValues);
             } else {
-                const updateClause = nonPkColumns.map(c => `${c} = excluded.${c}`).join(', ');
+                const updateClause = nonPkColumns.map(c => provider
+                    ? `${c} = COALESCE(NULLIF(NULLIF(excluded.${c}, ''), '[]'), ${this.tableName}.${c})`
+                    : `${c} = excluded.${c}`).join(', ');
                 const sql = `INSERT INTO ${this.tableName} (${columns}) VALUES ${rowPlaceholders.join(',')} ON CONFLICT(${this.primaryKey}) DO UPDATE SET ${updateClause}`;
                 await db.execute(sql, allValues);
             }

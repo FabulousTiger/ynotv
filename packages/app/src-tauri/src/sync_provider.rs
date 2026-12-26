@@ -55,11 +55,12 @@ pub struct XtreamStream {
 /// were dropped. Fails when none is usable: a made-up ID would replace every real row.
 fn rows_with_id<T>(rows: Vec<T>, id_of: impl Fn(&T) -> &serde_json::Value) -> Result<(Vec<(String, T)>, bool), String> {
     let total = rows.len();
+    let mut seen = HashSet::new();
     let usable: Vec<(String, T)> = rows
         .into_iter()
         .filter_map(|row| {
             let id = json_value_to_plain_string(id_of(&row)).filter(|id| !id.trim().is_empty())?;
-            Some((id, row))
+            seen.insert(id.trim().to_string()).then_some((id, row))
         })
         .collect();
     if total > 0 && usable.is_empty() {
@@ -114,6 +115,9 @@ pub async fn sync_xtream_source(
         msg
     })?;
     
+    if cat_res.status().as_u16() == 206 {
+        return Err("Unexpected reply from the provider: partial Xtream list".into());
+    }
     let cat_res = cat_res.error_for_status().map_err(|e| {
         let msg = format!("HTTP error from Xtream categories: {}", e);
         error!("[Xtream Sync] {}", msg);
@@ -125,7 +129,12 @@ pub async fn sync_xtream_source(
         e.to_string()
     })?;
 
-    let (xtream_categories, categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
+    let (xtream_categories, mut categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
+    let xtream_categories: Vec<_> = xtream_categories.into_iter().filter(|(_, c)| {
+        let valid = !c.category_name.trim().is_empty();
+        categories_incomplete |= !valid;
+        valid
+    }).collect();
 
     // Map to BulkCategory
     let mut bulk_categories = Vec::with_capacity(xtream_categories.len());
@@ -155,6 +164,9 @@ pub async fn sync_xtream_source(
         msg
     })?;
     
+    if stream_res.status().as_u16() == 206 {
+        return Err("Unexpected reply from the provider: partial Xtream list".into());
+    }
     let stream_res = stream_res.error_for_status().map_err(|e| {
         let msg = format!("HTTP error from Xtream streams: {}", e);
         error!("[Xtream Sync] {}", msg);
@@ -166,7 +178,7 @@ pub async fn sync_xtream_source(
         e.to_string()
     })?;
 
-    let (xtream_streams, channels_incomplete) = rows_with_id(xtream_streams, |s| &s.stream_id)?;
+    let (xtream_streams, mut channels_incomplete) = rows_with_id(xtream_streams, |s| &s.stream_id)?;
 
     // Map to BulkChannel
     let mut bulk_channels = Vec::with_capacity(xtream_streams.len());
@@ -175,6 +187,11 @@ pub async fn sync_xtream_source(
             Some(c) => c.clone(),
             None => "".to_string(), // fallback for missing category
         };
+
+        if stream.name.trim().is_empty() || cat_id_str.trim().is_empty() {
+            channels_incomplete = true;
+            continue;
+        }
 
         let channel_num = stream.num.and_then(|v| {
             if let serde_json::Value::Number(n) = v {
@@ -780,25 +797,6 @@ fn extract_xtream_category_ids(
     }
 }
 
-fn is_valid_stream_icon(icon: &str) -> bool {
-    let trimmed = icon.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    if trimmed.contains("image.tmdb.org/t/p/") {
-        let path = trimmed.trim_end_matches('/');
-        if path.ends_with("w600_and_h900_bestv2")
-            || path.ends_with("w500")
-            || path.ends_with("w185")
-            || path.ends_with("w342")
-            || path.ends_with("original")
-        {
-            return false;
-        }
-    }
-    true
-}
-
 /// Convert a serde_json::Value to a plain string without JSON encoding.
 /// `serde_json::Value::to_string()` keeps the surrounding quotes for string
 /// values (e.g. "2021" -> `"\"2021\""`), which would be stored verbatim in
@@ -1161,6 +1159,9 @@ pub async fn sync_xtream_vod_movies(
         msg
     })?;
     
+    if cat_res.status().as_u16() == 206 {
+        return Err("Unexpected reply from the provider: partial Xtream list".into());
+    }
     let cat_res = cat_res.error_for_status().map_err(|e| {
         let msg = format!("HTTP error from Xtream VOD categories: {}", e);
         error!("[Xtream VOD] {}", msg);
@@ -1171,7 +1172,12 @@ pub async fn sync_xtream_vod_movies(
         error!("[Xtream VOD] Failed to parse categories: {}", e);
         e.to_string()
     })?;
-    let (xtream_categories, categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
+    let (xtream_categories, mut categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
+    let xtream_categories: Vec<_> = xtream_categories.into_iter().filter(|(_, c)| {
+        let valid = !c.category_name.trim().is_empty();
+        categories_incomplete |= !valid;
+        valid
+    }).collect();
 
     let mut bulk_categories = Vec::with_capacity(xtream_categories.len());
     for (index, (cat_id, cat)) in xtream_categories.into_iter().enumerate() {
@@ -1199,6 +1205,9 @@ pub async fn sync_xtream_vod_movies(
         msg
     })?;
     
+    if stream_res.status().as_u16() == 206 {
+        return Err("Unexpected reply from the provider: partial Xtream list".into());
+    }
     let stream_res = stream_res.error_for_status().map_err(|e| {
         let msg = format!("HTTP error from Xtream VOD streams: {}", e);
         error!("[Xtream VOD] {}", msg);
@@ -1219,7 +1228,7 @@ pub async fn sync_xtream_vod_movies(
     })?;
     info!("[Xtream VOD] JSON decoding parsed {} streams in {}ms", xtream_streams.len(), start_parse.elapsed().as_millis());
 
-    let (xtream_streams, content_incomplete) = rows_with_id(xtream_streams, |s| &s.stream_id)?;
+    let (xtream_streams, mut content_incomplete) = rows_with_id(xtream_streams, |s| &s.stream_id)?;
 
     use crate::db_bulk_ops::BulkMovie;
 
@@ -1243,14 +1252,10 @@ pub async fn sync_xtream_vod_movies(
             }
         }
 
-        if final_name.is_empty() {
-            let has_icon = stream.stream_icon.as_ref().map(|i| is_valid_stream_icon(i)).unwrap_or(false);
-            if !has_icon {
-                skipped_ids.push(format!("{}_{}", source_id, stream_id_str));
-                continue;
-            } else {
-                final_name = format!("Untitled Movie ({})", stream_id_str);
-            }
+        if final_name.is_empty() || category_ids_json.as_deref().is_none_or(|ids| ids == "[]") {
+            content_incomplete = true;
+            skipped_ids.push(format!("{}_{}", source_id, stream_id_str));
+            continue;
         }
 
         let ext = stream.container_extension.clone().unwrap_or_else(|| "mp4".to_string());
@@ -1265,7 +1270,7 @@ pub async fn sync_xtream_vod_movies(
         let added_str = match stream.added {
             Some(serde_json::Value::Number(n)) => Some(n.to_string()),
             Some(serde_json::Value::String(s)) => Some(s),
-            _ => Some(chrono::Utc::now().to_rfc3339()),
+            _ => None,
         };
 
         bulk_movies.push(BulkMovie {
@@ -1279,7 +1284,7 @@ pub async fn sync_xtream_vod_movies(
             backdrop_path: None,
             popularity: None,
             match_attempted: None,
-            container_extension: Some(ext), // Use the fallback extension here too
+            container_extension: stream.container_extension,
             rating: rating_str,
             director: stream.director,
             year: year_str,
@@ -1361,6 +1366,9 @@ pub async fn sync_xtream_vod_series(
         msg
     })?;
     
+    if cat_res.status().as_u16() == 206 {
+        return Err("Unexpected reply from the provider: partial Xtream list".into());
+    }
     let cat_res = cat_res.error_for_status().map_err(|e| {
         let msg = format!("HTTP error from Xtream Series categories: {}", e);
         error!("[Xtream Series] {}", msg);
@@ -1371,7 +1379,12 @@ pub async fn sync_xtream_vod_series(
         error!("[Xtream Series] Failed to parse categories: {}", e);
         e.to_string()
     })?;
-    let (xtream_categories, categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
+    let (xtream_categories, mut categories_incomplete) = rows_with_id(xtream_categories, |c| &c.category_id)?;
+    let xtream_categories: Vec<_> = xtream_categories.into_iter().filter(|(_, c)| {
+        let valid = !c.category_name.trim().is_empty();
+        categories_incomplete |= !valid;
+        valid
+    }).collect();
 
     let mut bulk_categories = Vec::with_capacity(xtream_categories.len());
     for (index, (cat_id, cat)) in xtream_categories.into_iter().enumerate() {
@@ -1398,6 +1411,9 @@ pub async fn sync_xtream_vod_series(
         msg
     })?;
     
+    if stream_res.status().as_u16() == 206 {
+        return Err("Unexpected reply from the provider: partial Xtream list".into());
+    }
     let stream_res = stream_res.error_for_status().map_err(|e| {
         let msg = format!("HTTP error from Xtream Series streams: {}", e);
         error!("[Xtream Series] {}", msg);
@@ -1418,7 +1434,7 @@ pub async fn sync_xtream_vod_series(
     })?;
     info!("[Xtream Series] JSON decoding parsed {} streams in {}ms", xtream_streams.len(), start_parse.elapsed().as_millis());
 
-    let (xtream_streams, content_incomplete) = rows_with_id(xtream_streams, |s| &s.series_id)?;
+    let (xtream_streams, mut content_incomplete) = rows_with_id(xtream_streams, |s| &s.series_id)?;
 
     use crate::db_bulk_ops::BulkSeries;
 
@@ -1442,18 +1458,10 @@ pub async fn sync_xtream_vod_series(
             }
         }
 
-        if final_name.is_empty() {
-            let has_cover = stream.cover.as_ref().map(|c| match c {
-                serde_json::Value::String(s) => is_valid_stream_icon(s),
-                _ => false,
-            }).unwrap_or(false);
-
-            if !has_cover {
-                skipped_ids.push(format!("{}_{}", source_id, series_id_str));
-                continue;
-            } else {
-                final_name = format!("Untitled Series ({})", series_id_str);
-            }
+        if final_name.is_empty() || category_ids_json.as_deref().is_none_or(|ids| ids == "[]") {
+            content_incomplete = true;
+            skipped_ids.push(format!("{}_{}", source_id, series_id_str));
+            continue;
         }
 
         let rating_str = stream.rating.as_ref().and_then(json_value_to_plain_string);
@@ -1463,7 +1471,7 @@ pub async fn sync_xtream_vod_series(
         let added_str = match added_val {
             Some(serde_json::Value::Number(n)) => Some(n.to_string()),
             Some(serde_json::Value::String(s)) => Some(s),
-            _ => Some(chrono::Utc::now().to_rfc3339()),
+            _ => None,
         };
 
         // Note: db_bulk_ops.rs handles preserving COALESCE fields

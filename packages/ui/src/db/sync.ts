@@ -547,7 +547,7 @@ export async function storeStalkerServerSearchHits(
       clean.category_ids = mergeSearchCategoryIds(previous?.category_ids, clean.category_ids);
       return clean;
     });
-    await db.vodMovies.bulkPut(rows);
+    await db.vodMovies.bulkPut(rows, true);
     return rows as StoredMovie[];
   }
 
@@ -572,7 +572,7 @@ export async function storeStalkerServerSearchHits(
     sanitized.category_ids = mergeSearchCategoryIds(previous?.category_ids, sanitized.category_ids);
     return sanitized;
   });
-  await db.vodSeries.bulkPut(rows as any[]);
+  await db.vodSeries.bulkPut(rows as any[], true);
   return rows as StoredSeries[];
 }
 
@@ -3407,12 +3407,12 @@ export async function syncStalkerCategory(
     if (type === 'movies') {
       // Sanitize items to ensure they match StoredMovie schema
       const movieItems = items.map((item: any) => sanitizeMovie(item));
-      await db.vodMovies.bulkPut(movieItems);
+      await db.vodMovies.bulkPut(movieItems, true);
     } else {
       // Map Channel items to StoredSeries
       const seriesItems = items.map((item: any) => mapStalkerSeriesRow(item, categoryId));
 
-      await db.vodSeries.bulkPut(seriesItems as any[]);
+      await db.vodSeries.bulkPut(seriesItems as any[], true);
     }
 
     debugLog(`[LazyLoad] Sync complete`, 'sync');
@@ -3776,8 +3776,7 @@ export async function syncVodMovies(
       match_attempted: typeof movie.match_attempted === 'string'
         ? movie.match_attempted
         : movie.match_attempted?.toISOString(),
-      // Ensure container_extension has a fallback value (mp4) for providers that return null
-      container_extension: (movie as any).container_extension || 'mp4',
+      container_extension: (movie as any).container_extension,
       rating: (movie as any).rating,
       director: (movie as any).director,
       year: typeof (movie as any).year === 'string'
@@ -4167,7 +4166,7 @@ export async function syncSeriesEpisodes(source: Source, seriesId: string): Prom
     if (staleIds.length > 0) {
       await db.vodEpisodes.bulkDelete(staleIds);
     }
-    await db.vodEpisodes.bulkPut(storedEpisodes);
+    await db.vodEpisodes.bulkPut(storedEpisodes, true);
   }
 
   // Some providers blank the series-level tmdb_id in the get_series list but

@@ -26,7 +26,7 @@ describe.each([
     ['getSeries', 'series_id', 'series_id', 'src_'],
 ] as const)('XtreamClient.%s', (method, rawId, mappedId, prefix) => {
     const idsOf = async (data: unknown) => ((await clientFor(data)[method]()) as any[]).map((row) => row[mappedId]);
-    const row = (id: unknown) => ({ [rawId]: id, name: 'x' });
+    const row = (id: unknown) => ({ category_id: '1', [rawId]: id, name: 'x', category_name: 'x' });
 
     it.each([
         ['an array', [row(1), row('2')]],
@@ -34,6 +34,13 @@ describe.each([
         ['an object with gaps in its index', { 3: row(1), 7: row('2') }],
     ])('accepts %s', async (_name, data) => {
         expect(await idsOf(data)).toEqual([`${prefix}1`, `${prefix}2`]);
+    });
+
+    it('rejects nameless rows and flags duplicate IDs', async () => {
+        await expect(idsOf([{ [rawId]: 1 }])).rejects.toThrow('Unexpected reply');
+        const rows = await clientFor([row(1), row('1')])[method]();
+        expect(rows.incomplete).toBe(true);
+        expect(rows).toHaveLength(1);
     });
 
     it('accepts one bare row and the ID 0', async () => {
@@ -275,7 +282,7 @@ describe('StalkerClient lists', () => {
             ['a short second page without a total', page([season('1')], 1), { '1:0': page(episodes(0, 14)), '1:1': page(episodes(14, 3)) }, 17, true],
             ['a repeated page without a total', page([season('1')], 1), { '1:0': page(episodes(0, 14)), '1:1': page(episodes(0, 14)), '1:2': page(episodes(0, 14)) }, 14, true],
             ['a season list without a total', page([season('1')]), { '1:0': page(episodes(0, 2), 2) }, 2, true],
-            ['an episode listed twice', page([season('1')], 1), { '1:0': page([{ id: 'e1' }, { id: 'e1' }], 2) }, 2, true],
+            ['an episode listed twice', page([season('1')], 1), { '1:0': page([{ id: 'e1' }, { id: 'e1' }], 2) }, 1, true],
             ['a page count instead of a total', page([season('1')], 1), { '1:0': { data: episodes(0, 5), pages: 1 } }, 5, false],
             ['fewer pages than the page count', page([season('1')], 1), { '1:0': { data: episodes(0, 5), pages: 2 } }, 5, true],
             ['an unreadable embedded episode', page([{ id: '1', is_series: 1, series: [1, null] }], 1), {}, 1, true],

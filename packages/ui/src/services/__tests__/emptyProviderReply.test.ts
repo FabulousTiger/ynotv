@@ -475,7 +475,7 @@ describe('malformed Xtream replies, parsed by the real client', () => {
   it('a mixed live list keeps its valid rows and deletes nothing', async () => {
     raw.replies = {
       ...rows,
-      get_live_streams: [{ stream_id: 1, name: 'new name' }, { stream_id: 3, name: 'c' }, { stream_id: null }],
+      get_live_streams: [{ stream_id: 1, name: 'new name', category_id: '2' }, { stream_id: 3, name: 'c', category_id: '2' }, { stream_id: null }],
       get_live_categories: [{ category_id: '2', category_name: 'd' }, { category_id: '' }],
     };
     const result = await syncSource(source('xtream'));
@@ -488,7 +488,7 @@ describe('malformed Xtream replies, parsed by the real client', () => {
 
   it('a mixed channel list protects related categories', async () => {
     raw.replies = {
-      ...rows, get_live_streams: [{ stream_id: 1, name: 'a' }, {}], get_live_categories: [{ category_id: '2', category_name: 'd' }],
+      ...rows, get_live_streams: [{ stream_id: 1, name: 'a', category_id: '2' }, {}], get_live_categories: [{ category_id: '2', category_name: 'd' }],
     };
     await syncSource(source('xtream'));
     expect(ids('channels', 'stream_id')).toEqual(['src_1', 'src_2']);
@@ -503,12 +503,20 @@ describe('malformed Xtream replies, parsed by the real client', () => {
     for (const key of ['channels', 'vodMovies', 'vodSeries']) expect(tables[key]).toHaveLength(2);
   });
 
+  it('missing membership cannot overwrite a channel or prune its neighbours', async () => {
+    tables.channels[0].category_ids = ['src_1'];
+    raw.replies = { ...rows, get_live_streams: [{ stream_id: 1, name: 'broken' }] };
+    await syncSource(source('xtream'));
+    expect(tables.channels[0].category_ids).toEqual(['src_1']);
+    expect(tables.channels).toHaveLength(2);
+  });
+
   it('mixed VOD lists keep their valid rows and delete nothing', async () => {
     raw.replies = {
       ...rows,
-      get_vod_streams: [{ stream_id: 3, name: 'c' }, { stream_id: '' }],
+      get_vod_streams: [{ stream_id: 3, name: 'c', category_id: '2' }, { stream_id: '' }],
       get_vod_categories: [{ category_id: '2', category_name: 'd' }, {}],
-      get_series: [{ series_id: 3, name: 'c' }, { series_id: {} }],
+      get_series: [{ series_id: 3, name: 'c', category_id: '2' }, { series_id: {} }],
       get_series_categories: [{ category_id: '2', category_name: 'd' }, null],
     };
     const result = await syncVodForSource(source('xtream'));
@@ -654,6 +662,14 @@ describe('Stalker replies, parsed by the real client', () => {
     answers({ 'itv/get_all_channels': wrapped ? { js: { data: [row, { ...row, id: 1 }], total_items: 2 } }
       : { data: [row], total_items: 100 } });
     await syncSource(source('stalker'));
+    expect(tables.channels).toHaveLength(2);
+  });
+
+  it('keeps playable channels when a command is missing', async () => {
+    tables.channels[0].direct_url = 'http://works';
+    answers({ 'itv/get_all_channels': { js: { data: [{ id: '1', name: 'broken' }] } } });
+    await syncSource(source('stalker'));
+    expect(tables.channels[0].direct_url).toBe('http://works');
     expect(tables.channels).toHaveLength(2);
   });
 

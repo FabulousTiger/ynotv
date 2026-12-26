@@ -595,6 +595,7 @@ export class StalkerClient {
                         timeout: STALKER_TIMEOUT_MS,
                     });
 
+                    if (response.status === 206) throw new Error(`${UNEXPECTED_REPLY}: partial HTTP response`);
                     if (!response.ok) {
                         if (response.status === 401 || response.status === 403) {
                             console.warn(`[Stalker] Auth/Token error (${response.status}). Clearing cached token for source ${this.sourceId}.`);
@@ -774,7 +775,7 @@ export class StalkerClient {
             include_censored: '1',
             censored: '1'
         });
-        const genres = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id');
+        const genres = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id', g => typeof g.title === 'string' && !!g.title.trim());
 
         console.log(`[Stalker] Fetched ${genres.length} live categories`);
 
@@ -812,7 +813,7 @@ export class StalkerClient {
 
             // Also fetch genres for category mapping
             const rawGenres = await this.fetchStalker<any>('get_genres', 'itv');
-            const genres = usableRows(this.safeJsonList<StalkerGenre>(rawGenres), 'id');
+            const genres = usableRows(this.safeJsonList<StalkerGenre>(rawGenres), 'id', g => typeof g.title === 'string' && !!g.title.trim());
             // Without every genre, some adult channels are never asked for
             if (genres.incomplete || genres.length === 0) incomplete = true;
             const genreMap = new Map<string, string>();
@@ -890,11 +891,16 @@ export class StalkerClient {
             let providerOrder = 0;
 
             for (const ch of channelsData) {
+                const command = ch.cmd || ch.url;
+                if (typeof command !== 'string' || !command.trim() || typeof ch.name !== 'string' || !ch.name.trim()) {
+                    incomplete = true;
+                    continue;
+                }
                 if (seenChannelIds.has(String(ch.id).trim())) continue;
                 seenChannelIds.add(String(ch.id).trim());
 
                 // Extract raw command
-                const rawCmd = ch.cmd || ch.url || '';
+                const rawCmd = command.trim();
 
                 // Determine if we need to resolve this URL via create_link (Stalker token) or play directly
                 // Logic based on STALKER PLAYER.py: if "/ch/" in cmd and cmd.endswith("_") -> needs create_link
@@ -948,6 +954,7 @@ export class StalkerClient {
             }
 
             console.log(`[Stalker] Processed ${allChannels.length} live channels`);
+            if (!allChannels.length) throw new Error(`${UNEXPECTED_REPLY}: no playable channel`);
             return markIncomplete(allChannels, incomplete);
         } catch (error) {
             console.error('[Stalker] Error in getLiveStreams:', error);
@@ -959,7 +966,7 @@ export class StalkerClient {
     async getVodCategories(): Promise<ListReply<Category>> {
         await this.ensureToken();
         const rawData = await this.fetchStalker<any>('get_categories', 'vod', { sortby: 'number' });
-        const categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id');
+        const categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id', g => typeof g.title === 'string' && !!g.title.trim());
 
         console.log(`[Stalker] Fetched ${categories.length} raw VOD categories`);
 
@@ -1388,7 +1395,7 @@ export class StalkerClient {
         console.log(`[Stalker] Fetched ${allItems.length} total VOD items`);
 
         // Filter for movies only (is_series!="1")
-        const filteredMovies = usableRows(allItems, 'id').filter((item: any) => {
+        const filteredMovies = usableRows(allItems, 'id', item => typeof item.name === 'string' && !!item.name.trim()).filter((item: any) => {
             const isSeries = item.is_series;
             return isSeries !== "1" && isSeries !== 1 && isSeries !== true;
         });
@@ -1428,7 +1435,7 @@ export class StalkerClient {
         // Try type='series' first for series categories
         try {
             const rawData = await this.fetchStalker<any>('get_categories', 'series', { sortby: 'number' });
-            categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id');
+            categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id', g => typeof g.title === 'string' && !!g.title.trim());
             console.log(`[Stalker] Fetched ${categories.length} raw series categories`);
         } catch (err) {
             seriesFailed = true;
@@ -1442,7 +1449,7 @@ export class StalkerClient {
             try {
                 isFallback = true;
                 const rawData = await this.fetchStalker<any>('get_categories', 'vod', { sortby: 'number' });
-                categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id');
+                categories = usableRows(this.safeJsonList<StalkerGenre>(rawData), 'id', g => typeof g.title === 'string' && !!g.title.trim());
                 console.log(`[Stalker] Fetched ${categories.length} VOD categories as fallback for series`);
             } catch (err) {
                 console.error('[Stalker] Failed to fetch VOD categories as fallback for series:', err);
@@ -1506,7 +1513,7 @@ export class StalkerClient {
                 extraParams.episode_id = '0';
             }
             try {
-                const res = usableRows(await this.fetchOrderedListPages(type, extraParams, concurrency, onProgress), 'id');
+                const res = usableRows(await this.fetchOrderedListPages(type, extraParams, concurrency, onProgress), 'id', item => typeof item.name === 'string' && !!item.name.trim());
                 lastError = null;
                 return res;
             } catch (err) {

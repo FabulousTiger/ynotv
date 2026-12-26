@@ -13,7 +13,7 @@
 import type { Channel, Category, Movie, Series, Season } from '@ynotv/core';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { parseXmltv, type XmltvProgram } from './xmltv-parser';
-import { UNEXPECTED_REPLY, markIncomplete, usableRows, type ListReply } from './list-reply';
+import { UNEXPECTED_REPLY, isUsableId, markIncomplete, usableRows, type ListReply } from './list-reply';
 
 export interface XtreamConfig {
   baseUrl: string;
@@ -185,7 +185,7 @@ export class XtreamClient {
           headers
         });
         console.log('[Xtream] Response status:', response.status);
-        if (!response.ok) {
+        if (!response.ok || response.status === 206) {
           const text = await response.text();
           console.error('[Xtream] Error response body:', text);
           throw new Error(`Xtream API error: ${response.status} ${response.statusText}`);
@@ -205,7 +205,7 @@ export class XtreamClient {
       if (!result.success || !result.data) {
         throw new Error(result.error || 'Fetch failed');
       }
-      if (!result.data.ok) {
+      if (!result.data.ok || result.data.status === 206) {
         throw new Error(`Xtream API error: ${result.data.status} ${result.data.statusText}`);
       }
       const { text } = result.data;
@@ -214,7 +214,7 @@ export class XtreamClient {
 
     // Fallback to regular fetch (works in Node.js or when CORS is not an issue)
     const response = await fetch(url, { headers });
-    if (!response.ok) {
+    if (!response.ok || response.status === 206) {
       throw new Error(`Xtream API error: ${response.status} ${response.statusText}`);
     }
     return this.parseJson<T>(() => response.json());
@@ -232,7 +232,7 @@ export class XtreamClient {
       if (!result.success || !result.data) {
         throw new Error(result.error || 'Fetch failed');
       }
-      if (!result.data.ok) {
+      if (!result.data.ok || result.data.status === 206) {
         throw new Error(`Xtream API error: ${result.data.status} ${result.data.statusText}`);
       }
       return result.data.text;
@@ -252,7 +252,7 @@ export class XtreamClient {
     }
 
     const response = await fetch(url, { headers });
-    if (!response.ok) {
+    if (!response.ok || response.status === 206) {
       throw new Error(`Failed to fetch EPG: ${response.status} ${response.statusText}`);
     }
     return response.text();
@@ -343,7 +343,12 @@ export class XtreamClient {
     const rows = keys.length > 0 && keys.every(key => /^\d+$/.test(key))
       ? (Object.values(data) as T[])
       : this.ensureArray<T>(data);
-    return usableRows(rows, idField);
+    return usableRows(rows, idField, (row: any) => {
+      if (idField === 'id') return true;
+      const category = idField === 'category_id';
+      const name = category ? row.category_name : row.name;
+      return typeof name === 'string' && !!name.trim() && (category || isUsableId(row.category_id));
+    });
   }
 
   // ===========================================================================
@@ -379,7 +384,7 @@ export class XtreamClient {
       name: stream.name,
       stream_icon: stream.stream_icon || '',
       epg_channel_id: stream.epg_channel_id || '',
-      category_ids: stream.category_id ? [`${this.sourceId}_${stream.category_id}`] : [],
+      category_ids: [`${this.sourceId}_${stream.category_id}`],
       direct_url: this.buildStreamUrl('live', stream.stream_id),
       source_id: this.sourceId,
       tv_archive: stream.tv_archive === 1,
@@ -419,9 +424,10 @@ export class XtreamClient {
       stream_id: `${this.sourceId}_${vod.stream_id}`,
       name: vod.name,
       title: vod.title,
+      container_extension: vod.container_extension || undefined,
       year: vod.year,
       stream_icon: vod.stream_icon || '',
-      category_ids: vod.category_id ? [`${this.sourceId}_vod_${vod.category_id}`] : [],
+      category_ids: [`${this.sourceId}_vod_${vod.category_id}`],
       direct_url: this.buildStreamUrl('movie', vod.stream_id, vod.container_extension),
       source_id: this.sourceId,
       plot: vod.plot,
@@ -503,7 +509,7 @@ export class XtreamClient {
       title: series.title,
       year: series.year,
       cover: series.cover || '',
-      category_ids: series.category_id ? [`${this.sourceId}_series_${series.category_id}`] : [],
+      category_ids: [`${this.sourceId}_series_${series.category_id}`],
       source_id: this.sourceId,
       plot: series.plot,
       cast: series.cast,
