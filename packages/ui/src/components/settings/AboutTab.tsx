@@ -1,4 +1,4 @@
-import { checkForUpdates } from '../../services/updater';
+import { checkForUpdates, getUpdateChannel, type UpdateChannel } from '../../services/updater';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { useState, useEffect } from 'react';
@@ -102,6 +102,16 @@ export function AboutTab() {
     return localStorage.getItem('ynotv_app_icon') || 'midnight-4b';
   });
   const [switchingIcon, setSwitchingIcon] = useState(false);
+  const [updateChannel, setUpdateChannel] = useState<UpdateChannel | null>(null);
+
+  const handleSelectChannel = async (channel: UpdateChannel) => {
+    setUpdateChannel(channel);
+    try {
+      await window.storage?.updateSettings({ updateChannel: channel });
+    } catch (e) {
+      console.error('[About] Failed to save the update setting:', e);
+    }
+  };
 
   const handleSelectIcon = async (iconId: string) => {
     setSelectedIcon(iconId);
@@ -118,6 +128,7 @@ export function AboutTab() {
 
   useEffect(() => {
     getVersion().then(setVersion).catch(() => setVersion(''));
+    getUpdateChannel().then(setUpdateChannel).catch(() => setUpdateChannel(null));
     invoke<YtdlpInfo>('ytdlp_info')
       .then(setYtdlp)
       .catch(() => setYtdlp({ found: false, path: null, version: null }));
@@ -292,6 +303,19 @@ export function AboutTab() {
             <p style={{ margin: '0 0 16px 0', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
               {i18n.t('settings:about.updatesDescription')}
             </p>
+
+            <label className="about-row" style={{ marginBottom: '16px' }}>
+              <span className="about-label">{i18n.t('settings:about.updateChannel')}</span>
+              <select
+                value={updateChannel ?? ''}
+                disabled={updateChannel === null}
+                onChange={(e) => handleSelectChannel(e.target.value as UpdateChannel)}
+              >
+                <option value="off">{i18n.t('settings:about.updateChannelOff')}</option>
+                <option value="stable">{i18n.t('settings:about.updateChannelStable')}</option>
+                <option value="preview">{i18n.t('settings:about.updateChannelPreview')}</option>
+              </select>
+            </label>
 
             <button
               className="sync-btn"

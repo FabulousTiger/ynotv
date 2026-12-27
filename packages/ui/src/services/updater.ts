@@ -1,5 +1,37 @@
-import { check, Update, DownloadEvent } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
+import { Update } from '@tauri-apps/plugin-updater';
+import { invoke } from '@tauri-apps/api/core';
+import { getVersion } from '@tauri-apps/api/app';
+
+export type UpdateChannel = 'off' | 'stable' | 'preview';
+
+/** The saved choice, else preview for a beta build and stable for any other. */
+export function resolveUpdateChannel(saved: unknown, version: string): UpdateChannel {
+  if (saved === 'off' || saved === 'stable' || saved === 'preview') return saved;
+  return version.includes('-beta') ? 'preview' : 'stable';
+}
+
+export async function getUpdateChannel(): Promise<UpdateChannel> {
+  let saved: unknown;
+  try {
+    saved = (await window.storage?.getSettings())?.data?.updateChannel;
+  } catch (error) {
+    console.warn('[Updater] Could not read the update setting:', error);
+  }
+  return resolveUpdateChannel(saved, await getVersion());
+}
+
+async function checkChannel(channel: 'stable' | 'preview'): Promise<Update | null> {
+  const metadata = await invoke<ConstructorParameters<typeof Update>[0] | null>('check_for_update', { channel });
+  return metadata ? new Update(metadata) : null;
+}
+
+/** Check asked for by the user: with updates off it still looks, on the version's own channel. */
+export async function checkForAppUpdate(): Promise<Update | null> {
+  const channel = await getUpdateChannel();
+  return checkChannel(
+    channel === 'off' ? (resolveUpdateChannel(undefined, await getVersion()) as 'stable' | 'preview') : channel
+  );
+}
 
 // Global state to control the update modal
 let updateModalOpen = false;
@@ -56,9 +88,12 @@ export function checkForUpdates(): void {
  */
 export async function checkForUpdatesSilent(): Promise<void> {
   try {
+    const channel = await getUpdateChannel();
+    if (channel === 'off') return;
+
     console.log('[Updater] Checking for updates (silent)...');
 
-    const update = await check();
+    const update = await checkChannel(channel);
 
     if (update === null) {
       console.log('[Updater] No update available');

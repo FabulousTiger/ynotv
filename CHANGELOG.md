@@ -2,6 +2,10 @@
 
 ## v2.6.0 beta (fork build, in progress)
 
+### Updates and fixes (beta.21)
+
+- **Updates** - The in-app updater now installs this fork's own builds. New setting under `Settings → About`: Off, Stable or Preview (test builds).
+
 ### Added
 
 - **Search & probe panel** - Search no longer takes the bottom of the screen. It opens as a tab next to `Info`; while that tab is open the right-hand column runs from top to bottom and the guide ends at the video's edge. The same mover resizes it, and the video keeps playing. Results show name, provider tag, category, quality and a LIVE or start-time badge. Combine filters (provider, airing now / upcoming / name only, alive / dead / waiting, 50 fps or more, 1080p or more, category), group by provider, category or event, and order by quality, name, source or by hand (drag, pin to top, reset). Grouping by provider splits the panel into one pane per provider with its own scrollbar and a draggable divider. `Probe & rank` probes and ranks the results in place with progress and time left. `1` plays on the main player and `2` sends to the second player. A strip shows each provider's free or in-use state. Hover a row for what is on now and next. Compact mode for small screens and TV. The old bottom search window and the Probe & rank overlay are gone while the panel is on; turn it off under `Settings → Live TV` to get them back.

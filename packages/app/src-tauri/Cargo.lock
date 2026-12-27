@@ -7889,6 +7889,7 @@ dependencies = [
  "rusqlite",
  "rust_cast",
  "rustfft",
+ "semver",
  "serde",
  "serde_json",
  "sqlx",

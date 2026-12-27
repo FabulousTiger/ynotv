@@ -90,6 +90,8 @@ export interface VodPlayInfo {
   preferredMode?: 'embedded' | 'popout' | 'external'; // Optional target player mode override
   // Jellyfin playback metadata used to load its external subtitle streams.
   jellyfinServerUrl?: string;
+  /** Unset follows the running version (see services/updater). */
+  updateChannel?: 'off' | 'stable' | 'preview';
   jellyfinApiKey?: string;
   jellyfinItemId?: string;
   jellyfinMediaSourceId?: string;

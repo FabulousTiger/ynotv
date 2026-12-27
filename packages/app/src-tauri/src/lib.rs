@@ -316,6 +316,7 @@ use logo_cache::{LogoCacheManager, LogoCacheStats};
 
 // TVMaze module for TV Calendar
 mod tvmaze;
+mod update_feed;
 
 mod cast;
 use cast::{
@@ -464,6 +465,49 @@ pub fn get_configured_proxy<R: Runtime>(app: &AppHandle<R>) -> Option<reqwest::P
         }
     }
     None
+}
+
+/// What the JS `Update` class needs; download and install stay with the updater plugin.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateMetadata {
+    rid: tauri::ResourceId,
+    current_version: String,
+    version: String,
+    body: Option<String>,
+    raw_json: serde_json::Value,
+}
+
+#[tauri::command]
+async fn check_for_update<R: Runtime>(
+    webview: tauri::Webview<R>,
+    channel: String,
+) -> Result<Option<UpdateMetadata>, String> {
+    use tauri_plugin_updater::UpdaterExt;
+
+    let Some(feed) = update_feed::feed_url(&channel).await else {
+        return Ok(None);
+    };
+    let endpoint: url::Url = feed.parse().map_err(|_| "Invalid update feed address".to_string())?;
+    let updater = webview
+        .updater_builder()
+        .endpoints(vec![endpoint])
+        .and_then(|builder| builder.build())
+        .map_err(|e| e.to_string())?;
+    match updater.check().await {
+        Ok(Some(update)) => Ok(Some(UpdateMetadata {
+            current_version: update.current_version.clone(),
+            version: update.version.clone(),
+            body: update.body.clone(),
+            raw_json: update.raw_json.clone(),
+            rid: webview.resources_table().add(update),
+        })),
+        Ok(None) => Ok(None),
+        Err(e) => {
+            warn!("[Updater] No update: {e}");
+            Ok(None)
+        }
+    }
 }
 
 #[tauri::command]
@@ -6049,6 +6093,7 @@ pub fn run() {
             cast_toggle_mute,
             cast_resolve_url,
             cast_stop,
+            check_for_update,
             update_proxy_settings,
             test_proxy_connection,
             // OpenSubtitles Secure Credential commands

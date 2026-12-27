@@ -76,6 +76,8 @@ discord-rich-presence = "1.1"
 # Stream Probe dependencies
 regex = "1"
 url = "2"
+# Compares release versions for the updater; already in the lockfile.
+semver = "1"
 
 # FFT dependency for per-process audio visualizer
 rustfft = "6.2"

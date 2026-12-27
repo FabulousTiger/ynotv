@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { check, Update, DownloadEvent } from '@tauri-apps/plugin-updater';
+import { Update, DownloadEvent } from '@tauri-apps/plugin-updater';
+import { checkForAppUpdate } from '../../services/updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { getVersion } from '@tauri-apps/api/app';
 import './UpdateModal.css';
@@ -112,7 +113,7 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
       setProgress(0);
       setError(null);
 
-      const result = await check();
+      const result = await checkForAppUpdate();
 
       if (result === null) {
         setStatus('uptodate');
