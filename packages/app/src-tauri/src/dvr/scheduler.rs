@@ -201,8 +201,9 @@ pub async fn start_recording(
         println!("[DVR Scheduler] Recording task spawned for ID {}: {}", schedule.id, schedule.program_title);
         let record_res = recorder.record(schedule.clone()).await;
 
+        let stopped_by_user = matches!(record_res, Ok(true));
         let final_status = match record_res {
-            Ok(()) => {
+            Ok(_) => {
                 println!("[DVR Scheduler] Recording completed successfully for ID {}", schedule.id);
                 ScheduleStatus::Completed
             }
@@ -223,7 +224,8 @@ pub async fn start_recording(
 
         // Check if schedule is not Canceled, and reschedule if recurring
         if let Ok(Some(current_schedule)) = db.get_schedule(schedule.id) {
-            if current_schedule.status != ScheduleStatus::Canceled {
+            // Stopping one recording does not end its series
+            if stopped_by_user || current_schedule.status != ScheduleStatus::Canceled {
                 if let Err(e) = handle_reschedule(&db, &current_schedule) {
                     error!("Failed to reschedule recurring recording: {}", e);
                 }

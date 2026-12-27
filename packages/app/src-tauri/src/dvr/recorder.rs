@@ -63,6 +63,8 @@ pub struct RecordingManager {
     default_storage: PathBuf,
     /// Database reference
     db: Arc<DvrDatabase>,
+    /// Stops asked for while a recording was still starting
+    cancel_requests: policy::CancelRequests,
     /// App handle for emitting events
     app_handle: tauri::AppHandle,
     /// Channel for recording events
@@ -109,6 +111,7 @@ impl RecordingManager {
             ffmpeg_path,
             default_storage,
             db,
+            cancel_requests: Default::default(),
             app_handle: app_handle.clone(),
             event_tx,
         };
@@ -126,8 +129,19 @@ impl RecordingManager {
         Ok(manager)
     }
 
-    /// Record a scheduled program
-    pub async fn record(&self, schedule: Schedule) -> Result<()> {
+    /// Record a scheduled program. `Ok(true)` means the user stopped it.
+    pub async fn record(&self, schedule: Schedule) -> Result<bool> {
+        let schedule_id = schedule.id;
+        let result = self.run_recording(schedule).await;
+        // Still set: the stop came before FFmpeg was running
+        if self.cancel_requests.take(schedule_id) {
+            self.db.update_schedule_status(schedule_id, ScheduleStatus::Canceled)?;
+            return Ok(true);
+        }
+        result
+    }
+
+    async fn run_recording(&self, schedule: Schedule) -> Result<bool> {
         // Check if FFmpeg is available
         if !self.ffmpeg_path.exists() && which::which(&self.ffmpeg_path).is_err() {
             return Err(anyhow::anyhow!(
@@ -218,6 +232,10 @@ impl RecordingManager {
 
         // Calculate recording duration
         let duration_secs = schedule.actual_end() - schedule.actual_start();
+
+        if self.cancel_requests.is_requested(schedule.id) {
+            return Ok(true);
+        }
 
         // Create recording entry in database
         let recording_id = self.db.add_recording(
@@ -433,7 +451,14 @@ impl RecordingManager {
             speed_bytes_instant: speed_bytes_instant.clone(),
         };
 
-        self.active_recordings.lock().insert(schedule.id, handle);
+        {
+            // Same lock as `stop_recording`, so a stop cannot slip in between
+            let mut recordings = self.active_recordings.lock();
+            if self.cancel_requests.take(schedule.id) {
+                let _ = handle.cancel_tx.send(true);
+            }
+            recordings.insert(schedule.id, handle);
+        }
 
         // Wait for completion
         let (stop_reason, result) = self.wait_for_recording(
@@ -563,7 +588,7 @@ impl RecordingManager {
                 let event = RecordingEvent::completed(&schedule, recording_id);
                 let _ = self.event_tx.send(event).await;
 
-                Ok(())
+                Ok(false)
             }
             Err(e) => {
                 error!("Recording #{} failed: {}", recording_id, e);
@@ -580,13 +605,20 @@ impl RecordingManager {
                 };
 
                 // Update database
-                let stored = self.db.update_recording_status(
+                let stopped_by_user = matches!(stop_reason, StopReason::StoppedByUser);
+                let mut stored = self.db.update_recording_status(
                     recording_id,
                     status.clone(),
                     Some(file_size),
                     Some(&e.to_string()),
                     Some(stop_reason.as_code()),
                 );
+                if stopped_by_user {
+                    stored = stored.and(self.db.update_schedule_status(
+                        schedule.id,
+                        policy::status_after_user_stop(file_size),
+                    ));
+                }
                 self.active_recordings.lock().remove(&schedule.id);
                 stored?;
 
@@ -622,7 +654,11 @@ impl RecordingManager {
                 let event = RecordingEvent::failed(&schedule, e.to_string());
                 let _ = self.event_tx.send(event).await;
 
-                Err(e)
+                if stopped_by_user {
+                    Ok(true)
+                } else {
+                    Err(e)
+                }
             }
         }
     }
@@ -913,36 +949,17 @@ impl RecordingManager {
             println!("[DVR Recorder] Active recordings: {:?}", recordings.keys().collect::<Vec<_>>());
         }
 
-        // Get the cancel_tx sender
-        let cancel_tx = {
-            let recordings = self.active_recordings.lock();
-            recordings.get(&schedule_id).map(|h| h.cancel_tx.clone())
-        };
-
-        if let Some(cancel_tx) = cancel_tx {
-            println!("[DVR Recorder] Found recording, sending cancellation signal");
-            info!("Sending cancellation signal for schedule {}", schedule_id);
-            let _ = cancel_tx.send(true);
-
-            // Give the cancellation a moment to be processed, then kill directly
-            tokio::time::sleep(Duration::from_millis(100)).await;
-
-            // Also try to kill the process directly
-            // Take the process out of the handle while the lock is held, then kill outside
-            let process_to_kill = {
-                let mut recordings = self.active_recordings.lock();
-                recordings.get_mut(&schedule_id).and_then(|h| h.process.take())
-            };
-            if let Some(mut process) = process_to_kill {
-                println!("[DVR Recorder] Killing FFmpeg process directly");
-                let _ = process.kill().await;
-                info!("Killed FFmpeg process for schedule {}", schedule_id);
-            } else {
-                println!("[DVR Recorder] Process already taken (likely already stopped)");
+        let recordings = self.active_recordings.lock();
+        match recordings.get(&schedule_id) {
+            // The waiting task stops FFmpeg: 'q' first, then a kill
+            Some(handle) => {
+                info!("Sending cancellation signal for schedule {}", schedule_id);
+                let _ = handle.cancel_tx.send(true);
             }
-        } else {
-            println!("[DVR Recorder] No active recording found for schedule {}", schedule_id);
-            info!("No active recording found for schedule {}", schedule_id);
+            None => {
+                info!("Schedule {} is still starting; it will not record", schedule_id);
+                self.cancel_requests.request(schedule_id);
+            }
         }
 
         Ok(())

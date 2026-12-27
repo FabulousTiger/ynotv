@@ -1,5 +1,7 @@
 //! Recording decisions that need neither FFmpeg nor Tauri.
 
+use crate::dvr::models::ScheduleStatus;
+
 /// The `-t` limit for FFmpeg. Only a finite (catch-up) download gets one: a live
 /// recording is ended by the end-time waiter, which follows edits to the end time
 /// and does not count the length from the moment FFmpeg started.
@@ -54,9 +56,48 @@ pub fn next_occurrence(
     }
 }
 
+/// Stops asked for before FFmpeg was running, by schedule id.
+#[derive(Default)]
+pub struct CancelRequests(std::sync::Mutex<std::collections::HashSet<i64>>);
+
+impl CancelRequests {
+    pub fn request(&self, schedule_id: i64) {
+        self.0.lock().unwrap().insert(schedule_id);
+    }
+
+    pub fn is_requested(&self, schedule_id: i64) -> bool {
+        self.0.lock().unwrap().contains(&schedule_id)
+    }
+
+    /// Returns whether a stop was asked for, and forgets it.
+    pub fn take(&self, schedule_id: i64) -> bool {
+        self.0.lock().unwrap().remove(&schedule_id)
+    }
+}
+
+/// How a schedule ends when the user stops it: never as failed.
+pub fn status_after_user_stop(file_size: i64) -> ScheduleStatus {
+    if file_size > 0 {
+        ScheduleStatus::Completed
+    } else {
+        ScheduleStatus::Canceled
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stop_during_start_is_remembered_once() {
+        let requests = CancelRequests::default();
+        requests.request(7);
+        assert!(requests.is_requested(7) && !requests.is_requested(8));
+        assert!(requests.take(7));
+        assert!(!requests.take(7));
+        assert_eq!(status_after_user_stop(10), ScheduleStatus::Completed);
+        assert_eq!(status_after_user_stop(0), ScheduleStatus::Canceled);
+    }
 
     #[test]
     fn record_until_stop_is_live() {
