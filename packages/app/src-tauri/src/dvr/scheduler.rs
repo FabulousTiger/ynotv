@@ -20,6 +20,12 @@ const MISSED_RECORDING_GRACE_SECONDS: i64 = 300;
 /// Poll interval in seconds
 const POLL_INTERVAL_SECONDS: u32 = 30;
 
+/// Recording starts hold this shared; installing an update holds it exclusively,
+/// until the process exits or the install fails.
+pub static UPDATE_GATE: parking_lot::RwLock<()> = parking_lot::const_rwlock(());
+
+pub const UPDATE_IN_PROGRESS: &str = "An update is being installed; a recording cannot start now";
+
 /// Manages the recording schedule
 pub struct Scheduler {
     db: Arc<DvrDatabase>,
@@ -192,6 +198,11 @@ pub async fn start_recording(
         "Starting recording: {} - {} on {}",
         schedule.program_title, schedule.channel_name, schedule.channel_id
     );
+
+    // Held until the row says `recording`, which the install check sees
+    let Some(_gate) = UPDATE_GATE.try_read() else {
+        anyhow::bail!(UPDATE_IN_PROGRESS);
+    };
 
     // Another instance records: the schedule stays waiting and that one picks it up
     if !db.claim_recording_ownership(chrono::Utc::now().timestamp())? {

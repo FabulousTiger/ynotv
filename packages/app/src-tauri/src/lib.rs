@@ -514,9 +514,14 @@ async fn install_update(
         )
         .await
         .map_err(|e| e.to_string())?;
+    // No recording can start between this check and the installer ending the process
+    let gate = crate::dvr::scheduler::UPDATE_GATE.write();
     // A recording may have started during the download
     refuse_update_while_recording(webview.app_handle())?;
-    update.install(bytes).map_err(|e| e.to_string())
+    update.install(bytes).map_err(|e| e.to_string())?;
+    // Installed but still running (not on Windows): stay closed until the restart
+    std::mem::forget(gate);
+    Ok(())
 }
 
 #[tauri::command]
