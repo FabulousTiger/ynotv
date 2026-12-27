@@ -3648,13 +3648,10 @@ async fn pause_download(id: String) -> Result<(), String> {
 #[tauri::command]
 async fn delete_download_file(path: String) -> Result<(), String> {
     debug!("[Downloader] delete_download_file called for path={}", path);
-    let _ = tokio::fs::remove_file(&path).await;
-    let _ = tokio::fs::remove_file(format!("{}.ytdl", path)).await;
+    download_target::discard(std::path::Path::new(&path));
 
     // Also clean up HLS temp paths
-    let temp_ts = format!("{}.temp.ts", path);
-    let _ = tokio::fs::remove_file(&temp_ts).await;
-    let _ = tokio::fs::remove_file(format!("{}.ytdl", temp_ts)).await;
+    download_target::discard(std::path::Path::new(&format!("{}.temp.ts", path)));
     Ok(())
 }
 
@@ -4223,6 +4220,8 @@ async fn download_media(
     let app_handle_clone = app_handle.clone();
     
     tokio::spawn(async move {
+        // A retry file left by a crash is stale
+        let _ = download_target::finish_retry(std::path::Path::new(&active_save_path), false);
         let res = do_download(
             app_handle_clone.clone(),
             id.clone(),
@@ -4234,6 +4233,11 @@ async fn download_media(
             resume,
             &mut cancel_rx,
         ).await;
+        // A from-scratch retry replaces the kept partial only if it succeeded
+        let res = match download_target::finish_retry(std::path::Path::new(&active_save_path), res.is_ok()) {
+            Ok(()) => res,
+            Err(e) => Err(DownloadError::Failed(format!("Could not save the retried download: {}", e))),
+        };
 
         // A "successful" download that produced an empty/missing file is a failure
         // (e.g. yt-dlp --ignore-errors exiting 0, or the server returning an empty body).
@@ -4783,7 +4787,9 @@ async fn do_download(
         }
 
         // Fallback to FFmpeg if yt-dlp is not available
-        return ffmpeg_download(app_handle, id, title, url, save_path, user_agent, duration_secs, cancel_rx).await;
+        // FFmpeg cannot resume, so it must not write over a kept partial
+        let out = download_target::retry_path(std::path::Path::new(&save_path)).to_string_lossy().to_string();
+        return ffmpeg_download(app_handle, id, title, url, out, user_agent, duration_secs, cancel_rx).await;
     } else {
         let ua = user_agent.clone().unwrap_or_else(|| "VLC/3.0.18 LibVLC/3.0.18".to_string());
         let mut client_builder = reqwest::Client::builder()
@@ -4889,7 +4895,8 @@ async fn do_download(
             );
             // The player (libavformat) may still be served video where reqwest gets a page, so try FFmpeg.
             info!("[Downloader] '{}' retrying with FFmpeg after non-video response", title);
-            return match ffmpeg_download(app_handle, id, title, url, save_path, user_agent, duration_secs, cancel_rx).await {
+            let out = download_target::retry_path(std::path::Path::new(&save_path)).to_string_lossy().to_string();
+            return match ffmpeg_download(app_handle, id, title, url, out, user_agent, duration_secs, cancel_rx).await {
                 Ok(()) => Ok(()),
                 Err(DownloadError::Failed(e)) => Err(DownloadError::Failed(format!("{} (FFmpeg fallback also failed: {})", page_msg, e))),
                 Err(other) => Err(other),
@@ -4904,7 +4911,13 @@ async fn do_download(
             open_options.write(true).create(true).truncate(true);
         }
 
-        let mut file = open_options.open(&save_path).await.map_err(|e| DownloadError::Failed(format!("Failed to open output file: {}", e)))?;
+        // Starting over goes into a second file; the kept partial stays until that succeeds
+        let write_path = if !is_partial && file_exists {
+            download_target::retry_path(std::path::Path::new(&save_path))
+        } else {
+            std::path::PathBuf::from(&save_path)
+        };
+        let mut file = open_options.open(&write_path).await.map_err(|e| DownloadError::Failed(format!("Failed to open output file: {}", e)))?;
 
         let total_bytes = if is_partial {
             res.content_length().map(|len| len + bytes_written)
