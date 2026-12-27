@@ -4250,8 +4250,7 @@ async fn download_media(
     let app_handle_clone = app_handle.clone();
     
     tokio::spawn(async move {
-        // A retry file left by a crash is stale
-        let _ = download_target::finish_retry(std::path::Path::new(&active_save_path), false);
+        let mut retry = download_target::Retry::default();
         let res = do_download(
             app_handle_clone.clone(),
             id.clone(),
@@ -4262,9 +4261,10 @@ async fn download_media(
             duration_secs,
             resume,
             &mut cancel_rx,
+            &mut retry,
         ).await;
         // A from-scratch retry replaces the kept partial only if it succeeded
-        let res = match download_target::finish_retry(std::path::Path::new(&active_save_path), res.is_ok()) {
+        let res = match retry.finish(std::path::Path::new(&active_save_path), res.is_ok()) {
             Ok(()) => res,
             Err(e) => Err(DownloadError::Failed(format!("Could not save the retried download: {}", e))),
         };
@@ -4676,6 +4676,7 @@ async fn do_download(
     duration_secs: Option<u64>,
     resume: Option<bool>,
     cancel_rx: &mut tokio::sync::watch::Receiver<Option<DownloadControl>>,
+    retry: &mut download_target::Retry,
 ) -> Result<(), DownloadError> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
     use futures_util::StreamExt;
@@ -4818,7 +4819,9 @@ async fn do_download(
 
         // Fallback to FFmpeg if yt-dlp is not available
         // FFmpeg cannot resume, so it must not write over a kept partial
-        let out = download_target::retry_path(std::path::Path::new(&save_path)).to_string_lossy().to_string();
+        let out = retry.path(std::path::Path::new(&save_path))
+            .map_err(|e| DownloadError::Failed(format!("Failed to create retry file: {}", e)))?
+            .to_string_lossy().to_string();
         return ffmpeg_download(app_handle, id, title, url, out, user_agent, duration_secs, cancel_rx).await;
     } else {
         let ua = user_agent.clone().unwrap_or_else(|| "VLC/3.0.18 LibVLC/3.0.18".to_string());
@@ -4925,7 +4928,9 @@ async fn do_download(
             );
             // The player (libavformat) may still be served video where reqwest gets a page, so try FFmpeg.
             info!("[Downloader] '{}' retrying with FFmpeg after non-video response", title);
-            let out = download_target::retry_path(std::path::Path::new(&save_path)).to_string_lossy().to_string();
+            let out = retry.path(std::path::Path::new(&save_path))
+                .map_err(|e| DownloadError::Failed(format!("Failed to create retry file: {}", e)))?
+                .to_string_lossy().to_string();
             return match ffmpeg_download(app_handle, id, title, url, out, user_agent, duration_secs, cancel_rx).await {
                 Ok(()) => Ok(()),
                 Err(DownloadError::Failed(e)) => Err(DownloadError::Failed(format!("{} (FFmpeg fallback also failed: {})", page_msg, e))),
@@ -4943,7 +4948,8 @@ async fn do_download(
 
         // Starting over goes into a second file; the kept partial stays until that succeeds
         let write_path = if !is_partial && file_exists {
-            download_target::retry_path(std::path::Path::new(&save_path))
+            retry.path(std::path::Path::new(&save_path))
+                .map_err(|e| DownloadError::Failed(format!("Failed to create retry file: {}", e)))?
         } else {
             std::path::PathBuf::from(&save_path)
         };

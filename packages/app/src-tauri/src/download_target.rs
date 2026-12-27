@@ -92,7 +92,6 @@ pub fn discard(active: &Path) {
     let _ = fs::remove_file(active);
     let _ = fs::remove_file(with_suffix(active, ".part"));
     let _ = fs::remove_file(with_suffix(active, ".ytdl"));
-    let _ = fs::remove_file(retry_name(active));
 }
 
 /// Drops an unused placeholder (yt-dlp would take it for a finished download).
@@ -194,77 +193,113 @@ mod tests {
     }
 }
 
-/// The file beside `active` that holds a from-scratch retry. It keeps the extension
+/// The `n`th candidate beside `active` for a from-scratch retry. It keeps the extension
 /// (FFmpeg picks the format from it) and counts as a companion of the download.
-fn retry_name(active: &Path) -> PathBuf {
-    let mut suffix = OsString::from(".retry");
-    if let Some(ext) = active.extension() {
-        suffix.push(".");
-        suffix.push(ext);
+fn retry_name(active: &Path, n: u32) -> PathBuf {
+    let mut suffix = String::from(".retry");
+    if n > 1 {
+        suffix.push_str(&n.to_string());
     }
-    let mut name = active.as_os_str().to_os_string();
-    name.push(suffix);
+    let mut name = with_suffix(active, &suffix).into_os_string();
+    if let Some(ext) = active.extension() {
+        name.push(".");
+        name.push(ext);
+    }
     PathBuf::from(name)
 }
 
-/// Where to write when the download has to start over: `active` itself unless it
-/// already holds data, which must survive until the new copy is complete.
-pub fn retry_path(active: &Path) -> PathBuf {
-    if fs::metadata(active).is_ok_and(|m| m.len() > 0) {
-        retry_name(active)
-    } else {
-        active.to_path_buf()
-    }
-}
+/// The retry file one download attempt created, if it needed one.
+#[derive(Default)]
+pub struct Retry(Option<PathBuf>);
 
-/// Ends an attempt. A successful retry replaces `active`; anything else removes the
-/// retry file and leaves `active` alone. Does nothing if there was no retry file.
-pub fn finish_retry(active: &Path, success: bool) -> io::Result<()> {
-    let retry = retry_name(active);
-    let Ok(meta) = fs::metadata(&retry) else { return Ok(()) };
-    if success && meta.len() > 0 {
-        return fs::rename(&retry, active);
+impl Retry {
+    /// Where to write when the download has to start over: `active` itself unless it
+    /// already holds data, which must survive until the new copy is complete.
+    pub fn path(&mut self, active: &Path) -> io::Result<PathBuf> {
+        if !fs::metadata(active).is_ok_and(|m| m.len() > 0) {
+            return Ok(active.to_path_buf());
+        }
+        for n in 1..1000 {
+            let path = retry_name(active, n);
+            if create_new(&path)? {
+                self.0 = Some(path.clone());
+                return Ok(path);
+            }
+        }
+        Err(io::Error::new(ErrorKind::AlreadyExists, "no free retry file name"))
     }
-    // A file that cannot be removed yet must not turn a cancel into a failure
-    let _ = fs::remove_file(&retry);
-    if success {
-        return Err(io::Error::other("the retry produced an empty file"));
+
+    /// Ends the attempt. A successful retry replaces `active`; anything else removes
+    /// the retry file and leaves `active` alone. Does nothing without a retry file.
+    pub fn finish(self, active: &Path, success: bool) -> io::Result<()> {
+        let Some(retry) = self.0 else { return Ok(()) };
+        if success && fs::metadata(&retry).is_ok_and(|m| m.len() > 0) {
+            return fs::rename(&retry, active);
+        }
+        // A file that cannot be removed yet must not turn a cancel into a failure
+        let _ = fs::remove_file(&retry);
+        if success {
+            return Err(io::Error::other("the retry produced an empty file"));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod retry_tests {
     use super::*;
 
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ynotv-retry-{}-{}", std::process::id(), name));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
     #[test]
     fn a_retry_replaces_saved_data_only_when_it_succeeds() {
-        let dir = std::env::temp_dir().join(format!("ynotv-retry-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = dir("replace");
         for name in ["a.mp4", "b.mkv.temp.ts"] {
             let active = dir.join(name);
             fs::write(&active, b"saved bytes").unwrap();
             // A failed retry and an empty "successful" one both leave the data
             for (content, success) in [(&b"x"[..], false), (b"", true)] {
-                let retry = retry_path(&active);
-                assert_ne!(retry, active);
-                assert_eq!(retry.extension(), active.extension());
-                fs::write(&retry, content).unwrap();
-                assert_eq!(finish_retry(&active, success).is_err(), success);
+                let mut retry = Retry::default();
+                let path = retry.path(&active).unwrap();
+                assert_ne!(path, active);
+                assert_eq!(path.extension(), active.extension());
+                fs::write(&path, content).unwrap();
+                assert_eq!(retry.finish(&active, success).is_err(), success);
                 assert_eq!(fs::read(&active).unwrap(), b"saved bytes");
-                assert!(!retry.exists());
+                assert!(!path.exists());
             }
             // No retry file: nothing changes
-            finish_retry(&active, true).unwrap();
-            fs::write(retry_path(&active), b"whole file").unwrap();
-            finish_retry(&active, true).unwrap();
+            Retry::default().finish(&active, true).unwrap();
+            let mut retry = Retry::default();
+            fs::write(retry.path(&active).unwrap(), b"whole file").unwrap();
+            retry.finish(&active, true).unwrap();
             assert_eq!(fs::read(&active).unwrap(), b"whole file");
-            fs::write(retry_path(&active), b"x").unwrap();
-            discard(&active);
-            assert!(!active.exists() && !retry_path(&active).exists());
         }
         let fresh = dir.join("c.mp4");
-        assert_eq!(retry_path(&fresh), fresh);
+        assert_eq!(Retry::default().path(&fresh).unwrap(), fresh);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_retry_never_touches_a_file_it_did_not_create() {
+        let dir = dir("others");
+        let (active, other) = (dir.join("movie.mp4"), dir.join("movie.mp4.retry.mp4"));
+        fs::write(&active, b"saved").unwrap();
+        fs::write(&other, b"another download").unwrap();
+        for success in [false, true] {
+            let mut retry = Retry::default();
+            let path = retry.path(&active).unwrap();
+            assert_ne!(path, other);
+            fs::write(&path, b"new").unwrap();
+            retry.finish(&active, success).unwrap();
+        }
+        discard(&active);
+        assert_eq!(fs::read(&other).unwrap(), b"another download");
         fs::remove_dir_all(&dir).unwrap();
     }
 }
