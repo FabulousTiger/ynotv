@@ -5179,6 +5179,7 @@
     "checking": "Controleren op beschikbare updates...",
     "checkFailed": "Kan niet controleren op updates. Probeer het later opnieuw.",
     "installFailed": "Kan de update niet downloaden of installeren. Probeer het later opnieuw.",
+    "recordingActive": "Er loopt een opname. Installeer de update nadat die is afgerond.",
     "newVersionAvailable": "Een nieuwe versie van ynoTV is beschikbaar!",
     "currentLabel": "Huidig:",
     "newLabel": "Nieuw:",

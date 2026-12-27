@@ -4745,6 +4745,7 @@
     "checking": "Đang kiểm tra bản cập nhật...",
     "checkFailed": "Không thể kiểm tra bản cập nhật. Vui lòng thử lại sau.",
     "installFailed": "Không thể tải hoặc cài đặt bản cập nhật. Vui lòng thử lại sau.",
+    "recordingActive": "Đang ghi hình. Hãy cài đặt bản cập nhật sau khi ghi xong.",
     "newVersionAvailable": "Đã có phiên bản mới của ynoTV!",
     "currentLabel": "Hiện tại:",
     "newLabel": "Mới:",

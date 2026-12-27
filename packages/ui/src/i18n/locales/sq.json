@@ -5179,6 +5179,7 @@
     "checking": "Duke kontrolluar për përditësime të disponueshme...",
     "checkFailed": "Dështoi kontrollimi i përditësimeve. Provo përsëri më vonë.",
     "installFailed": "Dështoi shkarkimi ose instalimi i përditësimit. Provo përsëri më vonë.",
+    "recordingActive": "Po bëhet një regjistrim. Instalojeni përditësimin pasi të përfundojë.",
     "newVersionAvailable": "Një version i ri i ynoTV është i disponueshëm!",
     "currentLabel": "Aktual:",
     "newLabel": "I ri:",

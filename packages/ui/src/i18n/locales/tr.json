@@ -5179,6 +5179,7 @@
     "checking": "Kullanılabilir güncellemeler kontrol ediliyor...",
     "checkFailed": "Güncellemeler kontrol edilemedi. Lütfen daha sonra tekrar deneyin.",
     "installFailed": "Güncelleme indirilemedi veya yüklenemedi. Lütfen daha sonra tekrar deneyin.",
+    "recordingActive": "Bir kayıt devam ediyor. Güncellemeyi kayıt bittikten sonra yükleyin.",
     "newVersionAvailable": "ynoTV'nin yeni bir sürümü mevcut!",
     "currentLabel": "Geçerli:",
     "newLabel": "Yeni:",

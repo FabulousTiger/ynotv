@@ -627,6 +627,16 @@ impl DvrDatabase {
         Ok(true)
     }
 
+    /// Whether any recording is running or being started.
+    pub fn recording_in_progress(&self) -> Result<bool> {
+        Ok(self.get_conn()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM dvr_schedules WHERE status = 'recording')
+                 OR EXISTS(SELECT 1 FROM dvr_recordings WHERE status = 'recording')",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Closes rows left as `recording` by a crash or forced quit, and continues their
     /// series. Only for startup, before anything records. Files are never touched.
     pub fn recover_interrupted(&self, now: i64) -> Result<()> {
@@ -1797,6 +1807,20 @@ mod missed_tests {
         drop(first);
         assert!(second.claim_recording_ownership(now).unwrap());
         assert_eq!(status(&second), ScheduleStatus::Failed);
+    }
+
+    #[test]
+    fn a_starting_recording_counts_as_in_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = DvrDatabase::open_for_test(&dir.path().join("t.db"));
+        let now = chrono::Utc::now().timestamp();
+        let id = add(&db, now, now + 600, None);
+        assert!(!db.recording_in_progress().unwrap());
+        // No recording row yet: the stream address is still being resolved
+        db.update_schedule_status(id, ScheduleStatus::Recording).unwrap();
+        assert!(db.recording_in_progress().unwrap());
+        db.update_schedule_status(id, ScheduleStatus::Completed).unwrap();
+        assert!(!db.recording_in_progress().unwrap());
     }
 
     #[test]

@@ -64,7 +64,7 @@
     "sql:default",
     "sql:allow-execute",
     "sql:allow-select",
-    "updater:default",
+    "updater:allow-check",
     "process:default"
   ],
   "commands": {

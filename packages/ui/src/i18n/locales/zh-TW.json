@@ -5179,6 +5179,7 @@
     "checking": "正在檢查可用更新...",
     "checkFailed": "檢查更新失敗。請稍後重試。",
     "installFailed": "下載或安裝更新失敗。請稍後重試。",
+    "recordingActive": "正在錄製。請在錄製結束後安裝更新。",
     "newVersionAvailable": "ynoTV 有新版本可用！",
     "currentLabel": "當前：",
     "newLabel": "新：",

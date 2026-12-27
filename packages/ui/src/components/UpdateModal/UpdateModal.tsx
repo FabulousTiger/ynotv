@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Update, DownloadEvent } from '@tauri-apps/plugin-updater';
-import { checkForAppUpdate } from '../../services/updater';
+import { checkForAppUpdate, installAppUpdate } from '../../services/updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { getVersion } from '@tauri-apps/api/app';
 import './UpdateModal.css';
@@ -138,7 +138,7 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
       let downloadedLength = 0;
       let contentLength: number | undefined;
 
-      await update.download((event: DownloadEvent) => {
+      const failure = await installAppUpdate(update, (event: DownloadEvent) => {
         switch (event.event) {
           case 'Started':
             contentLength = event.data.contentLength;
@@ -152,12 +152,16 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
             break;
           case 'Finished':
             setProgress(100);
+            setStatus('installing');
             break;
         }
       });
 
-      setStatus('installing');
-      await update.install();
+      if (failure) {
+        setStatus('error');
+        setError(t(failure));
+        return;
+      }
       await relaunch();
     } catch (e) {
       console.error('[UpdateModal] Failed to download/install update:', e);

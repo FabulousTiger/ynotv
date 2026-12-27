@@ -5179,6 +5179,7 @@
     "checking": "Provera dostupnih ažuriranja...",
     "checkFailed": "Provera ažuriranja nije uspjela. Pokušajte ponovo kasnije.",
     "installFailed": "Preuzimanje ili instaliranje ažuriranja nije uspjelo. Pokušajte ponovo kasnije.",
+    "recordingActive": "Snimanje je u tijeku. Instalirajte ažuriranje nakon što završi.",
     "newVersionAvailable": "Dostupna je nova verzija ynoTV-a!",
     "currentLabel": "Trenutna:",
     "newLabel": "Nova:",

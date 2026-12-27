@@ -5179,6 +5179,7 @@
     "checking": "Elérhető frissítések keresése...",
     "checkFailed": "Nem sikerült frissítéseket keresni. Kérjük, próbálja újra később.",
     "installFailed": "Nem sikerült letölteni vagy telepíteni a frissítést. Kérjük, próbálja újra később.",
+    "recordingActive": "Felvétel van folyamatban. A frissítést a befejezése után telepítse.",
     "newVersionAvailable": "A ynoTV új verziója érhető el!",
     "currentLabel": "Jelenlegi:",
     "newLabel": "Új:",

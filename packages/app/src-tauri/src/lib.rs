@@ -464,6 +464,54 @@ async fn check_for_update<R: Runtime>(
     }
 }
 
+/// Error text the update dialog recognises.
+const UPDATE_BLOCKED_BY_RECORDING: &str = "recording-active";
+
+fn refuse_update_while_recording(app: &tauri::AppHandle) -> Result<(), String> {
+    let starting = app
+        .try_state::<DvrState>()
+        .is_some_and(|dvr| dvr.db.recording_in_progress().unwrap_or(true));
+    if starting || recording_active(app) {
+        return Err(UPDATE_BLOCKED_BY_RECORDING.to_string());
+    }
+    Ok(())
+}
+
+/// Downloads and installs the update `check_for_update` found. On Windows the
+/// installer ends the process without the quit guard, so a recording blocks it.
+/// The UI has no permission to call the plugin's own install command.
+#[tauri::command]
+async fn install_update(
+    webview: tauri::Webview,
+    rid: tauri::ResourceId,
+    on_event: tauri::ipc::Channel<serde_json::Value>,
+) -> Result<(), String> {
+    refuse_update_while_recording(webview.app_handle())?;
+    let update = webview
+        .resources_table()
+        .get::<tauri_plugin_updater::Update>(rid)
+        .map_err(|e| e.to_string())?;
+    let mut started = false;
+    let bytes = update
+        .download(
+            |chunk_length, content_length| {
+                if !started {
+                    started = true;
+                    let _ = on_event.send(serde_json::json!({ "event": "Started", "data": { "contentLength": content_length } }));
+                }
+                let _ = on_event.send(serde_json::json!({ "event": "Progress", "data": { "chunkLength": chunk_length } }));
+            },
+            || {
+                let _ = on_event.send(serde_json::json!({ "event": "Finished" }));
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    // A recording may have started during the download
+    refuse_update_while_recording(webview.app_handle())?;
+    update.install(bytes).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn update_proxy_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     info!("[Proxy] update_proxy_settings command received");
@@ -6095,6 +6143,7 @@ pub fn run() {
             cast_resolve_url,
             cast_stop,
             check_for_update,
+            install_update,
             update_proxy_settings,
             test_proxy_connection,
             // OpenSubtitles Secure Credential commands

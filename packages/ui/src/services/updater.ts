@@ -1,5 +1,5 @@
-import { Update } from '@tauri-apps/plugin-updater';
-import { invoke } from '@tauri-apps/api/core';
+import { Update, type DownloadEvent } from '@tauri-apps/plugin-updater';
+import { invoke, Channel } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 
 export type UpdateChannel = 'off' | 'stable' | 'preview';
@@ -31,6 +31,23 @@ export async function checkForAppUpdate(): Promise<Update | null> {
   return checkChannel(
     channel === 'off' ? (resolveUpdateChannel(undefined, await getVersion()) as 'stable' | 'preview') : channel
   );
+}
+
+/** Downloads and installs the update; returns the message key of a failure, else null. */
+export async function installAppUpdate(
+  update: Update,
+  onEvent: (event: DownloadEvent) => void
+): Promise<'recordingActive' | 'installFailed' | null> {
+  try {
+    const channel = new Channel<DownloadEvent>();
+    channel.onmessage = onEvent;
+    // Not `update.install()`: the app command refuses while a recording runs
+    await invoke('install_update', { rid: update.rid, onEvent: channel });
+    return null;
+  } catch (error) {
+    console.error('[Updater] Failed to download/install update:', error);
+    return String(error).includes('recording-active') ? 'recordingActive' : 'installFailed';
+  }
 }
 
 // Global state to control the update modal

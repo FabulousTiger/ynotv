@@ -5179,6 +5179,7 @@
     "checking": "Suche nach verfügbaren Updates...",
     "checkFailed": "Updates konnten nicht geprüft werden. Versuchen Sie es später erneut.",
     "installFailed": "Update konnte nicht heruntergeladen oder installiert werden. Versuchen Sie es später erneut.",
+    "recordingActive": "Eine Aufnahme läuft. Installieren Sie das Update, wenn sie beendet ist.",
     "newVersionAvailable": "Eine neue Version von ynoTV ist verfügbar!",
     "currentLabel": "Aktuell:",
     "newLabel": "Neu:",

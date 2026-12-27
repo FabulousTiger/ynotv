@@ -19,6 +19,7 @@
 - **Recording** - Opening the app a second time no longer marks running recordings as interrupted or starts them twice; only one instance records.
 - **Downloads** - A retry that has to start over no longer overwrites what was already saved until the new copy is complete.
 - **Proxy** - A proxy switched on without an address now blocks traffic, and channel logos and Jellyfin reports follow proxy changes without a restart.
+- **Updates** - Installing an update is refused while a recording is running or starting.
 - **Recording** - A programme whose start was missed is recorded from where it is if still on, and a missed daily or weekly recording no longer ends the series.
 - **Recording** - "Record until stop" now records from the live edge and reconnects like other live recordings.
 - **Recording** - Extending a running recording now works, and recordings that start early no longer end early.
