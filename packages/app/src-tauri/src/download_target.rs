@@ -101,6 +101,14 @@ pub fn discard_if_empty(active: &Path) {
     }
 }
 
+/// After a failed download: keeps what was written (it can be resumed), drops an
+/// empty placeholder, and returns how many bytes are left.
+pub fn keep_after_failure(active: &Path) -> u64 {
+    let len = |path: &Path| fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    discard_if_empty(active);
+    len(active).max(len(&with_suffix(active, ".part")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +190,26 @@ mod tests {
         let d = dir("remux-free");
         let t = claim(&d.join("Film.mkv"), true, false).unwrap();
         assert_eq!(claim_output(&t.path).unwrap(), t.path);
+    }
+}
+
+#[cfg(test)]
+mod keep_tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_keeps_data_and_drops_an_empty_placeholder() {
+        let dir = std::env::temp_dir().join(format!("ynotv-keep-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (data, part, empty) = (dir.join("a.mp4"), dir.join("b.mp4"), dir.join("c.mp4"));
+        fs::write(&data, b"12345").unwrap();
+        fs::write(&part, b"").unwrap();
+        fs::write(with_suffix(&part, ".part"), b"123").unwrap();
+        fs::write(&empty, b"").unwrap();
+        assert_eq!(keep_after_failure(&data), 5);
+        assert_eq!(keep_after_failure(&part), 3);
+        assert_eq!(keep_after_failure(&empty), 0);
+        assert!(data.exists() && with_suffix(&part, ".part").exists() && !empty.exists());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

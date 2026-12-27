@@ -41,3 +41,19 @@ describe('processQueue while the URL resolves', () => {
     expect(useDownloadStore.getState().downloads[0].status).toBe('canceled');
   });
 });
+
+describe('a failed download that kept data', () => {
+  it('is retried as a resume', async () => {
+    vi.useFakeTimers();
+    vi.mocked(invoke).mockClear();
+    useDownloadStore.setState({ downloads: [{ ...item, status: 'downloading' }] });
+    useDownloadStore.getState().updateDownloadProgress({
+      id: 'q', title: 'Film', status: 'failed', progress: 0, bytes_written: 10, total_bytes: null,
+      speed_bytes: 0, file_path: 'D:/Film.mkv', error: 'Network error: reset',
+    });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0][1]).toMatchObject({ request: { resume: true } });
+  });
+});

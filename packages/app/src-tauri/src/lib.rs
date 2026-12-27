@@ -4344,15 +4344,15 @@ async fn download_media(
                 }
             }
             Err(DownloadError::Failed(e)) => {
-                // Clean up partial file on failure to avoid corruption
-                download_target::discard(std::path::Path::new(&active_save_path));
+                // Keep what was written: a network or server error must not lose it
+                let kept = download_target::keep_after_failure(std::path::Path::new(&active_save_path));
 
                 DownloadProgressEvent {
                     id,
                     title,
                     status: "failed".to_string(),
                     progress: 0.0,
-                    bytes_written: 0,
+                    bytes_written: kept,
                     total_bytes: None,
                     speed_bytes: 0,
                     file_path: save_path,

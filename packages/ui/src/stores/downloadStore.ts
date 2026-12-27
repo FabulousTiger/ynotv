@@ -541,7 +541,7 @@ export const useDownloadStore = create<DownloadState>()(
               ...list[idx],
               status: 'queued',
               progress: 0,
-              bytesWritten: 0,
+              bytesWritten: payload.bytes_written, // kept on disk: resume it
               totalBytes: null,
               speedBytes: 0,
               statusText: undefined,
