@@ -5850,6 +5850,12 @@ pub fn run() {
                         let _ = window.hide();
                         return;
                     }
+                    // Ask while the window still exists, so "Keep recording" keeps it
+                    if window.label() == "main" && recording_active(window.app_handle()) {
+                        api.prevent_close();
+                        ask_before_quitting(window.app_handle());
+                        return;
+                    }
                     gamepad::shutdown();
                     raw_hid_gamepad::shutdown();
                     discord_rp::shutdown(&window.app_handle());
@@ -6241,18 +6247,29 @@ fn handle_exit_requested(app_handle: &tauri::AppHandle, api: tauri::ExitRequestA
     // launch doesn't have to recover a large WAL (which blocked startup).
     checkpoint_databases(app_handle);
 
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
-
-    let recording_active = app_handle
-        .try_state::<DvrState>()
-        .map(|dvr| !dvr.recorder.get_active_recordings().is_empty())
-        .unwrap_or(false);
-
-    if !recording_active {
+    if !recording_active(app_handle) {
         return;
     }
 
     api.prevent_exit();
+    ask_before_quitting(app_handle);
+}
+
+fn recording_active(app: &tauri::AppHandle) -> bool {
+    app.try_state::<DvrState>()
+        .map(|dvr| !dvr.recorder.get_active_recordings().is_empty())
+        .unwrap_or(false)
+}
+
+/// Asks whether to keep recording or stop and quit; one dialog at a time.
+fn ask_before_quitting(app_handle: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
     info!("[ExitGuard] Recording in progress; asking user before quitting.");
 
     const KEEP: &str = "Keep recording & stay open";
@@ -6265,6 +6282,7 @@ fn handle_exit_requested(app_handle: &tauri::AppHandle, api: tauri::ExitRequestA
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(KEEP.into(), STOP.into()))
         .show_with_result(move |result| {
+            ASKING.store(false, Ordering::SeqCst);
             let stop_and_quit = matches!(&result, MessageDialogResult::Custom(c) if c == STOP);
             if stop_and_quit {
                 // The dialog callback runs on a background thread, so blocking here is fine.

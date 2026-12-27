@@ -4,6 +4,7 @@
 
 ### Updates and fixes (beta.21)
 
+- **Recording** - Closing the window during a recording now asks first, so "Keep recording" keeps the window.
 - **Recording** - Cancelling in the first seconds now works, and stopping a recording yourself no longer marks it as failed.
 - **Recording** - After a crash or forced quit, recordings no longer stay "in progress"; "Stop recording & quit" now stops FFmpeg and waits for it.
 - **Recording** - A programme whose start was missed is recorded from where it is if still on, and a missed daily or weekly recording no longer ends the series.
