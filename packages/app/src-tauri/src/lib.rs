@@ -316,6 +316,7 @@ use logo_cache::{LogoCacheManager, LogoCacheStats};
 
 // TVMaze module for TV Calendar
 mod tvmaze;
+mod proxy_url;
 mod update_feed;
 
 mod cast;
@@ -394,20 +395,7 @@ pub fn apply_proxy_settings<R: Runtime>(app: &AppHandle<R>) {
                         let username = settings.get("socks5ProxyUsername").and_then(|v| v.as_str()).unwrap_or("");
                         let password = settings.get("socks5ProxyPassword").and_then(|v| v.as_str()).unwrap_or("");
                         
-                        let proxy_url = if server.starts_with("socks5://") || server.starts_with("socks5h://") {
-                            server.to_string()
-                        } else {
-                            format!("socks5h://{}", server)
-                        };
-
-                        let final_proxy = if !username.is_empty() {
-                            let mut parts = proxy_url.splitn(2, "://");
-                            let scheme = parts.next().unwrap_or("socks5h");
-                            let rest = parts.next().unwrap_or(&proxy_url);
-                            format!("{}://{}:{}@{}", scheme, username, password, rest)
-                        } else {
-                            proxy_url
-                        };
+                        let final_proxy = proxy_url::proxy_url(server, username, password);
 
                         info!("[Proxy] Applying SOCKS5 proxy environment variables (using user: {} on server: {})", username, server);
                         std::env::set_var("ALL_PROXY", &final_proxy);
@@ -441,24 +429,12 @@ pub fn get_configured_proxy<R: Runtime>(app: &AppHandle<R>) -> Option<reqwest::P
                         let username = settings.get("socks5ProxyUsername").and_then(|v| v.as_str()).unwrap_or("");
                         let password = settings.get("socks5ProxyPassword").and_then(|v| v.as_str()).unwrap_or("");
                         
-                        let proxy_url = if server.starts_with("socks5://") || server.starts_with("socks5h://") {
-                            server.to_string()
-                        } else {
-                            format!("socks5h://{}", server)
-                        };
+                        let final_proxy = proxy_url::proxy_url(server, username, password);
 
-                        let final_proxy = if !username.is_empty() {
-                            let mut parts = proxy_url.splitn(2, "://");
-                            let scheme = parts.next().unwrap_or("socks5h");
-                            let rest = parts.next().unwrap_or(&proxy_url);
-                            format!("{}://{}:{}@{}", scheme, username, password, rest)
-                        } else {
-                            proxy_url
-                        };
-
-                        if let Ok(proxy) = reqwest::Proxy::all(&final_proxy) {
-                            return Some(proxy);
-                        }
+                        // Never `None` here: callers treat that as "no proxy"
+                        return reqwest::Proxy::all(&final_proxy)
+                            .or_else(|_| reqwest::Proxy::all(proxy_url::BLOCKED))
+                            .ok();
                     }
                 }
             }

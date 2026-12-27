@@ -4,6 +4,7 @@
 
 ### Updates and fixes (beta.21)
 
+- **Proxy** - User names and passwords with special characters now work, and a proxy address the app cannot use blocks traffic instead of being skipped.
 - **Updates** - The in-app updater now installs this fork's own builds. New setting under `Settings → About`: Off, Stable or Preview (test builds).
 
 ### Added
