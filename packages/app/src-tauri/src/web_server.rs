@@ -402,7 +402,7 @@ async fn handle_remote_socket(socket: WebSocket, state: ServeState, authorized: 
     let mut shutdown_rx = state.conn_shutdown.subscribe();
 
     let write_task = tokio::spawn(async move {
-        while let Ok(msg) = rx.recv().await {
+        while let Some(msg) = crate::remote_tasks::next_message(&mut rx).await {
             if sender.send(Message::Text(msg)).await.is_err() {
                 break;
             }

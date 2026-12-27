@@ -4,6 +4,7 @@
 
 ### Updates and fixes (beta.21)
 
+- **Phone remote** - A slow phone is no longer disconnected during busy updates.
 - **Phone remote** - Switching it off and on quickly no longer shows it as off while it runs.
 - **Phone remote** - Turning the remote off now disconnects phones that were already connected.
 - **Downloads** - Cancel now works while connecting and during the final conversion, and a silent server no longer blocks the queue.
