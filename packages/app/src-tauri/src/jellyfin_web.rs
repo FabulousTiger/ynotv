@@ -156,9 +156,9 @@ struct JellyfinReportSession {
 }
 
 /// Shared HTTP client for Jellyfin API calls (avoids building one per report).
-fn http_client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| {
+fn http_client() -> reqwest::Client {
+    static CLIENT: crate::proxy_url::Cached<reqwest::Client> = crate::proxy_url::Cached::new();
+    CLIENT.get(|| {
         reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
             .build()

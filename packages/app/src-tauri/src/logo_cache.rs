@@ -31,7 +31,16 @@ pub struct LogoCacheStats {
 pub struct LogoCacheManager {
     cache_dir: PathBuf,
     db_path: PathBuf,
-    client: Client,
+    client: crate::proxy_url::Cached<Client>,
+}
+
+/// Picks up the proxy environment variables as they are now.
+fn new_client() -> Client {
+    Client::builder()
+        .timeout(Duration::from_secs(10))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+        .build()
+        .unwrap_or_default()
 }
 
 fn get_now_timestamp() -> i64 {
@@ -44,16 +53,10 @@ fn get_now_timestamp() -> i64 {
 impl LogoCacheManager {
     pub fn new(cache_dir: PathBuf) -> Self {
         let db_path = cache_dir.join("logo_cache.db");
-        let client = Client::builder()
-            .timeout(Duration::from_secs(10))
-            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .build()
-            .unwrap_or_default();
-
         Self {
             cache_dir,
             db_path,
-            client,
+            client: crate::proxy_url::Cached::new(),
         }
     }
 
@@ -171,7 +174,7 @@ impl LogoCacheManager {
         }
 
         // Cache miss or retry — fetch from network
-        match self.client.get(url).send().await {
+        match self.client.get(new_client).get(url).send().await {
             Ok(resp) if resp.status().is_success() => {
                 if let Ok(bytes) = resp.bytes().await {
                     let fetched_bytes = bytes.to_vec();

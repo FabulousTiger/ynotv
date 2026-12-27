@@ -386,64 +386,39 @@ fn read_store_setting<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<serde
     store.get(key)
 }
 
+/// The proxy address from the settings store; `None` only when the proxy is off.
+fn configured_proxy_url<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    proxy_url::configured(read_store_setting(app, "settings")?.as_object()?)
+}
+
 /// Reads SOCKS5 proxy configuration from settings store and applies them as environment variables.
 pub fn apply_proxy_settings<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(settings_val) = read_store_setting(app, "settings") {
-        if let Some(settings) = settings_val.as_object() {
-            let enabled = settings.get("socks5ProxyEnabled").and_then(|v| v.as_bool()).unwrap_or(false);
-            if enabled {
-                if let Some(socks5_server) = settings.get("socks5ProxyServer").and_then(|v| v.as_str()) {
-                    let server = socks5_server.trim();
-                    if !server.is_empty() {
-                        let username = settings.get("socks5ProxyUsername").and_then(|v| v.as_str()).unwrap_or("");
-                        let password = settings.get("socks5ProxyPassword").and_then(|v| v.as_str()).unwrap_or("");
-                        
-                        let final_proxy = proxy_url::proxy_url(server, username, password);
-
-                        info!("[Proxy] Applying SOCKS5 proxy environment variables (using user: {} on server: {})", username, server);
-                        std::env::set_var("ALL_PROXY", &final_proxy);
-                        std::env::set_var("http_proxy", &final_proxy);
-                        std::env::set_var("https_proxy", &final_proxy);
-                        std::env::set_var("NO_PROXY", "localhost,127.0.0.1,::1,github.com,githubusercontent.com");
-                        std::env::set_var("no_proxy", "localhost,127.0.0.1,::1,github.com,githubusercontent.com");
-                        return;
-                    }
-                }
-            }
-        }
+    const BYPASS: &str = "localhost,127.0.0.1,::1,github.com,githubusercontent.com";
+    if let Some(final_proxy) = configured_proxy_url(app) {
+        info!("[Proxy] Applying SOCKS5 proxy environment variables");
+        std::env::set_var("ALL_PROXY", &final_proxy);
+        std::env::set_var("http_proxy", &final_proxy);
+        std::env::set_var("https_proxy", &final_proxy);
+        std::env::set_var("NO_PROXY", BYPASS);
+        std::env::set_var("no_proxy", BYPASS);
+    } else {
+        info!("[Proxy] SOCKS5 proxy disabled. Clearing proxy environment variables.");
+        std::env::remove_var("ALL_PROXY");
+        std::env::remove_var("http_proxy");
+        std::env::remove_var("https_proxy");
+        std::env::remove_var("NO_PROXY");
+        std::env::remove_var("no_proxy");
     }
-    
-    info!("[Proxy] SOCKS5 proxy disabled or empty. Clearing proxy environment variables.");
-    std::env::remove_var("ALL_PROXY");
-    std::env::remove_var("http_proxy");
-    std::env::remove_var("https_proxy");
-    std::env::remove_var("NO_PROXY");
-    std::env::remove_var("no_proxy");
+    // Cached HTTP clients read the variables when they were built
+    proxy_url::settings_changed();
 }
 
 pub fn get_configured_proxy<R: Runtime>(app: &AppHandle<R>) -> Option<reqwest::Proxy> {
-    if let Some(settings_val) = read_store_setting(app, "settings") {
-        if let Some(settings) = settings_val.as_object() {
-            let enabled = settings.get("socks5ProxyEnabled").and_then(|v| v.as_bool()).unwrap_or(false);
-            if enabled {
-                if let Some(socks5_server) = settings.get("socks5ProxyServer").and_then(|v| v.as_str()) {
-                    let server = socks5_server.trim();
-                    if !server.is_empty() {
-                        let username = settings.get("socks5ProxyUsername").and_then(|v| v.as_str()).unwrap_or("");
-                        let password = settings.get("socks5ProxyPassword").and_then(|v| v.as_str()).unwrap_or("");
-                        
-                        let final_proxy = proxy_url::proxy_url(server, username, password);
-
-                        // Never `None` here: callers treat that as "no proxy"
-                        return reqwest::Proxy::all(&final_proxy)
-                            .or_else(|_| reqwest::Proxy::all(proxy_url::BLOCKED))
-                            .ok();
-                    }
-                }
-            }
-        }
-    }
-    None
+    let final_proxy = configured_proxy_url(app)?;
+    // Never `None` here: callers treat that as "no proxy"
+    reqwest::Proxy::all(&final_proxy)
+        .or_else(|_| reqwest::Proxy::all(proxy_url::BLOCKED))
+        .ok()
 }
 
 /// What the JS `Update` class needs; download and install stay with the updater plugin.
