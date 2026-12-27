@@ -319,6 +319,7 @@ use logo_cache::{LogoCacheManager, LogoCacheStats};
 mod tvmaze;
 mod progress_lines;
 mod proxy_url;
+mod remote_tasks;
 mod update_feed;
 
 mod cast;

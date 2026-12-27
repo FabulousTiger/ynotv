@@ -417,13 +417,9 @@ async fn handle_remote_socket(socket: WebSocket, state: ServeState, authorized: 
         }
     });
 
-    tokio::select! {
-        _ = write_task => {},
-        _ = read_task => {},
-        // Server is stopping — exit so the WebSocket drops and graceful
-        // shutdown can finish releasing the port.
-        _ = shutdown_rx.recv() => {},
-    }
+    // Server stopping ends both tasks, so the WebSocket drops and graceful
+    // shutdown can finish releasing the port.
+    crate::remote_tasks::run_connection(write_task, read_task, &mut shutdown_rx).await;
 
     {
         let mut set = state.clients.lock().await;

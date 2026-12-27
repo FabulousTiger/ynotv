@@ -4,6 +4,7 @@
 
 ### Updates and fixes (beta.21)
 
+- **Phone remote** - Turning the remote off now disconnects phones that were already connected.
 - **Downloads** - Cancel now works while connecting and during the final conversion, and a silent server no longer blocks the queue.
 - **Downloads** - HLS downloads show progress instead of staying at 0%.
 - **Downloads** - A failed download keeps what was already written and a retry resumes it.
