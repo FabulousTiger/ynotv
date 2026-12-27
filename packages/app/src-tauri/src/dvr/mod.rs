@@ -70,9 +70,11 @@ impl DvrState {
         };
         info!("DVR database initialized");
 
-        // Nothing records yet, so any row still marked as recording is left over from last time
-        if let Err(e) = db.recover_interrupted(chrono::Utc::now().timestamp()) {
-            error!("Failed to repair interrupted recordings: {}", e);
+        // Repairs rows left over from last time, unless another instance is recording
+        match db.claim_recording_ownership(chrono::Utc::now().timestamp()) {
+            Ok(true) => {}
+            Ok(false) => info!("Another instance handles recordings; this one will not record"),
+            Err(e) => error!("Failed to repair interrupted recordings: {}", e),
         }
 
         // Initialize recording manager

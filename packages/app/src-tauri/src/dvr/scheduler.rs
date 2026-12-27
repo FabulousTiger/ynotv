@@ -118,6 +118,11 @@ async fn poll_schedules(
     let now = chrono::Utc::now().timestamp();
     println!("[DVR Scheduler] Polling at timestamp: {} ({})", now, chrono::DateTime::from_timestamp(now, 0).map(|dt| dt.to_rfc2822()).unwrap_or_default());
 
+    // Only one instance records; another takes over here once that one is gone
+    if !db.claim_recording_ownership(now)? {
+        return Ok(());
+    }
+
     // Programmes that ended while the app was closed: record them as missed and keep the series going
     for missed in db.expire_missed_schedules(now, MISSED_RECORDING_GRACE_SECONDS)? {
         warn!("Missed recording: {}", missed.program_title);

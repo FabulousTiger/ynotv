@@ -41,6 +41,8 @@ fn parse_keep_days(value: &str) -> Option<i32> {
 #[derive(Clone)]
 pub struct DvrDatabase {
     pool: Pool<SqliteConnectionManager>,
+    lock_path: std::sync::Arc<std::path::PathBuf>,
+    owner_lock: std::sync::Arc<std::sync::Mutex<Option<std::fs::File>>>,
 }
 
 impl DvrDatabase {
@@ -78,7 +80,7 @@ impl DvrDatabase {
             .context("Failed to create database pool")?;
 
         // Initialize database schema and settings
-        let db = Self { pool };
+        let db = Self { pool, lock_path: std::sync::Arc::new(db_path.with_extension("dvr-lock")), owner_lock: Default::default() };
         db.initialize_schema()?;
         db.configure_wal_mode()?;
 
@@ -90,7 +92,7 @@ impl DvrDatabase {
     #[cfg(test)]
     pub(crate) fn open_for_test(path: &std::path::Path) -> Self {
         let pool = Pool::new(SqliteConnectionManager::file(path)).expect("pool");
-        let db = Self { pool };
+        let db = Self { pool, lock_path: std::sync::Arc::new(path.with_extension("dvr-lock")), owner_lock: Default::default() };
         db.initialize_schema().expect("schema");
         db
     }
@@ -599,6 +601,30 @@ impl DvrDatabase {
             stream_url: None, // Resolved at recording time
         })?;
         Ok(())
+    }
+
+    /// Whether this database handle is the one that records. Only one process at a
+    /// time holds the lock beside the database, for as long as it lives. Taking it
+    /// over first repairs what the previous holder left behind.
+    pub fn claim_recording_ownership(&self, now: i64) -> Result<bool> {
+        let mut held = self.owner_lock.lock().unwrap();
+        if held.is_some() {
+            return Ok(true);
+        }
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&*self.lock_path)
+            .context("Failed to open the DVR lock file")?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(false),
+            Err(std::fs::TryLockError::Error(e)) => return Err(e).context("Failed to lock the DVR lock file"),
+        }
+        self.recover_interrupted(now)?;
+        *held = Some(file);
+        Ok(true)
     }
 
     /// Closes rows left as `recording` by a crash or forced quit, and continues their
@@ -1748,6 +1774,29 @@ mod missed_tests {
         assert!(file.exists() && empty.exists());
         assert_eq!(db.get_schedule(id).unwrap().unwrap().status, ScheduleStatus::Failed);
         assert_eq!(db.count_scheduled().unwrap(), 1);
+    }
+
+    #[test]
+    fn only_one_instance_at_a_time_repairs_and_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        let now = chrono::Utc::now().timestamp();
+        let first = DvrDatabase::open_for_test(&path);
+        assert!(first.claim_recording_ownership(now).unwrap());
+        let id = add(&first, now - 60, now + 600, None);
+        first.update_schedule_status(id, ScheduleStatus::Recording).unwrap();
+        let status = |db: &DvrDatabase| db.get_schedule(id).unwrap().unwrap().status;
+
+        let second = DvrDatabase::open_for_test(&path);
+        assert!(!second.claim_recording_ownership(now).unwrap());
+        assert_eq!(status(&second), ScheduleStatus::Recording);
+        // Asking again must not repair the live recording either
+        assert!(first.claim_recording_ownership(now).unwrap());
+        assert_eq!(status(&first), ScheduleStatus::Recording);
+
+        drop(first);
+        assert!(second.claim_recording_ownership(now).unwrap());
+        assert_eq!(status(&second), ScheduleStatus::Failed);
     }
 
     #[test]

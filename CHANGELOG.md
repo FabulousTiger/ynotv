@@ -16,6 +16,7 @@
 - **Recording** - After a crash or forced quit, recordings no longer stay "in progress"; "Stop recording & quit" now stops FFmpeg and waits for it.
 - **Recording** - A programme that ends while its stream is still being opened is stopped right away instead of recording on.
 - **Recording** - Converting a recording to MP4 or MKV no longer overwrites or deletes another file with the same name.
+- **Recording** - Opening the app a second time no longer marks running recordings as interrupted or starts them twice; only one instance records.
 - **Recording** - A programme whose start was missed is recorded from where it is if still on, and a missed daily or weekly recording no longer ends the series.
 - **Recording** - "Record until stop" now records from the live edge and reconnects like other live recordings.
 - **Recording** - Extending a running recording now works, and recordings that start early no longer end early.
