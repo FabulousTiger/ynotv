@@ -9,6 +9,8 @@ import { capComponent } from '../services/downloadNaming';
 import { MAX_DOWNLOAD_RETRIES, isRetryableError, queueKey, retryDelayMs } from '../services/downloadStats';
 
 let queueTimer: ReturnType<typeof setTimeout> | null = null;
+/** Latest start per item, so a start overtaken while its URL resolved is dropped. */
+const startClaims = new Map<string, symbol>();
 
 /**
  * Paths a given-up download may delete: only what it wrote itself. Save paths come from the
@@ -449,6 +451,15 @@ export const useDownloadStore = create<DownloadState>()(
           let downloadUrl = nextItem.url;
           let userAgent = nextItem.userAgent;
 
+          // Mark it before the wait below, so no second call starts it
+          const claim = Symbol();
+          startClaims.set(nextItem.id, claim);
+          set((state) => ({
+            downloads: (state.downloads || []).map((d) =>
+              d.id === nextItem.id ? { ...d, status: 'downloading' as const } : d
+            ),
+          }));
+
           // Re-resolve stream URL before downloading if sourceId/directUrl are present
           if (nextItem.sourceId && nextItem.directUrl) {
             try {
@@ -464,9 +475,13 @@ export const useDownloadStore = create<DownloadState>()(
             }
           }
 
+          // Canceled, paused, removed or restarted while the URL resolved
+          const current = (get().downloads || []).find((d) => d.id === nextItem.id);
+          if (current?.status !== 'downloading' || startClaims.get(nextItem.id) !== claim) return;
+
           set((state) => ({
             downloads: (state.downloads || []).map((d) =>
-              d.id === nextItem.id ? { ...d, status: 'downloading' as const, url: downloadUrl, userAgent } : d
+              d.id === nextItem.id ? { ...d, url: downloadUrl, userAgent } : d
             ),
           }));
 

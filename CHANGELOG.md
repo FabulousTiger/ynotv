@@ -4,6 +4,7 @@
 
 ### Updates and fixes (beta.21)
 
+- **Downloads** - A queued download can no longer start twice, or start after being cancelled.
 - **Recording** - Closing the window during a recording now asks first, so "Keep recording" keeps the window.
 - **Recording** - Cancelling in the first seconds now works, and stopping a recording yourself no longer marks it as failed.
 - **Recording** - After a crash or forced quit, recordings no longer stay "in progress"; "Stop recording & quit" now stops FFmpeg and waits for it.
