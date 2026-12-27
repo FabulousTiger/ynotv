@@ -269,7 +269,10 @@ pub async fn web_serve_start(app: AppHandle, port: Option<u16>) -> Result<WebSer
         {
             error!("[remote-server] Server task #{} error: {}", gen, e);
         }
-        RUNNING.store(false, Ordering::SeqCst);
+        // A server replaced by a newer one must not report that one as off
+        if crate::remote_tasks::is_latest(gen, &SPAWN_COUNT) {
+            RUNNING.store(false, Ordering::SeqCst);
+        }
         info!("[remote-server] server task #{} stopped", gen);
     });
     if let Ok(mut slot) = server_task_slot().lock() {
