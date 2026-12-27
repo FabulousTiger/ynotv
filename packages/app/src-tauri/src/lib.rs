@@ -316,6 +316,7 @@ use logo_cache::{LogoCacheManager, LogoCacheStats};
 
 // TVMaze module for TV Calendar
 mod tvmaze;
+mod progress_lines;
 mod proxy_url;
 mod update_feed;
 
@@ -3859,10 +3860,11 @@ async fn extract_hls_subtitle_container(
         }
     };
 
-    let mut reader = tokio::io::BufReader::new(stderr).lines();
+    let mut reader = tokio::io::BufReader::new(stderr);
+    let mut pending = Vec::new();
     let mut last_emit = std::time::Instant::now();
 
-    while let Ok(Some(line)) = reader.next_line().await {
+    while let Ok(Some(line)) = progress_lines::next_line(&mut reader, &mut pending).await {
         if let (Some(app_handle), Some(id), Some(title)) = (app_handle, id, title) {
             if last_emit.elapsed() >= std::time::Duration::from_millis(500) {
                 last_emit = std::time::Instant::now();
@@ -4496,7 +4498,8 @@ async fn ffmpeg_download(
 
     let mut child = cmd.spawn().map_err(|e| DownloadError::Failed(format!("Failed to spawn FFmpeg: {}", e)))?;
     let stderr = child.stderr.take().ok_or_else(|| DownloadError::Failed("Failed to open FFmpeg stderr".to_string()))?;
-    let mut reader = tokio::io::BufReader::new(stderr).lines();
+    let mut reader = tokio::io::BufReader::new(stderr);
+    let mut pending = Vec::new();
 
     let start_time = std::time::Instant::now();
     let mut last_emit = std::time::Instant::now();
@@ -4506,7 +4509,7 @@ async fn ffmpeg_download(
 
     loop {
         tokio::select! {
-            line_res = reader.next_line() => {
+            line_res = progress_lines::next_line(&mut reader, &mut pending) => {
                 match line_res {
                     Ok(Some(line)) => {
                         if line.contains("rror") || line.contains("Invalid") || line.contains("HTTP") {

@@ -4,6 +4,7 @@
 
 ### Updates and fixes (beta.21)
 
+- **Downloads** - HLS downloads show progress instead of staying at 0%.
 - **Downloads** - A failed download keeps what was already written and a retry resumes it.
 - **Downloads** - A queued download can no longer start twice, or start after being cancelled.
 - **Recording** - Closing the window during a recording now asks first, so "Keep recording" keeps the window.
