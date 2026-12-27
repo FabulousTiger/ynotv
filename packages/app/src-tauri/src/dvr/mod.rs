@@ -6,6 +6,7 @@
 pub mod database;
 pub mod ffmpeg_args;
 pub mod models;
+pub mod policy;
 pub mod scheduler;
 pub mod recorder;
 pub mod cleanup;

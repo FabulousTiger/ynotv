@@ -21,6 +21,7 @@ use crate::dvr::ffmpeg_args::{
     parse_extra_ffmpeg_args, redact_url, stream_type_from_url, ReconnectStrategy, StreamType,
     StreamTypeSource,
 };
+use crate::dvr::policy;
 use crate::dvr::models::{RecordingEvent, RecordingStatus, Schedule, ScheduleStatus, StopReason};
 use crate::dvr::stream_resolver::resolve_stream_url;
 use crate::dvr::thumbnail::generate_thumbnail;
@@ -373,8 +374,8 @@ impl RecordingManager {
         // (cancel sends 'q' and/or kills the process). -t is an output option, so
         // it has to precede the output path or FFmpeg treats it as a trailing
         // option and warns that it may be ignored.
-        if !is_manual_stop {
-            cmd.arg("-t").arg(duration_secs.to_string());
+        if let Some(limit) = policy::ffmpeg_time_limit(duration_secs, is_manual_stop, is_catchup_stream) {
+            cmd.arg("-t").arg(limit.to_string());
         }
 
         cmd.arg("-y")                           // Overwrite if exists
