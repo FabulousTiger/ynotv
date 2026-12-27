@@ -88,3 +88,16 @@ jobs:
           releaseBody: 'Fork prerelease build from ${{ github.ref_name }} (${{ github.sha }}). See CHANGELOG.md on the branch.'
           releaseCommitish: ${{ github.sha }}
           prerelease: true
+
+      - name: Publish SHA256 checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          mkdir checksums
+          cd checksums
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.exe' --pattern '*.msi'
+          for f in *.exe *.msi; do sha256sum "$f" > "$f.sha256"; done
+          gh release upload "$TAG" *.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+        shell: bash
