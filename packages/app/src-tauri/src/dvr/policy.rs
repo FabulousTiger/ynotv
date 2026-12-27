@@ -11,8 +11,8 @@ pub fn ffmpeg_time_limit(duration_secs: i64, is_manual_stop: bool, is_catchup: b
 
 /// Whether the stream is a replay of something that already aired.
 /// `scheduled_end == 0` means "record until stop", which is live.
-pub fn is_catchup(scheduled_end: i64, now: i64, stream_url: &str) -> bool {
-    (scheduled_end != 0 && scheduled_end <= now)
+pub fn is_catchup(scheduled_end: i64, started_at: i64, stream_url: &str) -> bool {
+    (scheduled_end != 0 && scheduled_end <= started_at)
         || ["start=", "utc=", "replay", "timeshift"]
             .iter()
             .any(|marker| stream_url.contains(marker))

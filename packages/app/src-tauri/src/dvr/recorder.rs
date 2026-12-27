@@ -142,6 +142,9 @@ impl RecordingManager {
     }
 
     async fn run_recording(&self, schedule: Schedule) -> Result<bool> {
+        // Live or replay is decided by this time: resolving the URL can outlast a live programme
+        let started_at = chrono::Utc::now().timestamp();
+
         // Check if FFmpeg is available
         if !self.ffmpeg_path.exists() && which::which(&self.ffmpeg_path).is_err() {
             return Err(anyhow::anyhow!(
@@ -263,8 +266,7 @@ impl RecordingManager {
         cmd.arg("-stats");
         
         // Detect if this is a catchup/replay stream (past program or replay URL)
-        let now = chrono::Utc::now().timestamp();
-        let is_catchup_stream = policy::is_catchup(schedule.scheduled_end, now, &stream_url);
+        let is_catchup_stream = policy::is_catchup(schedule.scheduled_end, started_at, &stream_url);
 
         // Resolve appropriate User-Agent (Source UA -> MAC/Stalker default -> Global Live TV UA -> VLC fallback)
         let user_agent = resolve_user_agent(&self.app_handle, &schedule.source_id);
