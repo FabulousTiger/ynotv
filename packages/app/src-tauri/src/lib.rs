@@ -515,7 +515,10 @@ async fn install_update(
         .await
         .map_err(|e| e.to_string())?;
     // No recording can start between this check and the installer ending the process
-    let gate = crate::dvr::scheduler::UPDATE_GATE.write();
+    // Never wait: a gate kept after an earlier install would block this thread for good
+    let Some(gate) = crate::dvr::scheduler::UPDATE_GATE.try_write() else {
+        return Err("A recording is starting or an update is already installed. Restart the app and try again.".to_string());
+    };
     // A recording may have started during the download
     refuse_update_while_recording(webview.app_handle())?;
     update.install(bytes).map_err(|e| e.to_string())?;

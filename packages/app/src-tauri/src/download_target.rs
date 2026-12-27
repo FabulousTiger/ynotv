@@ -193,8 +193,8 @@ mod tests {
     }
 }
 
-/// The `n`th candidate beside `active` for a from-scratch retry. It keeps the extension
-/// (FFmpeg picks the format from it) and counts as a companion of the download.
+/// The `n`th candidate directory beside `active` for a from-scratch retry. The file inside
+/// keeps the download's name (FFmpeg picks the format from the extension).
 fn retry_name(active: &Path, n: u32) -> PathBuf {
     let mut suffix = String::from(".retry");
     if n > 1 {
@@ -219,11 +219,21 @@ impl Retry {
         if !fs::metadata(active).is_ok_and(|m| m.len() > 0) {
             return Ok(active.to_path_buf());
         }
+        if let Some(path) = &self.0 {
+            return Ok(path.clone());
+        }
+        // A directory of its own, so no other download's files can share a name with ours
+        let name = active.file_name().ok_or_else(|| io::Error::from(ErrorKind::InvalidInput))?;
         for n in 1..1000 {
-            let path = retry_name(active, n);
-            if create_new(&path)? {
-                self.0 = Some(path.clone());
-                return Ok(path);
+            let dir = retry_name(active, n);
+            match fs::create_dir(&dir) {
+                Ok(()) => {
+                    let path = dir.join(name);
+                    self.0 = Some(path.clone());
+                    return Ok(path);
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
             }
         }
         Err(io::Error::new(ErrorKind::AlreadyExists, "no free retry file name"))
@@ -233,11 +243,16 @@ impl Retry {
     /// the retry file and leaves `active` alone. Does nothing without a retry file.
     pub fn finish(self, active: &Path, success: bool) -> io::Result<()> {
         let Some(retry) = self.0 else { return Ok(()) };
+        // Only ever removes an empty directory
+        let drop_dir = || retry.parent().map(fs::remove_dir);
         if success && fs::metadata(&retry).is_ok_and(|m| m.len() > 0) {
-            return fs::rename(&retry, active);
+            fs::rename(&retry, active)?;
+            let _ = drop_dir();
+            return Ok(());
         }
         // A file that cannot be removed yet must not turn a cancel into a failure
         let _ = fs::remove_file(&retry);
+        let _ = drop_dir();
         if success {
             return Err(io::Error::other("the retry produced an empty file"));
         }
@@ -296,7 +311,10 @@ mod retry_tests {
             let path = retry.path(&active).unwrap();
             assert_ne!(path, other);
             fs::write(&path, b"new").unwrap();
+            // Another download's partial file must not be able to share the name
+            assert_ne!(path.parent(), active.parent());
             retry.finish(&active, success).unwrap();
+            assert!(!path.parent().unwrap().exists());
         }
         discard(&active);
         assert_eq!(fs::read(&other).unwrap(), b"another download");
