@@ -5,6 +5,7 @@ pub const STABLE_FEED: &str =
     "https://github.com/FabulousTiger/ynotv/releases/latest/download/latest.json";
 pub const RELEASES_API: &str =
     "https://api.github.com/repos/FabulousTiger/ynotv/releases?per_page=50";
+pub const LATEST_API: &str = "https://api.github.com/repos/FabulousTiger/ynotv/releases/latest";
 
 /// latest.json of the highest version (by semver, not date) among published releases that have one.
 pub fn newest_feed(releases: &serde_json::Value) -> Option<String> {
@@ -27,31 +28,50 @@ pub fn newest_feed(releases: &serde_json::Value) -> Option<String> {
         .map(|(_, url)| url)
 }
 
-/// The feed for a channel; `None` when there is nothing to offer (no release, rate limit, offline).
-pub async fn feed_url(channel: &str) -> Option<String> {
+/// The preview feed in a release list: `Ok(None)` when nothing is published, an error
+/// when the reply is not a list or no published release carries a usable feed.
+pub fn preview_feed(releases: &serde_json::Value) -> Result<Option<String>, String> {
+    let list = releases.as_array().ok_or("unexpected reply to the release list")?;
+    match newest_feed(releases) {
+        Some(url) => Ok(Some(url)),
+        None if list.iter().all(|r| r["draft"].as_bool() == Some(true)) => Ok(None),
+        None => Err("no published release has an update feed".to_string()),
+    }
+}
+
+async fn github_api(url: &str) -> Result<reqwest::Response, reqwest::Error> {
+    reqwest::Client::builder()
+        .user_agent("ynotv-updater")
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?
+        .get(url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+}
+
+/// Tells apart the two reasons the stable feed can be missing: no stable release at
+/// all (GitHub answers 404 here) means no update, anything else is a failed check.
+pub async fn has_no_stable_release() -> bool {
+    github_api(LATEST_API).await.is_ok_and(|r| r.status().as_u16() == 404)
+}
+
+/// The feed for a channel. `Ok(None)` means there is no release to offer; an error
+/// means it could not be found out.
+pub async fn feed_url(channel: &str) -> Result<Option<String>, String> {
     match channel {
-        "stable" => Some(STABLE_FEED.to_string()),
+        "stable" => Ok(Some(STABLE_FEED.to_string())),
         "preview" => {
-            let client = reqwest::Client::builder()
-                .user_agent("ynotv-updater")
-                .timeout(std::time::Duration::from_secs(15))
-                .build()
-                .ok()?;
-            let response = client
-                .get(RELEASES_API)
-                .header("Accept", "application/vnd.github+json")
-                .send()
+            let releases = github_api(RELEASES_API)
                 .await
-                .and_then(|r| r.error_for_status());
-            match response {
-                Ok(r) => newest_feed(&r.json::<serde_json::Value>().await.ok()?),
-                Err(e) => {
-                    log::warn!("[Updater] Release list unavailable: {e}");
-                    None
-                }
-            }
+                .and_then(|r| r.error_for_status())
+                .map_err(|e| format!("release list unavailable: {e}"))?
+                .json::<serde_json::Value>()
+                .await
+                .map_err(|e| format!("release list unreadable: {e}"))?;
+            preview_feed(&releases)
         }
-        _ => None,
+        _ => Ok(None),
     }
 }
 
@@ -77,6 +97,15 @@ mod tests {
         assert_eq!(newest_feed(&list), Some(format!("{DOWNLOADS}v2.6.1-beta.10/latest.json")));
         let with_stable = json!([release("v2.6.1-beta.10", false, "latest.json"), release("v2.6.1", false, "latest.json")]);
         assert_eq!(newest_feed(&with_stable), Some(format!("{DOWNLOADS}v2.6.1/latest.json")));
+    }
+
+    #[test]
+    fn a_failed_preview_check_is_not_the_same_as_no_release() {
+        assert_eq!(preview_feed(&json!([])), Ok(None));
+        assert_eq!(preview_feed(&json!([release("v2.7.0", true, "latest.json")])), Ok(None));
+        assert!(preview_feed(&json!({ "message": "API rate limit exceeded" })).is_err());
+        assert!(preview_feed(&json!([release("v2.6.0", false, "setup.exe")])).is_err());
+        assert!(matches!(preview_feed(&json!([release("v2.6.0", false, "latest.json")])), Ok(Some(_))));
     }
 
     #[test]

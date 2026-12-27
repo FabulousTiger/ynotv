@@ -439,7 +439,11 @@ async fn check_for_update<R: Runtime>(
 ) -> Result<Option<UpdateMetadata>, String> {
     use tauri_plugin_updater::UpdaterExt;
 
-    let Some(feed) = update_feed::feed_url(&channel).await else {
+    let feed = update_feed::feed_url(&channel).await.map_err(|e| {
+        warn!("[Updater] Could not check: {e}");
+        e
+    })?;
+    let Some(feed) = feed else {
         return Ok(None);
     };
     let endpoint: url::Url = feed.parse().map_err(|_| "Invalid update feed address".to_string())?;
@@ -458,8 +462,11 @@ async fn check_for_update<R: Runtime>(
         })),
         Ok(None) => Ok(None),
         Err(e) => {
-            warn!("[Updater] No update: {e}");
-            Ok(None)
+            if channel == "stable" && update_feed::has_no_stable_release().await {
+                return Ok(None);
+            }
+            warn!("[Updater] Could not check: {e}");
+            Err(e.to_string())
         }
     }
 }
