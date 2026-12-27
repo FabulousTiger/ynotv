@@ -802,6 +802,16 @@ impl DvrDatabase {
         Ok(())
     }
 
+    /// Moves a schedule from `scheduled` to `recording` in one step. `false` if it
+    /// was no longer waiting, so whoever asked must not start it.
+    pub fn claim_schedule(&self, id: i64) -> Result<bool> {
+        let changed = self.get_conn()?.execute(
+            "UPDATE dvr_schedules SET status = 'recording', started_at = ?1 WHERE id = ?2 AND status = 'scheduled'",
+            params![chrono::Utc::now().timestamp(), id],
+        )?;
+        Ok(changed == 1)
+    }
+
     /// Cancel a scheduled recording
     pub fn cancel_schedule(&self, id: i64) -> Result<()> {
         let conn = self.get_conn()?;
@@ -1807,6 +1817,19 @@ mod missed_tests {
         drop(first);
         assert!(second.claim_recording_ownership(now).unwrap());
         assert_eq!(status(&second), ScheduleStatus::Failed);
+    }
+
+    #[test]
+    fn a_schedule_is_claimed_once_and_only_while_it_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = DvrDatabase::open_for_test(&dir.path().join("t.db"));
+        let now = chrono::Utc::now().timestamp();
+        let id = add(&db, now, now + 600, None);
+        assert!(db.claim_schedule(id).unwrap());
+        assert!(!db.claim_schedule(id).unwrap());
+        db.update_schedule_status(id, ScheduleStatus::Canceled).unwrap();
+        assert!(!db.claim_schedule(id).unwrap());
+        assert_eq!(db.get_schedule(id).unwrap().unwrap().status, ScheduleStatus::Canceled);
     }
 
     #[test]

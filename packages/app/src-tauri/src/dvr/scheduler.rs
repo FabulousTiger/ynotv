@@ -193,9 +193,18 @@ pub async fn start_recording(
         schedule.program_title, schedule.channel_name, schedule.channel_id
     );
 
+    // Another instance records: the schedule stays waiting and that one picks it up
+    if !db.claim_recording_ownership(chrono::Utc::now().timestamp())? {
+        info!("Another instance handles recordings; leaving schedule {} to it", schedule.id);
+        return Ok(());
+    }
+
     // Update status to recording
     println!("[DVR Scheduler] Updating schedule status to Recording...");
-    db.update_schedule_status(schedule.id, ScheduleStatus::Recording)?;
+    if !db.claim_schedule(schedule.id)? {
+        info!("Schedule {} is no longer waiting; not starting it", schedule.id);
+        return Ok(());
+    }
     println!("[DVR Scheduler] Status updated, spawning recording task...");
 
     // Spawn recording task
