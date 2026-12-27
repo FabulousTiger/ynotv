@@ -601,6 +601,43 @@ impl DvrDatabase {
         Ok(())
     }
 
+    /// Closes rows left as `recording` by a crash or forced quit, and continues their
+    /// series. Only for startup, before anything records. Files are never touched.
+    pub fn recover_interrupted(&self, now: i64) -> Result<()> {
+        let (recordings, schedules): (Vec<(i64, String)>, Vec<i64>) = {
+            let conn = self.get_conn()?;
+            let mut stmt = conn.prepare("SELECT id, file_path FROM dvr_recordings WHERE status = 'recording'")?;
+            let recordings = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut stmt = conn.prepare("SELECT id FROM dvr_schedules WHERE status = 'recording'")?;
+            let schedules = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            (recordings, schedules)
+        };
+
+        for (id, file_path) in recordings {
+            let size = std::fs::metadata(&file_path).map(|m| m.len() as i64).unwrap_or(0);
+            let status = if size > 0 { RecordingStatus::Partial } else { RecordingStatus::Failed };
+            self.update_recording_status(
+                id,
+                status,
+                (size > 0).then_some(size),
+                Some("Interrupted: the app closed while recording"),
+                None,
+            )?;
+        }
+
+        for id in schedules {
+            if let Some(schedule) = self.get_schedule(id)? {
+                self.update_schedule_status(id, ScheduleStatus::Failed)?;
+                self.add_next_occurrence(&schedule, now, true)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Count scheduled recordings (lightweight check)
     pub fn count_scheduled(&self) -> Result<i64> {
         let conn = self.get_conn()?;
@@ -1685,6 +1722,32 @@ mod missed_tests {
 
     fn ready(db: &DvrDatabase, now: i64) -> Vec<i64> {
         db.get_scheduled_recordings(now, 60, 300).unwrap().iter().map(|s| s.id).collect()
+    }
+
+    #[test]
+    fn rows_left_recording_are_closed_and_files_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = DvrDatabase::open_for_test(&dir.path().join("t.db"));
+        let now = chrono::Utc::now().timestamp();
+        let file = dir.path().join("a.ts");
+        std::fs::write(&file, b"data").unwrap();
+        let empty = dir.path().join("b.ts");
+        std::fs::write(&empty, b"").unwrap();
+        let id = add(&db, now - 600, now + 600, Some("daily"));
+        db.update_schedule_status(id, ScheduleStatus::Recording).unwrap();
+        let ids: Vec<i64> = [&file, &empty]
+            .iter()
+            .map(|path| db.add_recording(id, path.to_str().unwrap(), "f", "n", "p", now - 600, now + 600).unwrap())
+            .collect();
+
+        db.recover_interrupted(now).unwrap();
+
+        let status = |id| db.get_recording(id).unwrap().unwrap().status;
+        assert_eq!(status(ids[0]), RecordingStatus::Partial);
+        assert_eq!(status(ids[1]), RecordingStatus::Failed);
+        assert!(file.exists() && empty.exists());
+        assert_eq!(db.get_schedule(id).unwrap().unwrap().status, ScheduleStatus::Failed);
+        assert_eq!(db.count_scheduled().unwrap(), 1);
     }
 
     #[test]

@@ -447,9 +447,6 @@ impl RecordingManager {
             speed_bytes_instant,
         ).await;
 
-        // Remove from active recordings
-        self.active_recordings.lock().remove(&schedule.id);
-
         // The other half of the per-recording pair started before the spawn: what
         // it was classified as, how long it ran, why it stopped, and FFmpeg's own
         // last word when there was one. Together the two lines answer "was this a
@@ -500,17 +497,23 @@ impl RecordingManager {
                     .map(|m| m.len() as i64)
                     .ok();
 
-                // Update recording status with file size
-                self.db.update_recording_status(
-                    recording_id,
-                    RecordingStatus::Completed,
-                    file_size,
-                    None,
-                    Some(stop_reason.as_code()),
-                )?;
+                // Update recording and schedule status
+                let stored = self
+                    .db
+                    .update_recording_status(
+                        recording_id,
+                        RecordingStatus::Completed,
+                        file_size,
+                        None,
+                        Some(stop_reason.as_code()),
+                    )
+                    .and_then(|_| {
+                        self.db.update_schedule_status(schedule.id, ScheduleStatus::Completed)
+                    });
 
-                // Update schedule status to completed
-                self.db.update_schedule_status(schedule.id, ScheduleStatus::Completed)?;
+                // Removed only now: quitting waits for this list to empty
+                self.active_recordings.lock().remove(&schedule.id);
+                stored?;
 
                 // Get storage path for thumbnail generation
                 let storage_path = self.get_storage_path().await?;
@@ -577,13 +580,15 @@ impl RecordingManager {
                 };
 
                 // Update database
-                self.db.update_recording_status(
+                let stored = self.db.update_recording_status(
                     recording_id,
                     status.clone(),
                     Some(file_size),
                     Some(&e.to_string()),
                     Some(stop_reason.as_code()),
-                )?;
+                );
+                self.active_recordings.lock().remove(&schedule.id);
+                stored?;
 
                 // For partial recordings, also generate a thumbnail
                 if file_size > 0 {
@@ -943,26 +948,34 @@ impl RecordingManager {
         Ok(())
     }
 
-    /// Stop all active recordings
+    /// Stop all active recordings and wait for FFmpeg to finish their files
     pub async fn stop_all_recordings(&self) -> Result<()> {
-        let recordings: Vec<i64> = {
-            let guard = self.active_recordings.lock();
-            guard.keys().copied().collect()
-        };
-
-        info!("Stopping {} active recordings", recordings.len());
-
-        for schedule_id in recordings {
-            if let Some(mut handle) = self.active_recordings.lock().remove(&schedule_id) {
-                if let Some(mut process) = handle.process.take() {
-                    let _ = process.kill().await;
-                }
-
-                // Update status
-                let _ = self.db.update_schedule_status(schedule_id, ScheduleStatus::Canceled);
+        {
+            let recordings = self.active_recordings.lock();
+            info!("Stopping {} active recordings", recordings.len());
+            for handle in recordings.values() {
+                let _ = handle.cancel_tx.send(true);
             }
         }
 
+        // Each recording leaves the list once its outcome is stored
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while !self.active_recordings.lock().is_empty() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+
+        let leftover: Vec<Child> = self
+            .active_recordings
+            .lock()
+            .drain()
+            .filter_map(|(_, mut handle)| handle.process.take())
+            .collect();
+        for mut process in leftover {
+            let _ = process.kill().await;
+        }
+
+        // Give the scheduler a moment to add the next repeat of a series
+        tokio::time::sleep(Duration::from_millis(500)).await;
         Ok(())
     }
 

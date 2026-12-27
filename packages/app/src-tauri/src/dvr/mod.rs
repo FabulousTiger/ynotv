@@ -70,6 +70,11 @@ impl DvrState {
         };
         info!("DVR database initialized");
 
+        // Nothing records yet, so any row still marked as recording is left over from last time
+        if let Err(e) = db.recover_interrupted(chrono::Utc::now().timestamp()) {
+            error!("Failed to repair interrupted recordings: {}", e);
+        }
+
         // Initialize recording manager
         println!("[DVR State] Creating RecordingManager...");
         let recorder = match RecordingManager::new(&app_handle, db.clone()) {
