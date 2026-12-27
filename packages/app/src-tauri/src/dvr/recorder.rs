@@ -246,11 +246,7 @@ impl RecordingManager {
         
         // Detect if this is a catchup/replay stream (past program or replay URL)
         let now = chrono::Utc::now().timestamp();
-        let is_catchup_stream = schedule.scheduled_end <= now
-            || stream_url.contains("start=")
-            || stream_url.contains("utc=")
-            || stream_url.contains("replay")
-            || stream_url.contains("timeshift");
+        let is_catchup_stream = policy::is_catchup(schedule.scheduled_end, now, &stream_url);
 
         // Resolve appropriate User-Agent (Source UA -> MAC/Stalker default -> Global Live TV UA -> VLC fallback)
         let user_agent = resolve_user_agent(&self.app_handle, &schedule.source_id);
