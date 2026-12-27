@@ -466,6 +466,7 @@ impl RecordingManager {
             recording_id,
             duration_secs,
             is_manual_stop,
+            is_catchup_stream,
             cancel_rx,
             progress_seconds,
             progress_bytes,
@@ -670,6 +671,7 @@ impl RecordingManager {
         recording_id: i64,
         expected_duration: i64,
         manual_stop: bool,
+        is_catchup: bool,
         mut cancel_rx: watch::Receiver<bool>,
         progress_seconds: Arc<parking_lot::Mutex<f64>>,
         progress_bytes: Arc<parking_lot::Mutex<u64>>,
@@ -864,7 +866,7 @@ impl RecordingManager {
             // Target duration / end time reached
             _ = async {
                 let now = chrono::Utc::now().timestamp();
-                if actual_end_time <= now {
+                if policy::waits_for_input_end(actual_end_time, now, is_catchup) {
                     // Past recording (catch-up download). Let FFmpeg run to completion naturally.
                     tokio::time::sleep(Duration::from_secs(3600 * 24 * 365 * 10)).await;
                 }

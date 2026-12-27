@@ -18,6 +18,13 @@ pub fn is_catchup(scheduled_end: i64, now: i64, stream_url: &str) -> bool {
             .any(|marker| stream_url.contains(marker))
 }
 
+/// Whether the end-time waiter must leave FFmpeg alone: a replay whose end has
+/// already passed runs to the end of its input. A live recording whose end has
+/// passed is stopped at once.
+pub fn waits_for_input_end(end: i64, now: i64, is_catchup: bool) -> bool {
+    is_catchup && end <= now
+}
+
 /// Start and end of the next repeat after `now`, or `None` if it does not repeat.
 /// With `may_be_running`, a repeat that is on right now counts (it starts late).
 pub fn next_occurrence(
@@ -105,6 +112,13 @@ mod tests {
         assert!(is_catchup(999, 1000, "http://h/live/1.m3u8"));
         assert!(!is_catchup(2000, 1000, "http://h/live/1.m3u8"));
         assert!(is_catchup(2000, 1000, "http://h/timeshift/1.ts"));
+    }
+
+    #[test]
+    fn only_a_finished_replay_waits_for_its_input_to_end() {
+        assert!(waits_for_input_end(999, 1000, true));
+        assert!(!waits_for_input_end(999, 1000, false));
+        assert!(!waits_for_input_end(2000, 1000, true));
     }
 
     #[test]
