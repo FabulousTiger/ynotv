@@ -490,6 +490,10 @@ impl DvrDatabase {
                  OR
                  -- Missed recordings within grace period
                  (scheduled_start <= ?1 AND scheduled_start >= ?3 AND started_at IS NULL)
+                 OR
+                 -- Missed by longer, but the programme is still on
+                 (scheduled_end != 0 AND (scheduled_start - start_padding_sec) <= ?4
+                  AND (scheduled_end + end_padding_sec) > ?4 AND started_at IS NULL)
              )
              ORDER BY scheduled_start ASC"
         )?;
@@ -498,7 +502,7 @@ impl DvrDatabase {
         let window_start = now - window_seconds;
         let grace_start = now - grace_period_seconds;
 
-        let schedules = stmt.query_map(params![upcoming, window_start, grace_start], |row| {
+        let schedules = stmt.query_map(params![upcoming, window_start, grace_start, now], |row| {
             let status_str: String = row.get("status")?;
             Ok(Schedule {
                 id: row.get("id")?,
@@ -538,6 +542,63 @@ impl DvrDatabase {
         }
 
         Ok(result)
+    }
+
+    /// Marks schedules whose programme ended without ever starting as failed and returns them.
+    /// Catch-up requests are created after their programme ended, so they do not count.
+    pub fn expire_missed_schedules(&self, now: i64, grace_seconds: i64) -> Result<Vec<Schedule>> {
+        let ids: Vec<i64> = {
+            let conn = self.get_conn()?;
+            let mut stmt = conn.prepare(
+                "SELECT id FROM dvr_schedules
+                 WHERE status = 'scheduled' AND started_at IS NULL AND scheduled_end != 0
+                 AND scheduled_end + end_padding_sec <= ?1
+                 AND created_at < scheduled_end + end_padding_sec",
+            )?;
+            let rows = stmt.query_map(params![now - grace_seconds], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<Vec<i64>>>()?
+        };
+
+        let mut missed = Vec::new();
+        for id in ids {
+            if let Some(schedule) = self.get_schedule(id)? {
+                self.update_schedule_status(id, ScheduleStatus::Failed)?;
+                missed.push(schedule);
+            }
+        }
+        Ok(missed)
+    }
+
+    /// Schedules the next repeat of a recurring recording; does nothing for a one-off.
+    pub fn add_next_occurrence(&self, schedule: &Schedule, now: i64, may_be_running: bool) -> Result<()> {
+        let Some(recurrence) = schedule.recurrence.as_deref() else {
+            return Ok(());
+        };
+        let Some((start, end)) = crate::dvr::policy::next_occurrence(
+            schedule.scheduled_start,
+            schedule.scheduled_end,
+            schedule.end_padding_sec as i64,
+            recurrence,
+            now,
+            may_be_running,
+        ) else {
+            return Ok(());
+        };
+        info!("Rescheduling recurring recording '{}' to start at {}", schedule.program_title, start);
+        self.add_schedule(&ScheduleRequest {
+            source_id: schedule.source_id.clone(),
+            channel_id: schedule.channel_id.clone(),
+            channel_name: schedule.channel_name.clone(),
+            program_title: schedule.program_title.clone(),
+            scheduled_start: start,
+            scheduled_end: end,
+            start_padding_sec: schedule.start_padding_sec,
+            end_padding_sec: schedule.end_padding_sec,
+            series_match_title: schedule.series_match_title.clone(),
+            recurrence: Some(recurrence.to_string()),
+            stream_url: None, // Resolved at recording time
+        })?;
+        Ok(())
     }
 
     /// Count scheduled recordings (lightweight check)
@@ -1594,5 +1655,65 @@ mod tests {
                  EPG insert path must restore 30s itself before returning."
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod missed_tests {
+    use super::*;
+
+    fn add(db: &DvrDatabase, start: i64, end: i64, recurrence: Option<&str>) -> i64 {
+        db.get_conn().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS sourcesMeta (source_id TEXT PRIMARY KEY); INSERT OR IGNORE INTO sourcesMeta VALUES ('s'); CREATE TABLE IF NOT EXISTS channels (stream_id TEXT PRIMARY KEY); INSERT OR IGNORE INTO channels VALUES ('c');").unwrap();
+        let id = db.add_schedule(&ScheduleRequest {
+            source_id: "s".into(),
+            channel_id: "c".into(),
+            channel_name: "n".into(),
+            program_title: "p".into(),
+            scheduled_start: start,
+            scheduled_end: end,
+            start_padding_sec: 0,
+            end_padding_sec: 0,
+            series_match_title: None,
+            recurrence: recurrence.map(String::from),
+            stream_url: None,
+        })
+        .unwrap();
+        // As if it had been scheduled well before the programme
+        db.get_conn().unwrap().execute("UPDATE dvr_schedules SET created_at = ?1 WHERE id = ?2", params![start - 86400, id]).unwrap();
+        id
+    }
+
+    fn ready(db: &DvrDatabase, now: i64) -> Vec<i64> {
+        db.get_scheduled_recordings(now, 60, 300).unwrap().iter().map(|s| s.id).collect()
+    }
+
+    #[test]
+    fn a_missed_start_is_made_up_while_the_programme_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = DvrDatabase::open_for_test(&dir.path().join("t.db"));
+        let now = chrono::Utc::now().timestamp();
+        let running = add(&db, now - 1800, now + 1800, None);
+        add(&db, now - 7200, now - 3600, None);
+        assert_eq!(ready(&db, now), [running]);
+    }
+
+    #[test]
+    fn a_missed_programme_fails_and_its_series_continues() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = DvrDatabase::open_for_test(&dir.path().join("t.db"));
+        let now = chrono::Utc::now().timestamp();
+        // Three days behind, and today's repeat is on now
+        let old = add(&db, now - 3 * 86400 - 600, now - 3 * 86400 + 600, Some("daily"));
+        let catchup = add(&db, now - 7200, now - 3600, None);
+        db.get_conn().unwrap().execute("UPDATE dvr_schedules SET created_at = ?1 WHERE id = ?2", params![now, catchup]).unwrap();
+
+        let missed = db.expire_missed_schedules(now, 300).unwrap();
+        assert_eq!(missed.iter().map(|s| s.id).collect::<Vec<_>>(), [old]);
+        assert_eq!(db.get_schedule(old).unwrap().unwrap().status, ScheduleStatus::Failed);
+        assert_eq!(db.get_schedule(catchup).unwrap().unwrap().status, ScheduleStatus::Scheduled);
+
+        db.add_next_occurrence(&missed[0], now, true).unwrap();
+        let next = db.get_scheduled_recordings(now, 60, 300).unwrap();
+        assert_eq!(next.iter().map(|s| (s.scheduled_start, s.recurrence.clone())).collect::<Vec<_>>(), [(now - 600, Some("daily".to_string()))]);
     }
 }

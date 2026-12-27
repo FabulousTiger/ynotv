@@ -16,6 +16,44 @@ pub fn is_catchup(scheduled_end: i64, now: i64, stream_url: &str) -> bool {
             .any(|marker| stream_url.contains(marker))
 }
 
+/// Start and end of the next repeat after `now`, or `None` if it does not repeat.
+/// With `may_be_running`, a repeat that is on right now counts (it starts late).
+pub fn next_occurrence(
+    scheduled_start: i64,
+    scheduled_end: i64,
+    end_padding_sec: i64,
+    recurrence: &str,
+    now: i64,
+    may_be_running: bool,
+) -> Option<(i64, i64)> {
+    let days = match recurrence {
+        "daily" => 1,
+        "weekly" => 7,
+        _ => recurrence.strip_prefix("every:")?.parse::<i64>().ok()?,
+    };
+    if days <= 0 {
+        return None;
+    }
+    let step = days * 24 * 3600;
+    let open_ended = scheduled_end == 0;
+    let mut start = scheduled_start + step;
+    let mut end = if open_ended { 0 } else { scheduled_end + step };
+    loop {
+        let over = if may_be_running && !open_ended {
+            end + end_padding_sec <= now
+        } else {
+            start <= now
+        };
+        if !over {
+            return Some((start, end));
+        }
+        start += step;
+        if !open_ended {
+            end += step;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
