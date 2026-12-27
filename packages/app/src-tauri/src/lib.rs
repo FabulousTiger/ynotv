@@ -305,6 +305,7 @@ mod sync_provider;
 mod stream_probe;
 mod probe_cancel;
 mod redact;
+mod download_control;
 mod download_target;
 
 // Streaming EPG parser module
@@ -3667,6 +3668,7 @@ async fn probe_ts_video_start_secs(ffmpeg_path: &std::path::Path, ts_path: &std:
 
     // Run `ffmpeg -i <file>`; it exits with error but prints stream metadata to stderr.
     let output = Command::new(ffmpeg_path)
+        .kill_on_drop(true)
         .arg("-i").arg(ts_path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -3719,6 +3721,7 @@ async fn probe_hls_subtitle_stream_count(
     use tokio::process::Command;
 
     let mut cmd = Command::new(ffmpeg_path);
+    cmd.kill_on_drop(true);
     cmd.arg("-hide_banner");
     ffmpeg_hls_input_args(&mut cmd, user_agent);
     cmd.arg("-i").arg(source_url)
@@ -3750,6 +3753,7 @@ async fn probe_file_subtitle_stream_count(
     use tokio::process::Command;
 
     let mut cmd = Command::new(ffmpeg_path);
+    cmd.kill_on_drop(true);
     cmd.arg("-hide_banner")
         .arg("-i").arg(path)
         .stdin(std::process::Stdio::null())
@@ -3831,6 +3835,7 @@ async fn extract_hls_subtitle_container(
     use tokio::process::Command;
 
     let mut cmd = Command::new(ffmpeg_path);
+    cmd.kill_on_drop(true);
     cmd.arg("-hide_banner").arg("-nostdin");
     ffmpeg_hls_input_args(&mut cmd, user_agent);
     cmd.arg("-i").arg(source_url)
@@ -4088,6 +4093,7 @@ async fn post_process_mkv(
     let _ = app_handle.emit("download:event", &event);
 
     let mut cmd = Command::new(&ffmpeg_path);
+    cmd.kill_on_drop(true);
     cmd.arg("-i").arg(&temp_ts_path);
 
     if !using_hls_subtitle_container {
@@ -4228,8 +4234,6 @@ async fn download_media(
             &mut cancel_rx,
         ).await;
 
-        ACTIVE_DOWNLOADS.lock().remove(&id);
-
         // A "successful" download that produced an empty/missing file is a failure
         // (e.g. yt-dlp --ignore-errors exiting 0, or the server returning an empty body).
         let res = match res {
@@ -4254,12 +4258,13 @@ async fn download_media(
             Ok(()) => {
                 let mut save_path = save_path;
                 let mut claimed_output = None;
+                let mut canceled = false;
                 let post_res = if use_temp_ts {
                     match download_target::claim_output(std::path::Path::new(&save_path)) {
                         Ok(output) => {
                             save_path = output.to_string_lossy().to_string();
                             claimed_output = Some(output.clone());
-                            post_process_mkv(
+                            let remux = post_process_mkv(
                                 app_handle_clone.clone(),
                                 id.clone(),
                                 title.clone(),
@@ -4269,7 +4274,15 @@ async fn download_media(
                                 user_agent.clone(),
                                 duration_secs,
                                 extract_subtitles,
-                            ).await
+                            );
+                            // Cancel drops the remux, which kills its FFmpeg; a pause lets it finish
+                            let cancels = |c: DownloadControl| c == DownloadControl::Cancel;
+                            download_control::unless_stopped(remux, &mut cancel_rx, cancels)
+                                .await
+                                .unwrap_or_else(|_| {
+                                    canceled = true;
+                                    Err("Canceled".to_string())
+                                })
                         }
                         Err(e) => Err(format!("Failed to create output file: {}", e)),
                     }
@@ -4301,13 +4314,13 @@ async fn download_media(
                         DownloadProgressEvent {
                             id,
                             title,
-                            status: "failed".to_string(),
+                            status: if canceled { "canceled" } else { "failed" }.to_string(),
                             progress: 0.0,
                             bytes_written: 0,
                             total_bytes: None,
                             speed_bytes: 0,
                             file_path: save_path,
-                            error: Some(format!("Post-processing failed: {}", post_err)),
+                            error: (!canceled).then(|| format!("Post-processing failed: {}", post_err)),
                             status_text: None,
                         }
                     }
@@ -4364,6 +4377,7 @@ async fn download_media(
             }
         };
 
+        ACTIVE_DOWNLOADS.lock().remove(&final_event.id);
         let _ = app_handle_clone.emit("download:event", final_event);
     });
 
@@ -4773,7 +4787,9 @@ async fn do_download(
         let ua = user_agent.clone().unwrap_or_else(|| "VLC/3.0.18 LibVLC/3.0.18".to_string());
         let mut client_builder = reqwest::Client::builder()
             .user_agent(ua)
-            .connect_timeout(std::time::Duration::from_secs(20));
+            .connect_timeout(std::time::Duration::from_secs(20))
+            // A server that stops sending must not block the queue
+            .read_timeout(std::time::Duration::from_secs(60));
         // Same SOCKS5 proxy the player uses, so hosts only reachable through it work
         if let Some(proxy) = get_configured_proxy(&app_handle) {
             client_builder = client_builder.proxy(proxy);
@@ -4810,7 +4826,18 @@ async fn do_download(
             open_options.write(true).create(true).truncate(true);
         }
 
-        let res = req.send().await.map_err(|e| {
+        // Cancel and pause must also work while the server has not answered yet
+        let sent = match download_control::unless_stopped(req.send(), cancel_rx, |_| true).await {
+            Ok(sent) => sent,
+            Err(control) => {
+                let (progress, total_bytes) = (0.0, None);
+                return Err(match control {
+                    DownloadControl::Pause => DownloadError::Paused { bytes_written, total_bytes, progress },
+                    DownloadControl::Cancel => DownloadError::Canceled { bytes_written, total_bytes, progress },
+                });
+            }
+        };
+        let res = sent.map_err(|e| {
             let msg = format!("HTTP request failed: {}", redact::request_error(e));
             warn!("[Downloader] {}", msg);
             DownloadError::Failed(msg)
