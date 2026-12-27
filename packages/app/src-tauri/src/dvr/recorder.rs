@@ -1338,6 +1338,28 @@ fn generate_unique_filename(db: &DvrDatabase, storage_path: &Path, schedule: &Sc
     }
 }
 
+/// Creates an empty file next to `input` that nothing else is using, as the
+/// conversion target. The caller owns it and may overwrite or delete it.
+fn reserve_conversion_target(db: &DvrDatabase, input: &Path, format: &str) -> Result<PathBuf> {
+    let stem = input.file_stem().context("Invalid filename")?.to_string_lossy().to_string();
+    for counter in 0..10_000 {
+        let name = match counter {
+            0 => format!("{stem}.{format}"),
+            n => format!("{stem}_{n}.{format}"),
+        };
+        let path = input.with_file_name(name);
+        if db.file_path_exists(&path.to_string_lossy())? {
+            continue;
+        }
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e).context("Failed to create the converted file"),
+        }
+    }
+    Err(anyhow::anyhow!("No free file name for the converted recording"))
+}
+
 /// Convert a recording from .ts to mp4 or mkv using FFmpeg copy (lossless remuxing)
 pub async fn convert_recording_to_format(
     app_handle: &tauri::AppHandle,
@@ -1359,14 +1381,15 @@ pub async fn convert_recording_to_format(
         return Err(anyhow::anyhow!("Recording file does not exist on disk: {:?}", input_path));
     }
 
-    // 2. Generate output path
-    let output_path = input_path.with_extension(&format);
-    if input_path == output_path {
+    if input_path == input_path.with_extension(&format) {
         return Err(anyhow::anyhow!("Input and output formats are the same: {}", format));
     }
 
     // Find FFmpeg binary path
     let ffmpeg_path = find_ffmpeg(app_handle)?;
+
+    // 2. Reserve the output path: -y below only overwrites this empty file
+    let output_path = reserve_conversion_target(db, &input_path, &format)?;
 
     // 3. Build and execute FFmpeg command
     info!(
@@ -1386,8 +1409,14 @@ pub async fn convert_recording_to_format(
     #[cfg(windows)]
     cmd.creation_flags(0x08000000); // Hide console window
 
-    let mut child = cmd.spawn().context("Failed to spawn FFmpeg for conversion")?;
-    
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            let _ = std::fs::remove_file(&output_path);
+            return Err(e).context("Failed to spawn FFmpeg for conversion");
+        }
+    };
+
     // Capture stderr output for logging on failure
     let stderr = child.stderr.take().context("Failed to capture FFmpeg stderr")?;
     let stderr_task = tokio::spawn(async move {
