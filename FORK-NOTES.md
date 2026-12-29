@@ -1,12 +1,15 @@
 # Fork notes (FabulousTiger/ynotv)
 
-Fork of `tbeezy/ynotv` (upstream, latest `v2.5.7`). Windows only. Keep the fork rebasable: one commit per change, new code in new files where possible, small hooks into the big files (`App.tsx`, `ChannelPanel.tsx`).
+Fork of `tbeezy/ynotv` (upstream, latest `v2.5.7`). Windows only. Keep upstream updates easy to take: one commit per change, new code in new files where possible, small hooks into the big files (`App.tsx`, `ChannelPanel.tsx`).
 
-## Branches (only two)
-- **`fork-beta`: development.** Every push builds a prerelease on GitHub Actions: `v<base>-beta.<N>` where `<base>` is the version in `packages/app/src-tauri/tauri.conf.json` minus any suffix (`.github/scripts/set-version.mjs`) and `N` counts per base: 1 for a new base, else the highest existing `v<base>-beta.N` tag + 1 (`.github/scripts/next-beta.mjs`; until 2.6.0-beta.10 it was the workflow run number). Work lands here.
-- **`main`: stable / release.** Default branch (so the manual workflows appear under Actions). Updated only by merging `fork-beta` when a version is accepted; a normal release is built by running "Build Fork Release" from `main`.
+## Branches and releases
+Two permanent branches, `fork-beta` and `main`. `android` is a parked exception.
+
+- **`fork-beta`: development.** Small changes are committed here directly. Every push builds a prerelease on GitHub Actions: `v<base>-beta.<N>` where `<base>` is the version in `packages/app/src-tauri/tauri.conf.json` minus any suffix (`.github/scripts/set-version.mjs`) and `N` counts per base: 1 for a new base, else the highest existing `v<base>-beta.N` tag + 1 (`.github/scripts/next-beta.mjs`; until 2.6.0-beta.10 it was the workflow run number). Batch pushes, and add `[skip ci]` to docs-only ones.
+- **`main`: stable / release.** Default branch (so the manual workflows appear under Actions). To release, move `main` to the tag of the beta you tested (`git push github v<base>-beta.<N>^{commit}:main`), not to the newest `fork-beta`, then run "Build Fork Release" from `main`. Fixes never go to `main` directly.
 - Upstream is not a fork branch: add `https://github.com/tbeezy/ynotv.git` as a remote (`origin`) to compare or cherry-pick (`git fetch origin pull/<n>/head`).
-- Feature work happens in local worktrees/branches and is merged into `fork-beta`; do not leave other long-lived branches on the fork. Old branches `probe-rank`, `ccr-703b7bcb-v1dbga` and `claude/vibrant-babbage-fa60wi` were merged into `fork-beta` (or archived as a tag) and removed on 2026-12-11.
+- Upstream updates are merged into `fork-beta`, not rebased onto.
+- Temporary branches only for parallel work, a risky change, or to run Fork Check before landing. Whoever creates one merges it into `fork-beta` and deletes the branch (local and remote) and its worktree as part of finishing. Old branches `probe-rank`, `ccr-703b7bcb-v1dbga` and `claude/vibrant-babbage-fa60wi` were merged into `fork-beta` (or archived as a tag) and removed on 2026-12-11.
 
 ## Local checks (run before pushing)
 `pnpm --dir packages/ui typecheck` (tsc + locale key parity), `pnpm --dir packages/ui test`, `pnpm --dir packages/ui build` (css/token/globals checks + vite). The CI release workflows do NOT run `check-locales`; add new i18n keys to every locale file (English placeholders are the convention).
