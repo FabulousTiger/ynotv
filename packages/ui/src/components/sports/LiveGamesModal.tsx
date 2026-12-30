@@ -16,7 +16,7 @@ import './LiveGamesModal.css';
 interface LiveGamesModalProps {
   open: boolean;
   onClose: () => void;
-  onChannelClick: (channel: StoredChannel) => void;
+  onChannelClick: (channel: StoredChannel, fromSearch?: boolean) => void;
   /** Resolves GameDetail's "Watch on" channel-name buttons into a play action. */
   onChannelClickName?: (channelName: string) => void;
   currentChannel?: StoredChannel | null;

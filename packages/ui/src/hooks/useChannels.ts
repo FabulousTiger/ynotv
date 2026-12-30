@@ -8,11 +8,11 @@ import { getRecentChannels, onRecentChannelsUpdate } from '../utils/recentChanne
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSourceVersion } from '../contexts/SourceVersionContext';
 import { applyFilterWordsDetailed } from './useFilterWords';
-import { useCategorySortOrder } from '../stores/uiStore';
+import { useCategorySortOrder, useUIStore } from '../stores/uiStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import type { Source } from '@ynotv/core';
 import { buildSearchQueryClauses, getSearchVariants } from '../utils/searchNormalization';
-import { parseCategoryIds } from '../utils/channelPath';
+import { parseCategoryIds, searchChannelCategory } from '../utils/channelPath';
 import { channelInHiddenCategories, isOtherLanguageCategory, otherLanguageCategoryIds } from '../services/languageCategories';
 import { SQL_247_CANDIDATES, categoryIds247, is247Category, is247Name, isHidden247, isIn247Tab } from '../services/channels247';
 
@@ -31,6 +31,83 @@ async function filterAllChannelsView(results: StoredChannel[], englishScandinavi
 }
 /** Id of the Live TV sidebar's 24/7 tab (all 24/7 channels). */
 export const TAB_247_ID = '__247__';
+export const ALL_CHANNELS_SOFT_CAP = 10000;
+
+export async function resolveSearchGuideCategory(channel: StoredChannel, current: string | null) {
+  const settings = useSettingsStore.getState();
+  const { includeAllChannelsToPlaylist } = useUIStore.getState();
+  const [stored, memberships, categories, links, playlists, mappings, groupMappings, sources, count] = await Promise.all([
+    db.channels.get(channel.stream_id),
+    db.query<{ category_id: string }>(
+      'SELECT category_id FROM channel_categories WHERE stream_id = ? AND source_id = ?',
+      [channel.stream_id, channel.source_id],
+    ),
+    db.categories.toArray(),
+    db.playlistCategoryLinks.toArray(),
+    db.customPlaylists.toArray(),
+    db.playlistIndividualChannels.where('stream_id').equals(channel.stream_id).toArray(),
+    db.query<{ group_id: string }>(
+      'SELECT g.group_id FROM custom_groups g JOIN custom_group_channels c ON c.group_id = g.group_id WHERE c.stream_id = ?',
+      [channel.stream_id],
+    ),
+    window.storage?.getSources(),
+    settings.showAllChannels ? db.channels.count() : 0,
+  ]);
+  if (!stored || stored.enabled === false || stored.source_id !== channel.source_id) return;
+
+  const enabledSources = sources?.data && new Set(sources.data.filter((source) => source.enabled !== false).map((source) => source.id));
+  const sourceVisible = (id: string) => !enabledSources || enabledSources.has(id);
+  const visibleCategories = categories.filter((category) => category.enabled !== false && sourceVisible(category.source_id) &&
+    !(settings.liveTvEnglishScandinavianOnly && isOtherLanguageCategory(category.category_name)));
+  const categoryIds = new Set(memberships.map(({ category_id }) => category_id));
+  const nativeCategories = visibleCategories.filter((category) => !(settings.liveTvHide247 && is247Category(category.category_name)));
+  const owners = new Set(nativeCategories.map(({ source_id }) => source_id));
+  const playlistIds = new Set(playlists.map(({ playlist_id }) => playlist_id));
+  const otherMemberships: (string | null)[] = [];
+  const sourceEnabled = sourceVisible(stored.source_id);
+  const languageHidden = settings.liveTvEnglishScandinavianOnly &&
+    channelInHiddenCategories(stored.category_ids, otherLanguageCategoryIds(categories));
+  const ids247 = settings.liveTvHide247 ? categoryIds247(categories) : new Set<string>();
+  const moved247 = settings.liveTvHide247 && is247Name(stored.name);
+  if (sourceEnabled && !languageHidden && settings.liveTvHide247 && isIn247Tab(stored, ids247)) {
+    otherMemberships.push(TAB_247_ID);
+  }
+  for (const category of visibleCategories) {
+    if (settings.liveTvHide247 && is247Category(category.category_name) && category.source_id === stored.source_id &&
+      categoryIds.has(category.category_id)) otherMemberships.push(category.category_id);
+  }
+  for (const link of links) {
+    if (link.id === undefined || (!playlistIds.has(link.playlist_id) && !owners.has(link.playlist_id))) continue;
+    const parent = `link:${link.id}`;
+    const dynamic = link.source_id === stored.source_id && categoryIds.has(link.category_id);
+    const explicit = mappings.some((mapping) => mapping.playlist_id === link.playlist_id && mapping.parent_category_id === parent);
+    const inherited = mappings.some((mapping) => mapping.playlist_id === link.source_id && mapping.parent_category_id === link.category_id);
+    if (dynamic || explicit || (inherited && !(await db.playlistIndividualChannels
+      .whereRaw('playlist_id = ? AND parent_category_id = ?', [link.playlist_id, parent]).first()))) {
+      otherMemberships.push(`__plcat_${link.id}`);
+      if (dynamic && includeAllChannelsToPlaylist && playlistIds.has(link.playlist_id)) {
+        otherMemberships.push(`__allsrc_pl_${link.playlist_id}`);
+      }
+    }
+  }
+  for (const mapping of mappings) {
+    if (!mapping.parent_category_id && (owners.has(mapping.playlist_id) || playlistIds.has(mapping.playlist_id))) {
+      otherMemberships.push(`__plindiv_${mapping.playlist_id}`);
+    } else if (mapping.parent_category_id && visibleCategories.some((category) =>
+      category.source_id === mapping.playlist_id && category.category_id === mapping.parent_category_id &&
+      (!moved247 || is247Category(category.category_name)))) {
+      otherMemberships.push(mapping.parent_category_id);
+    }
+  }
+  if (sourceEnabled) otherMemberships.push(...groupMappings.map(({ group_id }) => group_id));
+  if (sourceEnabled && !languageHidden && !(settings.liveTvHide247 && isHidden247(stored, ids247))) {
+    if (includeAllChannelsToPlaylist && owners.has(stored.source_id)) otherMemberships.push(`__allsrc_${stored.source_id}`);
+    if (settings.showAllChannels && count <= ALL_CHANNELS_SOFT_CAP) otherMemberships.push(null);
+  }
+  const orderedIds = parseCategoryIds(stored.category_ids).filter((id) => categoryIds.has(id));
+  return searchChannelCategory({ ...stored, category_ids: [...new Set([...orderedIds, ...categoryIds])] },
+    moved247 ? [] : nativeCategories, current, otherMemberships);
+}
 // Hook to get enabled source IDs (for filtering data from disabled sources)
 // Returns null during loading to avoid hiding all data
 export function useEnabledSources(): Set<string> | null {
@@ -407,7 +484,7 @@ export async function applyHomeCategoryFilterWords(results: StoredChannel[]): Pr
 // Hook to get channels for a category (or all if categoryId is null)
 // sortOrder: 'alphabetical' (default), 'number' (by channel_num from provider), or 'provider' (M3U file order)
 // Filters out channels from disabled sources
-export function useChannels(categoryId: string | null, sortOrder: 'alphabetical' | 'number' | 'provider' = 'alphabetical', options?: { skip?: boolean }) {
+export function useChannels(categoryId: string | null, sortOrder: 'alphabetical' | 'number' | 'provider' = 'alphabetical', options?: { skip?: boolean; currentCategoryOnly?: boolean }) {
   const enabledSourceIds = useEnabledSources();
   const epgPreferEpgLogos = useSettingsStore((s) => s.epgPreferEpgLogos);
   // When enabled, Favorites views ignore the custom fav_order and always show
@@ -445,8 +522,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
     return tables;
   }, [categoryId, epgPreferEpgLogos, englishScandinavianOnly, hide247]);
   
-  const channels = useLiveQuery(
-    async () => {
+  const loadChannels = async () => {
       if (options?.skip) return [];
       let results: StoredChannel[];
       // Set to true in branches that manage their own ordering so the final sort is skipped
@@ -954,6 +1030,10 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
       results = results.sort((a, b) => (a.alias || a.name).localeCompare(b.alias || b.name));
 
       return results;
+  };
+  const channels = useLiveQuery(
+    async function loadCategoryChannels() {
+      return { categoryId, rows: await loadChannels() };
     },
     [categoryId, sortOrder, enabledSourceKey, options?.skip, epgPreferEpgLogos, alwaysSortFavoritesAlphabetically, englishScandinavianOnly, hide247],
     undefined, // defaultResult  
@@ -963,7 +1043,8 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
     // unrelated DB writes don't re-run the whole channel pipeline.
     watchedTables
   );
-  return channels ?? [];
+  if (options?.currentCategoryOnly && channels?.categoryId !== categoryId) return [];
+  return channels?.rows ?? [];
 }
 
 // Hook to get total channel count

@@ -6,8 +6,13 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  color-scheme: dark;
   color: var(--text-secondary, #cbd5e1);
   font-size: 0.75rem;
+}
+
+[data-theme="light"] .search-probe-panel {
+  color-scheme: light;
 }
 
 .search-probe-panel > :not(.spp-results) {
@@ -196,13 +201,26 @@
   font-weight: 700;
 }
 
-.spp-row-programme {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.spp-row-meta {
   color: var(--text-secondary, #94a3b8);
   font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.spp-row-meta > span + span::before {
+  margin-inline-end: 0.3rem;
+  content: "·";
+}
+
+.spp-row-provider,
+.spp-row-programme {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spp-row-provider {
+  flex-shrink: 0;
+  max-inline-size: 35%;
 }
 
 .spp-primary,
@@ -299,11 +317,6 @@
 
 .spp-row.spp-row-variant {
   padding-left: 1.5rem;
-  opacity: 0.85;
-}
-
-.spp-show-copies {
-  margin: 0.15rem 0 0.35rem 1.5rem;
 }
 
 .spp-row-main {
@@ -331,41 +344,8 @@
   overflow: hidden;
 }
 
-.spp-row-line > .provider-tag {
-  flex: 0 1 auto;
-}
-
-.spp-row-dead .spp-row-line {
+.spp-row-dead :is(.spp-row-name, .spp-row-meta) {
   opacity: 0.65;
-}
-
-.spp-row-detail {
-  position: absolute;
-  z-index: 1;
-  inset-inline: 0;
-  bottom: 100%;
-  display: grid;
-  opacity: 0;
-  padding: 0.25rem;
-  border: 1px solid var(--surface-border, #334155);
-  border-radius: 0.25rem;
-  background: var(--bg-secondary, #141721);
-  color: var(--text-primary, #f1f5f9);
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
-
-.spp-row:is(:hover, :focus-within, :has(.tv-focused)) .spp-row-detail {
-  opacity: 1;
-}
-
-.spp-row:nth-child(-n+2) .spp-row-detail {
-  top: 100%;
-  bottom: auto;
-}
-
-.spp-row:is(:hover, :focus-within, :has(.tv-focused)) {
-  z-index: 1;
 }
 
 .spp-badge {
@@ -384,23 +364,47 @@
   color: var(--success-color, #22c55e);
 }
 
-.spp-dead-reason {
-  color: var(--error-color, #ef4444);
+.spp-quality {
+  min-inline-size: 3.4rem;
+  justify-content: center;
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  font-size: 0.6875rem;
+}
+
+.spp-quality-4k {
+  color: light-dark(#6b21a8, #d8b4fe);
+}
+
+.spp-quality-1080 {
+  color: light-dark(#166534, #86efac);
+}
+
+.spp-quality-720 {
+  color: light-dark(#1d4ed8, #93c5fd);
+}
+
+.spp-quality-sd {
+  color: light-dark(#92400e, #fcd34d);
+}
+
+.spp-quality-dead {
+  color: light-dark(#991b1b, #fca5a5);
+}
+
+.spp-quality-waiting {
+  color: var(--text-secondary, #94a3b8);
 }
 
 .spp-row-actions {
-  display: grid;
+  display: flex;
   flex: none;
-  grid-template-columns: repeat(2, 1fr);
+  align-items: center;
   gap: 0.2rem;
 }
 
-.spp-row-actions .spp-play {
-  width: 100%;
-}
-
 .spp-reprobe {
-  grid-column: span 2;
+  padding: 0.25rem;
 }
 
 .spp-drag-handle {
@@ -411,15 +415,6 @@
 
 .spp-drag-handle:active {
   cursor: grabbing;
-}
-
-.spp-pin {
-  grid-column: span 2;
-}
-
-.spp-compact .spp-row-actions {
-  display: flex;
-  align-items: center;
 }
 
 .spp-row-actions svg,
@@ -467,11 +462,4 @@
 
 .spp-match-showing > .spp-match-heading {
   color: var(--accent-primary, #00d4ff);
-}
-
-.spp-match-reason {
-  max-width: 18rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

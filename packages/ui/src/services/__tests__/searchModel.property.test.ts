@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
-import { sortByProbe } from '../probeRank';
+import { effectiveVideoBitrate } from '../probeRank';
 import {
-  filterRows, groupRows, mergeManualOrder, orderRows,
+  filterRows, groupRows, mergeManualOrder, orderRows, statusOf,
   type Filters, type GroupMode, type MatchKind, type OrderMode, type SearchRow,
 } from '../searchModel';
 import type { ChannelProbeStatus } from '../stream-probe';
@@ -62,9 +62,16 @@ it('orders filtered rows as a stable permutation including equal keys', () => {
   }));
 });
 
-it('matches sortByProbe for arbitrary quality inputs', () => {
+it('sorts arbitrary quality inputs by status, resolution, fps, bitrate and name', () => {
   fc.assert(fc.property(fc.array(row), (rows) => {
-    expect(orderRows(rows, 'quality')).toEqual(sortByProbe(rows, (item) => item.probe));
+    const ranked = rows.filter((item) => statusOf(item) === 'alive').sort((a, b) =>
+      (b.probe?.height ?? 0) - (a.probe?.height ?? 0) ||
+      (b.probe?.fps ?? 0) - (a.probe?.fps ?? 0) ||
+      (effectiveVideoBitrate(b.probe!) ?? 0) - (effectiveVideoBitrate(a.probe!) ?? 0) ||
+      a.name.localeCompare(b.name));
+    expect(orderRows(rows, 'quality')).toEqual([
+      ...ranked, ...rows.filter((item) => statusOf(item) === 'waiting'), ...rows.filter((item) => statusOf(item) === 'dead'),
+    ]);
   }));
 });
 

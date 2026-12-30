@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo, useRef, useCallback, useId, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useId, memo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useSourceVersion } from '../contexts/SourceVersionContext';
 import { VirtualList, type VirtualListHandle } from './common/VirtualList';
-import { useChannels, useCategories, useAllPrograms, useProgramsInRange, useChannelCount, useCategoryNameMap, parseCategoryIds } from '../hooks/useChannels';
+import { ALL_CHANNELS_SOFT_CAP, useChannels, useCategories, useAllPrograms, useProgramsInRange, useChannelCount, useCategoryNameMap, parseCategoryIds } from '../hooks/useChannels';
 import { useProviderStyles, type ProviderStyles } from '../hooks/useProviderStyles';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useSearchPanelStore } from '../stores/searchPanelStore';
@@ -346,16 +346,17 @@ const SearchResultRowVirtuoso = memo(function SearchResultRowVirtuoso({
 // overscan-inflated ones (otherwise the list only scrolls after the channel
 // has already left the viewport).
 const CHANNEL_LIST_OVERS = 5;
-// Above this many total channels, the "All Channels" view stops materializing
-// the full list (multi-second transfer + parse for big libraries) and shows a
-// notice instead. Categories/search remain the paths for huge libraries.
-const ALL_CHANNELS_SOFT_CAP = 10000;
 
 interface ChannelPanelProps {
   categoryId: string | null;
   visible: boolean;
   categoryStripOpen: boolean;
   onPlayChannel: (channel: StoredChannel) => void;
+  onPlaySearchChannel: (channel: StoredChannel) => void;
+  onLocateSearchChannel: (channel: StoredChannel) => void;
+  onSendSearchChannelToSlot: SendChannelToSlot;
+  searchJump?: { channel: StoredChannel } | null;
+  onResumeSearch?: () => void;
   onPlayCatchup?: (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, programDesc?: string) => void;
   onClose: () => void;
   error?: string | null;
@@ -470,6 +471,11 @@ export function ChannelPanel({
   visible,
   categoryStripOpen,
   onPlayChannel,
+  onPlaySearchChannel,
+  onLocateSearchChannel,
+  onSendSearchChannelToSlot: sendSearchChannelToSlot,
+  searchJump,
+  onResumeSearch,
   onPlayCatchup,
   onClose,
   error,
@@ -552,7 +558,7 @@ export function ChannelPanel({
 }: ChannelPanelProps) {
   const { t } = useTranslation();
   const searchPanelEnabled = useSearchPanelStore((state) => state.enabled);
-  const isLegacySearchMode = isSearchMode && !searchPanelEnabled;
+  const isLegacySearchMode = isSearchMode && !searchPanelEnabled && !onResumeSearch;
   const infoPaneTab = useSearchPanelStore((state) => state.tab);
   const setInfoPaneTab = useSearchPanelStore((state) => state.setTab);
   const infoPaneId = useId();
@@ -593,7 +599,7 @@ export function ChannelPanel({
   // Optimization: Skip loading the main channel grid when in Search or Watchlist mode, when the panel is hidden
   // This prevents loading 40k+ channels in the background which causes UI lag
   const shouldSkipGrid = !visible || isLegacySearchMode || isWatchlistMode || allChannelsCapped;
-  const channels = useChannels(categoryId, channelSortOrder, { skip: shouldSkipGrid });
+  const channels = useChannels(categoryId, channelSortOrder, { skip: shouldSkipGrid, currentCategoryOnly: Boolean(searchJump) });
 
   // Distinct non-empty source ids in the current category. Used to decide
   // whether the show-source toggle is worth offering (multi-source categories
@@ -624,6 +630,13 @@ export function ChannelPanel({
 
   // Catch-up only filter (Settings -> Navigation -> EPG)
   const [catchupOnly, setCatchupOnly] = useState(false);
+
+  useEffect(() => {
+    if (!searchJump) return;
+    setChannelSearchQuery('');
+    setResolutionFilter('all');
+    setCatchupOnly(false);
+  }, [searchJump]);
 
   // Reset the active filters whenever their setting is turned off
   useEffect(() => {
@@ -1318,9 +1331,21 @@ export function ChannelPanel({
 
   // Same measurement for the virtualized Channels tab of search results
   const [searchScroller, setSearchScroller] = useState<HTMLElement | null>(null);
-  const handleSearchScrollerRef = useCallback((node: HTMLElement | Window | null) => {
-    if (node instanceof HTMLElement) setSearchScroller(node);
-  }, []);
+  const searchScrollKey = JSON.stringify([searchQuery, effectiveSearchTab]);
+  const searchScrollPositions = useRef(new Map<string, number>());
+  const mountedSearchScroller = useRef<{ node: HTMLElement; key: string } | null>(null);
+  const handleSearchScrollerRef = useCallback((node: HTMLDivElement | null) => {
+    const previous = mountedSearchScroller.current;
+    if (previous) searchScrollPositions.current.set(previous.key, previous.node.scrollTop);
+    mountedSearchScroller.current = node ? { node, key: searchScrollKey } : null;
+    setSearchScroller(node);
+  }, [searchScrollKey]);
+  useLayoutEffect(() => {
+    const mounted = mountedSearchScroller.current;
+    if (mounted && mounted.node === searchScroller) {
+      mounted.node.scrollTop = searchScrollPositions.current.get(mounted.key) ?? 0;
+    }
+  }, [searchScroller, searchScrollKey]);
   const searchChannelsListHeight = useVirtuosoListHeight(searchScroller);
 
   // Scroll-to-top button (Nuvio-style) for the virtualized search results:
@@ -1348,6 +1373,7 @@ export function ChannelPanel({
     return () => {
       searchScroller.removeEventListener('scroll', handleScroll);
       if (searchScrollRAFRef.current) cancelAnimationFrame(searchScrollRAFRef.current);
+      searchScrollRAFRef.current = 0;
     };
   }, [isLegacySearchMode, searchScroller]);
 
@@ -2026,58 +2052,15 @@ export function ChannelPanel({
     }
   }, [previewMuted, previewVolume]);
 
-  // Handle search result click - same logic as regular channel click
-  const handleSearchChannelClick = useCallback((channel: StoredChannel) => {
-    blockAutoScrollRef.current = true;
-    if (selectedChannel?.stream_id === channel.stream_id) {
-      // Already selected/previewing -> check for double click to close guide
-      const now = Date.now();
-      const lastClick = lastChannelClickRef.current;
-      if (lastClick && lastClick.streamId === channel.stream_id && (now - lastClick.timestamp) <= DOUBLE_CLICK_MS) {
-        // Double-click detected -> Go Fullscreen (Close Guide)
-        onClose();
-      } else {
-        // Single click -> Replay the stream without closing LiveTV
-        lastChannelClickRef.current = { streamId: channel.stream_id, timestamp: now };
-        onPlayChannel(channel);
-      }
-    } else {
-      // Select for preview and play immediately
-      lastChannelClickRef.current = { streamId: channel.stream_id, timestamp: Date.now() };
-      setSelectedChannel(channel);
-      // Also update last channel ref immediately for resize effect
-      lastChannelIdRef.current = channel.stream_id;
-      onPlayChannel(channel);
-    }
-  }, [selectedChannel?.stream_id, onClose, onPlayChannel]);
+  const playSearchChannelInPopout = useCallback((channel: StoredChannel) => {
+    onPlayInPopout?.(channel);
+    onLocateSearchChannel(channel);
+  }, [onPlayInPopout, onLocateSearchChannel]);
 
-  // Handle search program click - find channel and use same logic
-  const handleSearchProgramClick = async (program: StoredProgram) => {
-    const channel = await db.channels.get(program.stream_id);
-    if (channel) {
-      blockAutoScrollRef.current = true;
-      if (selectedChannel?.stream_id === channel.stream_id) {
-        // Already selected/previewing -> check for double click to close guide
-        const now = Date.now();
-        const lastClick = lastChannelClickRef.current;
-        if (lastClick && lastClick.streamId === channel.stream_id && (now - lastClick.timestamp) <= DOUBLE_CLICK_MS) {
-          // Double-click detected -> Go Fullscreen (Close Guide)
-          onClose();
-        } else {
-          // Single click -> Replay the stream without closing LiveTV
-          lastChannelClickRef.current = { streamId: channel.stream_id, timestamp: now };
-          onPlayChannel(channel);
-        }
-      } else {
-        // Select for preview and play immediately
-        lastChannelClickRef.current = { streamId: channel.stream_id, timestamp: Date.now() };
-        setSelectedChannel(channel);
-        // Also update last channel ref immediately for resize effect
-        lastChannelIdRef.current = channel.stream_id;
-        onPlayChannel(channel);
-      }
-    }
-  };
+  const playSearchChannelInExternal = useCallback((channel: StoredChannel) => {
+    onPlayInExternal?.(channel);
+    onLocateSearchChannel(channel);
+  }, [onPlayInExternal, onLocateSearchChannel]);
 
   // Drag-to-resize logic for the video preview pane
   const isResizingRef = useRef(false);
@@ -2630,6 +2613,7 @@ export function ChannelPanel({
 
   // VirtualList scrolling refs
   const virtuosoRef = useRef<VirtualListHandle>(null);
+  const completedSearchJump = useRef<typeof searchJump>(null);
   const visibleRangeRef = useRef({ startIndex: 0, endIndex: 0 });
   const blockAutoScrollRef = useRef(false);
   // Track last channel click for double-click detection to close LiveTV
@@ -2687,9 +2671,20 @@ export function ChannelPanel({
   // picked stays in view even when failover plays the group primary instead.
   useEffect(() => {
     if (!visible) return;
-    if (!selectedChannel || !filteredChannels.length || !virtuosoRef.current) return;
+    if (!filteredChannels.length || !virtuosoRef.current) return;
     if (isLegacySearchMode || isWatchlistMode) return;
 
+    if (searchJump && completedSearchJump.current !== searchJump) {
+      if (channelSearchQuery || resolutionFilter !== 'all' || catchupOnly) return;
+      const index = filteredChannels.findIndex((channel) => channel.stream_id === searchJump.channel.stream_id);
+      if (index < 0) return;
+      completedSearchJump.current = searchJump;
+      blockAutoScrollRef.current = false;
+      virtuosoRef.current.scrollToIndex({ index, align: 'center', behavior: 'auto' });
+      return;
+    }
+
+    if (!selectedChannel) return;
     if (blockAutoScrollRef.current) {
       blockAutoScrollRef.current = false;
       return;
@@ -2742,7 +2737,8 @@ export function ChannelPanel({
         behavior: 'smooth',
       });
     }
-  }, [selectedChannel?.stream_id, highlightChannel?.stream_id, filteredChannels.length, isLegacySearchMode, isWatchlistMode, visible, epgThreeColumn]);
+  }, [selectedChannel?.stream_id, highlightChannel?.stream_id, filteredChannels, isLegacySearchMode, isWatchlistMode,
+    visible, epgThreeColumn, searchJump, channelSearchQuery, resolutionFilter, catchupOnly]);
 
   // Update last channel ID when selected channel changes
   useEffect(() => {
@@ -3042,15 +3038,15 @@ export function ChannelPanel({
     windowEnd,
     pixelsPerHour,
     visibleHours,
-    handleChannelClick: handleSearchChannelClick,
+    handleChannelClick: onPlaySearchChannel,
     onPlayCatchup,
     handleFavoriteToggle: refreshSearchResults,
     categoryId,
     activeRecordings,
     currentLayout,
-    onSendToSlot,
-    onPlayInPopout,
-    onPlayInExternal,
+    onSendToSlot: onSendToSlot && sendSearchChannelToSlot,
+    onPlayInPopout: onPlayInPopout && playSearchChannelInPopout,
+    onPlayInExternal: onPlayInExternal && playSearchChannelInExternal,
     currentChannel,
     highlightChannel,
     showPlaylistName: includeSourceInSearch ?? false,
@@ -3067,8 +3063,9 @@ export function ChannelPanel({
     highlightProgramIds: effectiveSearchTab === 'all' ? allHighlightIds : undefined,
   }), [
     channelSortOrder, searchChannelPrograms, windowStart, windowEnd, pixelsPerHour, visibleHours, effectiveSearchTab, allHighlightIds,
-    handleSearchChannelClick, onPlayCatchup, refreshSearchResults, categoryId, activeRecordings,
+    onPlaySearchChannel, onPlayCatchup, refreshSearchResults, categoryId, activeRecordings,
     currentLayout, onSendToSlot, onPlayInPopout, onPlayInExternal, currentChannel, highlightChannel,
+    sendSearchChannelToSlot, playSearchChannelInPopout, playSearchChannelInExternal,
     includeSourceInSearch, sourceNames, providerStyles, epgMetadataBadgeResolution, epgMetadataBadgeFps, epgMetadataBadgeSound, epgMetadataBadgeBitrate, epgMetadataBadgeAudioBitrate,
   ]);
 
@@ -3078,18 +3075,19 @@ export function ChannelPanel({
     windowEnd,
     pixelsPerHour,
     visibleHours,
-    handleSearchChannelClick,
+    handleSearchChannelClick: onPlaySearchChannel,
     refreshSearchResults,
     activeRecordings,
     currentLayout,
-    onSendToSlot,
-    onPlayInPopout,
-    onPlayInExternal,
+    onSendToSlot: onSendToSlot && sendSearchChannelToSlot,
+    onPlayInPopout: onPlayInPopout && playSearchChannelInPopout,
+    onPlayInExternal: onPlayInExternal && playSearchChannelInExternal,
     includeSourceInSearch,
     currentChannel,
   }), [
-    windowStart, windowEnd, pixelsPerHour, visibleHours, handleSearchChannelClick, refreshSearchResults,
+    windowStart, windowEnd, pixelsPerHour, visibleHours, onPlaySearchChannel, refreshSearchResults,
     activeRecordings, currentLayout, onSendToSlot, onPlayInPopout, onPlayInExternal,
+    sendSearchChannelToSlot, playSearchChannelInPopout, playSearchChannelInExternal,
     includeSourceInSearch, currentChannel, providerStyles,
   ]);
 
@@ -3780,8 +3778,9 @@ export function ChannelPanel({
               query={isSearchMode ? searchQuery ?? '' : ''}
               scope={searchScope}
               probe={searchPanelProbe}
-              onPlayMain={handleSearchChannelClick}
-              onSendToSlot={(slot, channel) => void onSendToSlot?.(slot, channel)}
+              onPlayMain={onPlaySearchChannel}
+              onSendToSlot={(slot, channel) => void sendSearchChannelToSlot(slot, channel)}
+              layout={currentLayout}
               canSendToSlot={(slot) => Boolean(onSendToSlot) && isSendableSlot(slot, currentLayout ?? 'main')}
               providerStyles={providerStyles}
               matchLoading={matchPanel.loading}
@@ -4141,6 +4140,11 @@ export function ChannelPanel({
             )}
           </div>
           <div className="guide-header-right">
+            {onResumeSearch && (
+              <button type="button" className="guide-nav-btn" onClick={onResumeSearch}>
+                {t('searchResults')}
+              </button>
+            )}
             {/* Catch-up only filter toggle (Settings -> Navigation -> EPG) */}
             {epgCatchupFilterEnabled && !isLegacySearchMode && !isWatchlistMode && (
               <button
@@ -4406,7 +4410,7 @@ export function ChannelPanel({
         <div className="guide-content" style={{ position: 'relative' }}>
           {isWatchlistMode ? (
             /* Watchlist View - Shows watchlist items with edit/delete buttons */
-            <div className="guide-search-results guide-channels">
+            <div key={searchScrollKey} className="guide-search-results guide-channels">
               {watchlistItems && watchlistItems.length > 0 ? (
                 (() => {
                   const now = new Date();
@@ -4449,7 +4453,7 @@ export function ChannelPanel({
                               windowEnd={windowEnd}
                               pixelsPerHour={pixelsPerHour}
                               visibleHours={visibleHours}
-                              onPlay={() => handleSearchChannelClick(channel)}
+                              onPlay={() => handleChannelClick(channel)}
                               onRefresh={() => {
                                 setWatchlistRefreshTrigger(v => v + 1);
                                 onWatchlistRefresh?.();
@@ -4477,7 +4481,7 @@ export function ChannelPanel({
                               windowEnd={windowEnd}
                               pixelsPerHour={pixelsPerHour}
                               visibleHours={visibleHours}
-                              onPlay={() => handleSearchChannelClick(channel)}
+                              onPlay={() => handleChannelClick(channel)}
                               onRefresh={() => {
                                 setWatchlistRefreshTrigger(v => v + 1);
                                 onWatchlistRefresh?.();

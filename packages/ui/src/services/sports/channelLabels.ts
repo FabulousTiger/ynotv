@@ -21,7 +21,7 @@ export interface ChannelLabel {
 }
 
 // Superscript and modifier letters providers use for tags (ᴴᴰ ᴿᴬᵂ ⱽᴵᴾ ³⁸⁴⁰ᴾ ʰᵉᵛᶜ ⁽ᴮᴷ²⁾).
-const SUPERSCRIPT = /[²³¹ʰ-˿ᴬ-ᵪᶛ-ᶿ⁰-₟ⱼⱽ]+/g;
+export const SUPERSCRIPT = /[²³¹ʰ-˿ᴬ-ᵪᶛ-ᶿ⁰-₟ⱼⱽ]+/g;
 
 const CODE_ALIASES: Record<string, string> = {
   uk: 'gb', en: 'gb', eng: 'gb', fl: 'fi', nor: 'no', swe: 'se', den: 'dk', ger: 'de', usa: 'us', irl: 'ie', aus: 'au', rsa: 'za', alb: 'al',

@@ -281,6 +281,7 @@ function ScrollingText({ children, className }: { children: React.ReactNode; cla
 
 interface CategoryStripProps {
   selectedCategoryId: string | null;
+  revealSelection?: object | null;
   onSelectCategory: (categoryId: string | null) => void;
   visible: boolean;
   onEditSource?: (sourceId: string) => void;
@@ -993,6 +994,7 @@ interface VirtualizedSidebarContentProps {
   allPlaylistCategoryLinks: PlaylistCategoryLink[] | null;
   allCategoryFolders: CategoryFolder[] | null;
   selectedCategoryId: string | null;
+  revealSelection?: object | null;
   visible: boolean;
   onSelectCategory: (id: string | null) => void;
   toggleSource: (id: string) => void;
@@ -1077,6 +1079,7 @@ function VirtualizedSidebarContent({
   allPlaylistCategoryLinks,
   allCategoryFolders,
   selectedCategoryId,
+  revealSelection,
   visible,
   onSelectCategory,
   toggleSource,
@@ -1151,18 +1154,20 @@ function VirtualizedSidebarContent({
   };
 
   const vlistRef = useRef<VirtualListHandle>(null);
-  const pendingScrollRef = useRef<boolean>(false);
+  const pendingScrollRef = useRef(true);
   const prevSelectedRef = useRef(selectedCategoryId);
+  const prevRevealRef = useRef(revealSelection);
   // Scroll the selected row into view on open / selection change, retrying until
   // rows arrive (mirrors CategoryStrip's pendingScrollRef semantics).
   useLayoutEffect(() => {
+    const changed = prevSelectedRef.current !== selectedCategoryId ||
+      Boolean(revealSelection && prevRevealRef.current !== revealSelection);
+    prevSelectedRef.current = selectedCategoryId;
+    prevRevealRef.current = revealSelection;
     if (!visible) {
       pendingScrollRef.current = true;
-      prevSelectedRef.current = selectedCategoryId;
       return;
     }
-    const changed = prevSelectedRef.current !== selectedCategoryId;
-    prevSelectedRef.current = selectedCategoryId;
     if (!selectedCategoryId) {
       pendingScrollRef.current = false;
       return;
@@ -1175,7 +1180,7 @@ function VirtualizedSidebarContent({
     }
     pendingScrollRef.current = false;
     vlistRef.current?.scrollToIndex({ index: idx, align: 'auto', behavior: 'auto' });
-  }, [visible, selectedCategoryId, rows]);
+  }, [visible, selectedCategoryId, revealSelection, rows]);
 
   const renderRow = (row: SidebarRow) => {
     switch (row.type) {
@@ -1607,7 +1612,7 @@ function VirtualizedSidebarContent({
 // without memo this whole subtree reconciles on every navigation step. Its props are
 // stable during channel navigation (only selectedCategoryId/visible/isLiveTV+the
 // callbacks matter), so memo skips those re-renders entirely.
-export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, onSelectCategory, visible, onEditSource, onClose, onShow, isLiveTV }: CategoryStripProps) {
+export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, revealSelection, onSelectCategory, visible, onEditSource, onClose, onShow, isLiveTV }: CategoryStripProps) {
   const { t } = useTranslation('live');
   const virtualizedSidebar = useVirtualizedSidebar();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1615,23 +1620,26 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
   const prevSelectedCatRef = useRef(selectedCategoryId);
   const pendingScrollRef = useRef(false);
   const reopenPendingRef = useRef(visible);
+  const prevRevealSelection = useRef(revealSelection);
 
   // Track scroll triggers: only flag pending scroll on opening LiveTV or changing categories
   useLayoutEffect(() => {
     const justOpened = visible && !prevVisibleRef.current;
     const catChanged = selectedCategoryId !== prevSelectedCatRef.current;
+    const reveal = revealSelection && revealSelection !== prevRevealSelection.current;
 
-    if (justOpened) {
+    if (justOpened || reveal) {
       reopenPendingRef.current = true;
     }
 
     prevVisibleRef.current = visible;
     prevSelectedCatRef.current = selectedCategoryId;
+    prevRevealSelection.current = revealSelection;
 
-    if (justOpened || (visible && catChanged)) {
+    if (justOpened || (visible && (catChanged || reveal))) {
       pendingScrollRef.current = true;
     }
-  }, [visible, selectedCategoryId]);
+  }, [visible, selectedCategoryId, revealSelection]);
 
   const allGroupedCategories = useCategoriesBySource();
   // "English and Scandinavian only": a view filter, the categories' enabled flags stay as they are.
@@ -2260,6 +2268,7 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
   }, [
     visible,
     selectedCategoryId,
+    revealSelection,
     groupedCategories,
     customPlaylists,
     allPlaylistCategoryLinks,
@@ -2293,7 +2302,7 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
       
       pendingScrollRef.current = false;
     }
-  }, [visible, selectedCategoryId, expandedSources, expandedPlaylists]);
+  }, [visible, selectedCategoryId, revealSelection, expandedSources, expandedPlaylists, expandedFolders]);
 
   // Load flat playlist individual channel counts (where parent_category_id is NULL)
   const flatPlaylistIndividualCounts = useLiveQuery(
@@ -3009,6 +3018,7 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
             allPlaylistCategoryLinks={allPlaylistCategoryLinks || []}
             allCategoryFolders={allCategoryFolders || []}
             selectedCategoryId={selectedCategoryId}
+            revealSelection={revealSelection}
             visible={visible}
             onSelectCategory={onSelectCategory}
             toggleSource={toggleSource}

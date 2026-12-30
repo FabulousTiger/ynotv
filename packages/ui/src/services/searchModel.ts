@@ -1,7 +1,9 @@
-import { bucketOf, sortByProbe } from './probeRank';
+import { bucketOf, effectiveVideoBitrate, sortByProbe } from './probeRank';
 import type { StoredChannel } from '../db';
 import type { ProbeChannelResult } from './stream-probe';
-import { parseChannelLabel } from './sports/channelLabels';
+import { channelTag, LANGUAGE_GROUPS, languageGroup, parseChannelLabel, SUPERSCRIPT } from './sports/channelLabels';
+import { foldName } from './sports/teamNames';
+import { BROADCASTERS } from './sports/broadcasters';
 
 export type MatchKind = 'live' | 'upcoming' | 'name';
 export type GroupMode = 'none' | 'provider' | 'category' | 'event';
@@ -84,13 +86,85 @@ export function orderRows(rows: SearchRow[], order: OrderMode, manual?: string[]
       const listed = rows.filter((row) => positions.has(row.key));
       listed.sort((a, b) => positions.get(a.key)! - positions.get(b.key)!);
       const unlisted = rows.filter((row) => !positions.has(row.key));
-      return [...listed, ...sortByProbe(unlisted, (row) => row.probe)];
+      return [...listed, ...orderRows(unlisted, 'quality')];
     }
     case 'quality':
-      // Equal quality falls back to the match evidence (probe name is only the last tie-break).
-      return sortByProbe(rows, (row) => row.probe && row.matchRank !== undefined
-        ? { ...row.probe, name: `${String(row.matchRank).padStart(3, '0')} ${row.probe.name}` } : row.probe);
+      return sortByProbe(rows, (row) => row.probe, (a, b, first, second) =>
+        (second.height ?? 0) - (first.height ?? 0) ||
+        (second.fps ?? 0) - (first.fps ?? 0) ||
+        languagePreference(a) - languagePreference(b) ||
+        (effectiveVideoBitrate(second) ?? 0) - (effectiveVideoBitrate(first) ?? 0) ||
+        (a.matchRank ?? 99) - (b.matchRank ?? 99) ||
+        a.name.localeCompare(b.name));
   }
+}
+
+export function rowChannelTag(row: Pick<SearchRow, 'channel' | 'categoryLabel' | 'language' | 'region'>) {
+  const category = row.categoryLabel || undefined;
+  const tag = channelTag(parseChannelLabel(row.channel.name, category, row.channel.epg_channel_id), category);
+  return { language: row.language ?? tag.language, region: row.region ?? tag.region };
+}
+
+function languagePreference(row: SearchRow): number {
+  const group = languageGroup(rowChannelTag(row).language);
+  return group ? LANGUAGE_GROUPS.indexOf(group) : LANGUAGE_GROUPS.length;
+}
+
+const QUALITY_HINTS = new Map([
+  ['8k', 4320], ['4k', 2160], ['uhd', 2160], ['3840p', 2160], ['fhd', 1080], ['hd', 720], ['sd', 480],
+]);
+
+export function rowQualityHint(name: string): number {
+  return Math.max(0, ...name.normalize('NFKD').toLowerCase().split(/\W+/)
+    .map((word) => QUALITY_HINTS.get(word) ?? (/^\d{3,4}p$/.test(word) ? Number.parseInt(word, 10) : 0)));
+}
+
+function cleanStationTitle(name: string): string {
+  return name.replace(SUPERSCRIPT, ' ')
+    .replace(/\b(?:vip|raw|8k|4k|uhd|fhd|hd|sd|\d{3,4}p|\d{2,3}\s*fps)\b/gi, '')
+    .replace(/\[\s*\]|\(\s*\)|\*?\bMULTI\b\*?|◉/gi, '')
+    .replace(/^\s*[:|]\s*|\s*[:|&/-]\s*$/g, '').replace(/\s+/g, ' ').trim();
+}
+
+const stationPrefixes = [...new Set(BROADCASTERS.flatMap((station) => [foldName(station.name), ...station.channelPatterns]))];
+
+function eventStation(row: SearchRow): { title: string; event?: string } | undefined {
+  const raw = row.name.replace(SUPERSCRIPT, ' ');
+  const timed = /\b\d{1,2}:\d{2}\b/;
+  const ppv = /\b(?:ppv|events?)\b/i.test(row.categoryLabel);
+  const eventPrefix = /^\s*(?:live|next)\s*\|\s*/i;
+  if (!timed.test(raw) && !eventPrefix.test(raw) && !ppv) return;
+
+  const tail = /(?:\||:)\s*((?:[A-Z]{2,3}\s*:\s*)?[\p{L}][^|:]*)$/u.exec(raw);
+  if (tail && (timed.test(raw) || eventPrefix.test(raw))) {
+    const title = cleanStationTitle(tail[1]);
+    const { base, dates } = parseChannelLabel(title);
+    const station = stationPrefixes.some((prefix) => base === prefix || base.startsWith(prefix + ' '));
+    if (station && !dates.length && !/^\s*(?:live|next)\s*$/i.test(raw.slice(0, tail.index))) {
+      return { title };
+    }
+  }
+  const stationPrefix = /^\s*([\p{L}]+\s+\d+)\s*:\s*\d{1,2}:\d{2}/u.exec(raw);
+  if (stationPrefix) return { title: stationPrefix[1] };
+  if (!ppv || (!timed.test(raw) && !eventPrefix.test(raw) && !/\b(?:vs?\.?|versus)\s/i.test(raw))) return;
+  const category = cleanStationTitle(row.categoryLabel
+    .replace(/^\s*(?:[A-Z]{2,3}\s*[|:]|norway|denmark|sweden|finland|netherlands)\s*/i, '')
+    .replace(/\b(?:ppv|events?|bk\d*)\b/gi, '')) || row.categoryLabel;
+  const { region } = rowChannelTag(row);
+  const brand = category.replace(/^viaplay$/i, 'Viaplay').replace(/^dazn$/i, 'DAZN').replace(/^max$/i, 'Max');
+  const fields = raw.replace(eventPrefix, '').split('|');
+  const event = fields.find((field) => /\b(?:vs?\.?|versus|x)\s/i.test(field)) ?? fields[0];
+  const country = region ?? /\(([A-Z]{2})\)/.exec(raw)?.[1];
+  return { title: [brand, country?.toUpperCase()].filter(Boolean).join(' '), event };
+}
+
+export function rowTitle(row: SearchRow): string {
+  return eventStation(row)?.title ?? (cleanStationTitle(row.name) || row.name);
+}
+
+export function rowProgramme(row: SearchRow, title: string): string | undefined {
+  const candidates = [row.matchedProgramTitle, row.eventTitle, row.nowProgramTitle, row.nextProgramTitle];
+  return candidates.find((program) => program && foldName(cleanStationTitle(program)) !== foldName(title));
 }
 
 /** Order after Probe & rank: by quality, except a manual order the user set stays. */
@@ -162,7 +236,9 @@ export function moveManualRow(saved: string[], visible: string[], key: string, t
 export function stationKey(row: SearchRow): string {
   // Providers write different leagues before one club, so its copies are grouped by the club.
   if (row.matchReason?.startsWith('Club channel: ')) return `club|${row.matchReason}`;
-  const label = parseChannelLabel(row.channel.name || row.name, row.categoryLabel || undefined, row.channel.epg_channel_id);
+  const event = eventStation(row);
+  if (event?.event) return `event|${foldName(event.title)}|${foldName(event.event)}`;
+  const label = parseChannelLabel(event?.title ?? (row.channel.name || row.name), row.categoryLabel || undefined, row.channel.epg_channel_id);
   let country = row.region || label.regions[0] || '';
   // "4K & 3840P": the parser drops the last tag, so "4k and" is left at the end.
   let base = (label.base || duplicateMergeKey(row)).replace(/(?: (?:4k|8k|uhd|fhd|hd|sd|raw|\d{3,4}p))+ (?:and|&)$/, '');
@@ -185,24 +261,38 @@ export interface StationRow {
 }
 
 /** Collapses copies of one station into its best probed copy, at the place of the station's first row. */
-export function collapseStations(rows: SearchRow[]): StationRow[] {
+export function collapseStations(rows: SearchRow[], manual: readonly string[] = []): StationRow[] {
   const groups = new Map<string, SearchRow[]>();
-  const order: string[] = [];
+  const saved = new Set(manual);
   for (const row of rows) {
     const key = stationKey(row);
     const list = groups.get(key);
     if (list) list.push(row);
-    else {
-      groups.set(key, [row]);
-      order.push(key);
-    }
+    else groups.set(key, [row]);
   }
-  return order.map((key) => {
-    const list = groups.get(key)!;
+  return Array.from(groups, ([key, list]) => {
     if (list.length === 1) return { key, row: list[0], variants: [] };
-    const best = orderRows(list, 'quality').find((row) => statusOf(row) === 'alive') ?? list[0];
+    const best = list.find((row) => saved.has(row.key))
+      ?? orderRows(list, 'quality').find((row) => statusOf(row) === 'alive') ?? list[0];
     return { key, row: best, variants: orderRows(list.filter((row) => row !== best), 'quality') };
   });
+}
+
+export function splitStationCopies(lead: SearchRow, copies: SearchRow[]) {
+  const visible: SearchRow[] = [];
+  const hidden: SearchRow[] = [];
+  const qualityKey = (row: SearchRow) => JSON.stringify([row.probe?.height ?? 0, row.probe?.fps ?? 0]);
+  const shown = new Set(statusOf(lead) === 'alive' ? [qualityKey(lead)] : []);
+  for (const copy of copies) {
+    const key = qualityKey(copy);
+    if (statusOf(copy) === 'alive' && !shown.has(key)) {
+      shown.add(key);
+      visible.push(copy);
+    } else {
+      hidden.push(copy);
+    }
+  }
+  return { visible, hidden };
 }
 
 /** Probe order: one copy per station of the visible rows (in their shown order), then their other copies, then the hidden rows. */

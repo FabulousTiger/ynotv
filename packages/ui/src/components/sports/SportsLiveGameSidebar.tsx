@@ -29,7 +29,7 @@ import './SportsLiveGameSidebar.css';
 interface SportsLiveGameSidebarProps {
   showControls: boolean;
   activeView: string;
-  onChannelClick: (channel: StoredChannel) => void;
+  onChannelClick: (channel: StoredChannel, fromSearch?: boolean) => void;
   /** Resolves GameDetail's "Watch on" channel-name buttons into a play action. */
   onChannelClickName?: (channelName: string) => void;
   currentChannel?: StoredChannel | null;
@@ -295,7 +295,7 @@ function SidebarTeamPlayButton({
 
 export interface MiniGameCardProps {
   event: SportsEvent;
-  onPlayChannel: (channel: StoredChannel) => void;
+  onPlayChannel: (channel: StoredChannel, fromSearch?: boolean) => void;
   onOpenDetails: (event: SportsEvent) => void;
   currentStreamId?: string;
   /** Extra classes added to the card root (e.g. a modal-context marker). */
@@ -505,7 +505,7 @@ export function MiniGameCard({
                     className={`slg-stream-pill ${isActive ? 'active' : ''}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onPlayChannel(channel);
+                      onPlayChannel(channel, true);
                     }}
                     title={streamTitle(channel)}
                   >

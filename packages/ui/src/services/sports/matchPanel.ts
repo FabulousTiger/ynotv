@@ -3,7 +3,7 @@
 // (the clubs' own channels, other channels of a listed broadcaster, rights holders, one-team guide hits). Pure.
 
 import type { StoredChannel } from '../../db';
-import type { SearchRow } from '../searchModel';
+import { rowChannelTag, type SearchRow } from '../searchModel';
 import type { MatchEvidence, RankedChannel } from './streamRanking';
 import { channelTag, languageGroup, parseChannelLabel, type LanguageGroup } from './channelLabels';
 
@@ -80,7 +80,7 @@ function languageOf(channel: StoredChannel, categoryName?: string): { language?:
 
 /** Language of a plain search row, read from its name, category and EPG id. */
 export function rowLanguage(row: Pick<SearchRow, 'channel' | 'categoryLabel' | 'language'>): string | undefined {
-  return row.language ?? languageOf(row.channel, row.categoryLabel || undefined).language;
+  return rowChannelTag(row).language;
 }
 
 /** Language chip filter: linked rows stay, and match rows of unknown language (it may be the user's); other languages go. */

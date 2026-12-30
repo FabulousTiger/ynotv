@@ -115,7 +115,11 @@ export function rankResults(results: ProbeChannelResult[]): RankedGroups {
  * no-signal last. Never removes anything. `lookup` returns the known probe
  * result for an item, or undefined when it has not been probed.
  */
-export function sortByProbe<T>(items: T[], lookup: (item: T) => ProbeChannelResult | undefined): T[] {
+export function sortByProbe<T>(
+  items: T[],
+  lookup: (item: T) => ProbeChannelResult | undefined,
+  compare?: (a: T, b: T, first: ProbeChannelResult, second: ProbeChannelResult) => number,
+): T[] {
   const tagged = items.map((item, index) => {
     const r = lookup(item);
     const bucket: RankBucket | null = r ? bucketOf(r) : null;
@@ -125,7 +129,7 @@ export function sortByProbe<T>(items: T[], lookup: (item: T) => ProbeChannelResu
   tagged.sort((a, b) => {
     if (a.tier !== b.tier) return a.tier - b.tier;
     if (a.tier === 0 && a.r && b.r) {
-      const c = compareRank(a.r, b.r);
+      const c = compare ? compare(a.item, b.item, a.r, b.r) : compareRank(a.r, b.r);
       if (c !== 0) return c;
     }
     return a.index - b.index;

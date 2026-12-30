@@ -5,22 +5,19 @@ import { useTranslation } from 'react-i18next';
 import { formatTime } from '../../utils/dateTime';
 import { useEpgClockFormat } from '../../stores/uiStore';
 import { PROVIDER_IN_USE } from '../../services/connectionManager';
-import { deadReason, effectiveVideoBitrate, resolutionLabel } from '../../services/probeRank';
-import { statusOf, type SearchRow } from '../../services/searchModel';
+import { deadReason, effectiveVideoBitrate, resolutionClass, resolutionLabel } from '../../services/probeRank';
+import { rowChannelTag, rowProgramme, rowQualityHint, rowTitle, statusOf, type SearchRow } from '../../services/searchModel';
 import type { ProbeChannelResult } from '../../services/stream-probe';
-import { CategoryChip } from '../CategoryChip';
-import { ProviderTag } from '../ProviderTag';
 import { StreamLanguageTag } from '../sports/StreamLanguage';
 
 interface ResultRowProps {
   row: SearchRow;
-  color: string;
   probing: boolean;
   canSend: boolean;
   onPlay: () => void;
   onSend: () => void;
   onReprobe: () => void;
-  compact?: boolean;
+  showLiveBadge: boolean;
   manual?: { onMoveBy: (delta: number) => void; onPin: () => void };
   /** Other copies of the same station folded under this row, and whether they are shown. */
   variants?: { count: number; expanded: boolean; onToggle: () => void };
@@ -47,10 +44,10 @@ export function QualityChips({ probe }: { probe: ProbeChannelResult }) {
   );
 }
 
-export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onReprobe, compact, manual, variants, variant }: ResultRowProps) {
+export function ResultRow({ row, probing, canSend, onPlay, onSend, onReprobe, showLiveBadge, manual, variants, variant }: ResultRowProps) {
   const { t } = useTranslation('probe');
   const clockFormat = useEpgClockFormat();
-  const detailId = useId();
+  const descriptionId = useId();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: row.key, disabled: !manual });
   const status = probing ? 'waiting' : statusOf(row);
@@ -62,20 +59,32 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
     transient: row.probe?.error_reason === PROVIDER_IN_USE ? t('panelProviderInUse') : t('panelDead'),
     dead: t('panelDead'),
   };
-  const nowTitle = row.nowProgramTitle ?? (row.match === 'live' ? row.matchedProgramTitle : undefined);
-  const nextTitle = row.nextProgramTitle ?? (row.match === 'upcoming' ? row.matchedProgramTitle : undefined);
-  const formatProgram = (title: string | undefined, start: number | undefined) => {
-    if (!title) return undefined;
-    if (start === undefined) return title;
-    return t('panelProgramAt', { title, time: formatTime(new Date(start), {
-      hour: '2-digit', minute: '2-digit', hour12: clockFormat !== '24h',
-    }) });
-  };
-  const now = formatProgram(nowTitle, row.nowProgramStartMs ?? (row.match === 'live' ? row.matchStartMs : undefined));
-  const next = formatProgram(nextTitle, row.nextProgramStartMs ?? (row.match === 'upcoming' ? row.matchStartMs : undefined));
-  const detail = [
+  const title = rowTitle(row);
+  const programme = rowProgramme(row, title);
+  const now = row.nowProgramTitle ?? (row.match === 'live' ? row.matchedProgramTitle : undefined);
+  const next = row.nextProgramTitle ?? (row.match === 'upcoming' ? row.matchedProgramTitle : undefined);
+  const height = status === 'alive' ? row.probe?.height : rowQualityHint(row.channel.name || row.name);
+  const badge = reason ? t('panelDead') : height ? resolutionLabel(height) : status === 'waiting' ? t('panelWaiting') : '—';
+  const quality = status === 'alive' && height ? resolutionClass(height) : status;
+  const bitrate = status === 'alive' && row.probe ? effectiveVideoBitrate(row.probe) : undefined;
+  const fps = status === 'alive' ? row.probe?.fps : undefined;
+  const estimates = [
+    fps ? t('panelFps', { fps: Math.round(fps) }) : '',
+    bitrate === undefined ? '' : bitrate >= 1000
+      ? t('panelMbps', { bitrate: (bitrate / 1000).toFixed(1) })
+      : t('panelKbps', { bitrate: Math.round(bitrate) }),
+  ].filter(Boolean);
+  const provider = row.providerName || t('panelUnknownProvider');
+  const description = [provider, status === 'alive' && height ? resolutionLabel(height) : '', ...estimates]
+    .filter(Boolean).join(', ');
+  const titleTooltip = [
+    row.channel.name || row.name,
+    row.categoryLabel,
+    description,
+    row.matchReason !== 'Channel name' && row.matchReason,
     now && t('panelNowProgram', { title: now }),
-    next && t('panelNextProgram', { title: next }),
+    next && next !== now && t('panelNextProgram', { title: next }),
+    programme !== now && programme !== next && programme,
   ].filter(Boolean);
   return (
     <div className={`spp-row spp-row-${status}${variant ? ' spp-row-variant' : ''}`} ref={manual ? setNodeRef : undefined}
@@ -96,42 +105,28 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
         </button>
       )}
       <button type="button" className="spp-row-main" onClick={onPlay}
-        aria-label={row.name} aria-describedby={detail.length ? detailId : undefined} title={detail.join('\n') || undefined}>
+        aria-label={title} aria-describedby={descriptionId} title={titleTooltip.join('\n')}>
         <span className="spp-row-line">
-          <span className="spp-row-name">{row.name}</span>
-          {row.matchGroup && <StreamLanguageTag language={row.language} region={row.region} />}
-          {row.match === 'live' && <span className="spp-badge spp-live">{t('panelLiveBadge')}</span>}
+          <span className={`spp-badge spp-quality spp-quality-${quality}`} title={reason ? reasonLabels[reason] : undefined}>
+            {probing && <span className="spp-spinner" aria-label={t('rankProbingRow')} />}
+            {badge}
+          </span>
+          <span className="spp-row-name">{title}</span>
+          {showLiveBadge && row.match === 'live' && <span className="spp-badge spp-live">{t('panelLiveBadge')}</span>}
           {row.match === 'upcoming' && row.matchStartMs !== undefined && (
             <span className="spp-badge">{formatTime(new Date(row.matchStartMs), {
               hour: '2-digit', minute: '2-digit', hour12: clockFormat !== '24h',
             })}</span>
           )}
         </span>
-        <span className="spp-row-line">
-          <ProviderTag sourceId={row.sourceId} name={row.providerName || t('panelUnknownProvider')} color={color} compact />
-          <CategoryChip label={row.categoryLabel} />
-          {row.matchReason && <span className="spp-badge spp-match-reason" title={row.matchReason}>{row.matchReason}</span>}
-          {probing ? (
-            <span className="spp-badge"><span className="spp-spinner" aria-hidden="true" />{t('rankProbingRow')}</span>
-          ) : reason ? (
-            <span className="spp-badge spp-dead-reason">{reasonLabels[reason]}</span>
-          ) : row.probe && status === 'alive' ? (
-            <QualityChips probe={row.probe} />
-          ) : (
-            <span className="spp-badge">{t('panelWaiting')}</span>
-          )}
+        <span className="spp-row-line spp-row-meta">
+          <StreamLanguageTag {...rowChannelTag(row)} />
+          <span className="spp-row-provider">{provider}</span>
+          {estimates.map((metric) => <span key={metric}>{metric}</span>)}
+          {programme && <span className="spp-row-programme">{programme}</span>}
         </span>
-        {row.matchedProgramTitle && (
-          <span className="spp-row-line spp-row-programme" title={row.matchedProgramTitle}>
-            {formatProgram(row.matchedProgramTitle, row.matchStartMs)}
-          </span>
-        )}
-        {detail.length > 0 && (
-          <span className="spp-row-detail" id={detailId}>
-            {detail.map((line) => <span key={line}>{line}</span>)}
-          </span>
-        )}
       </button>
+      <span id={descriptionId} hidden>{description}</span>
       {variants && variants.count > 0 && (
         <button type="button" className="spp-chip spp-variants" aria-expanded={variants.expanded} onClick={variants.onToggle}
           title={t('panelCopies', { count: variants.count })}>
@@ -139,18 +134,13 @@ export function ResultRow({ row, color, probing, canSend, onPlay, onSend, onRepr
         </button>
       )}
       <div className="spp-row-actions">
-        <button type="button" className="spp-play" onClick={onPlay} title={t('panelPlayMain')} aria-label={t('panelPlayMain')}>1</button>
-        <span title={canSend ? undefined : t('panelSlotUnavailable')}>
-          <button type="button" className="spp-play" onClick={onSend} disabled={!canSend}
-            title={canSend ? t('panelPlaySlot') : t('panelSlotUnavailable')} aria-label={t('panelPlaySlot')}>2</button>
-        </span>
+        {canSend && <button type="button" className="spp-play" onClick={onSend}
+          title={t('panelPlaySlot')} aria-label={t('panelPlaySlot')}>2</button>}
         <button type="button" className="spp-chip spp-reprobe" onClick={onReprobe} disabled={probing}
           aria-label={t('rankReprobe')} title={t('rankReprobe')}>
-          {compact ? (
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <path d="M14 2v4h-4m4 0A6 6 0 1 0 14 10" />
-            </svg>
-          ) : t('rankReprobe')}
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M14 2v4h-4m4 0A6 6 0 1 0 14 10" />
+          </svg>
         </button>
         {manual && (
           <button type="button" className="spp-chip spp-pin" onClick={manual.onPin}

@@ -63,7 +63,7 @@ import { useSearchHistory } from './hooks/useSearchHistory';
 import { RecordingIndicator } from './components/RecordingIndicator';
 import { DownloadIndicator } from './components/DownloadIndicator';
 import { Logo } from './components/Logo';
-import { useSelectedCategory, useChannelSearch, useProgramSearch, useChannels, useCategories, useCurrentProgram, useSourceNameMap, parseCategoryIds } from './hooks/useChannels';
+import { useSelectedCategory, useChannelSearch, useProgramSearch, useChannels, useCategories, useCurrentProgram, useSourceNameMap, parseCategoryIds, resolveSearchGuideCategory } from './hooks/useChannels';
 import { epgTimeMs } from './utils/epgTime';
 import { usePhoneRemoteCompanion } from './hooks/usePhoneRemoteCompanion';
 import { getPrimaryChannelForGroup } from './services/failover-groups';
@@ -987,6 +987,15 @@ function App() {
   // Monotonic sequence shared with handlePlayChannelWrapper: guards the async
   // failover-primary lookup against out-of-order resolution on rapid channel picks.
   const playChannelSeqRef = useRef(0);
+  const guideSelectionSeq = useRef(0);
+  const searchTuneRef = useRef(false);
+  const [searchGuideJump, setSearchGuideJump] = useState<{ channel: StoredChannel; categoryId: string | null } | null>(null);
+  const appliedSearchJump = useRef<typeof searchGuideJump>(null);
+  const clearSearchGuideJump = useCallback(() => {
+    ++guideSelectionSeq.current;
+    searchTuneRef.current = false;
+    setSearchGuideJump(null);
+  }, []);
   // With failoverKeepView, this remembers the channel the user actually picked
   // when failover redirects tuning to a group primary, so channel up/down keeps
   // navigating the category they were browsing instead of jumping to the primary.
@@ -1020,12 +1029,12 @@ function App() {
     retryState,
     failoverState,
     setCurrentChannel,
-    handlePlayChannel,
-    handlePlayCatchup,
+    handlePlayChannel: playChannel,
+    handlePlayCatchup: playCatchup,
     handleCatchupSeek,
-    handlePlayVod,
+    handlePlayVod: playVod,
     patchVodInfo,
-    handlePlayRecording,
+    handlePlayRecording: playRecording,
     handleStop: handleStopRaw,
     handleSeek,
     handleTogglePlay,
@@ -1038,6 +1047,24 @@ function App() {
     autoSelectSubtitle,
     userPausedRef,
   } = playback;
+
+  const handlePlayChannel = useCallback<typeof playChannel>((...args) => {
+    clearSearchGuideJump();
+    ++playChannelSeqRef.current;
+    return playChannel(...args);
+  }, [clearSearchGuideJump, playChannel]);
+  const handlePlayCatchup = useCallback<typeof playCatchup>((...args) => {
+    clearSearchGuideJump();
+    return playCatchup(...args);
+  }, [clearSearchGuideJump, playCatchup]);
+  const handlePlayVod = useCallback<typeof playVod>((...args) => {
+    clearSearchGuideJump();
+    return playVod(...args);
+  }, [clearSearchGuideJump, playVod]);
+  const handlePlayRecording = useCallback<typeof playRecording>((...args) => {
+    clearSearchGuideJump();
+    return playRecording(...args);
+  }, [clearSearchGuideJump, playRecording]);
 
   // Keep handlePlayChannel ref updated for onLoadMainChannel callback
   useEffect(() => {
@@ -1456,6 +1483,9 @@ function App() {
     handleSelectCategory,
     handleMouseMove,
   } = nav;
+
+  const [pausedSearchQuery, setPausedSearchQuery] = useState<string | null>(null);
+  useEffect(() => setPausedSearchQuery(null), [searchQuery]);
 
 function formatEpisodeSubtitle(
   seasonNum?: number,
@@ -2830,6 +2860,7 @@ function useTmdbPresencePoster(
   // on each navigation step, which is the cause of the scroll jank with big sources.
   const handleCategorySelect = useCallback(
     (catId: string | null) => {
+      clearSearchGuideJump();
       if (isSearchMode) {
         setSearchQuery('');
       }
@@ -2838,7 +2869,7 @@ function useTmdbPresencePoster(
       }
       handleSelectCategory(catId);
     },
-    [isSearchMode, setSearchQuery, setIsWatchlistMode, handleSelectCategory]
+    [clearSearchGuideJump, isSearchMode, setSearchQuery, setIsWatchlistMode, handleSelectCategory]
   );
   const handleCategoryEditSource = useCallback((sourceId: string) => {
     setSettingsTab('sources');
@@ -3668,6 +3699,7 @@ function useTmdbPresencePoster(
     categoryOverride?: string,
     directPlay?: boolean
   ) => {
+    clearSearchGuideJump();
     if (channel.source_id !== 'vod') {
       clearAddonSubtitleTracks();
     }
@@ -3712,28 +3744,74 @@ function useTmdbPresencePoster(
     } else if (currentMode === 'popout') {
       popoutSwapChannel(targetChannel);
     } else {
-      handlePlayChannel(targetChannel, autoSwitched, true);
+      playChannel(targetChannel, autoSwitched, true);
     }
-  }, [handlePlayChannel, popoutSwapChannel, handlePlayInExternal, categoryId, setCategoryId, clearAddonSubtitleTracks]);
+  }, [playChannel, popoutSwapChannel, handlePlayInExternal, categoryId, setCategoryId, clearAddonSubtitleTracks, clearSearchGuideJump]);
+
+  const playGuideChannelInPopout = useCallback((channel: StoredChannel) => {
+    clearSearchGuideJump();
+    return popoutSwapChannel(channel);
+  }, [clearSearchGuideJump, popoutSwapChannel]);
+
+  const playGuideChannelInExternal = useCallback((channel: StoredChannel) => {
+    clearSearchGuideJump();
+    return handlePlayInExternal(channel);
+  }, [clearSearchGuideJump, handlePlayInExternal]);
 
   useEffect(() => {
     handlePlayChannelWrapperRef.current = handlePlayChannelWrapper;
   }, [handlePlayChannelWrapper]);
 
+  const jumpToSearchChannel = useCallback((channel: StoredChannel, selection = ++guideSelectionSeq.current) => {
+    searchTuneRef.current = true;
+    void resolveSearchGuideCategory(channel, categoryId).then((target) => {
+      if (selection === guideSelectionSeq.current && target !== undefined) {
+        setSearchGuideJump({ channel, categoryId: target });
+      }
+    }).catch((error) => console.error('[App] Failed to locate search channel in the guide:', error));
+  }, [categoryId]);
+
+  useEffect(() => {
+    if (activeView !== 'guide' || !searchGuideJump || appliedSearchJump.current === searchGuideJump) return;
+    appliedSearchJump.current = searchGuideJump;
+    setCategoryId(searchGuideJump.categoryId);
+    setIsWatchlistMode(false);
+    if (isSearchMode && !searchPanelEnabled) setPausedSearchQuery(debouncedSearchQuery);
+  }, [activeView, searchGuideJump, debouncedSearchQuery, isSearchMode, searchPanelEnabled, setCategoryId, setIsWatchlistMode]);
+
+  const sendSelectedChannelToSlot = useCallback(async (slot: number, channel: StoredChannel, fromSearch = false) => {
+    const selection = ++guideSelectionSeq.current;
+    const sent = await sendChannelToSlot(slot, channel);
+    if (sent && fromSearch && selection === guideSelectionSeq.current) jumpToSearchChannel(channel, selection);
+    return sent;
+  }, [sendChannelToSlot, jumpToSearchChannel]);
+
+  const sendSearchChannelToSlot = useCallback(
+    (slot: number, channel: StoredChannel) => sendSelectedChannelToSlot(slot, channel, true),
+    [sendSelectedChannelToSlot],
+  );
+
+  const playSearchChannel = useCallback((channel: StoredChannel) => {
+    void handlePlayChannelWrapper(channel);
+    jumpToSearchChannel(channel);
+  }, [handlePlayChannelWrapper, jumpToSearchChannel]);
+
   // Channel queued by a live-sports play action while a multiview layout is
   // active — the user still has to pick which screen it goes to.
-  const [multiviewPlayTarget, setMultiviewPlayTarget] = useState<StoredChannel | null>(null);
+  const [multiviewPlayTarget, setMultiviewPlayTarget] = useState<{ channel: StoredChannel; fromSearch: boolean } | null>(null);
 
   // Sports entry points (sidebar drawer, Live Games modal, ticker) play
   // through here: in multiview the user picks a target screen; otherwise it
   // just plays in the main player like any other channel click.
-  const handleSportsChannelPlay = useCallback((channel: StoredChannel) => {
+  const handleSportsChannelPlay = useCallback((channel: StoredChannel, fromSearch = false) => {
     if (multiviewLayout !== 'main') {
-      setMultiviewPlayTarget(channel);
+      ++guideSelectionSeq.current;
+      setMultiviewPlayTarget({ channel, fromSearch });
       return;
     }
-    handlePlayChannelWrapper(channel);
-  }, [multiviewLayout, handlePlayChannelWrapper]);
+    if (fromSearch) playSearchChannel(channel);
+    else handlePlayChannelWrapper(channel);
+  }, [multiviewLayout, handlePlayChannelWrapper, playSearchChannel]);
 
   // GameDetail's "Watch on" buttons only carry a channel NAME — resolve it to
   // a StoredChannel, then route through the same picker/play flow.
@@ -3789,6 +3867,7 @@ function useTmdbPresencePoster(
   }, []);
 
   const handlePlayVodWrapper = useCallback((info: import('./types/media').VodPlayInfo, onCloseView?: () => void, targetMode?: 'embedded' | 'popout' | 'external') => {
+    clearSearchGuideJump();
     if (info.source_id !== 'stremio' && info.source_id !== 'nuvio') {
       clearAddonSubtitleTracks();
       stremioMetaRef.current = null;
@@ -3804,9 +3883,9 @@ function useTmdbPresencePoster(
     } else if (effectiveMode === 'popout') {
       popoutSwapVod(info);
     } else {
-      handlePlayVod(info, onCloseView);
+      playVod(info, onCloseView);
     }
-  }, [handlePlayVod, popoutSwapVod, handlePlayVodInExternal, clearAddonSubtitleTracks]);
+  }, [playVod, popoutSwapVod, handlePlayVodInExternal, clearAddonSubtitleTracks, clearSearchGuideJump]);
 
   // ==========================================================================
   // Handle Watchlist Switch (needs access to handlePlayChannel)
@@ -5177,6 +5256,8 @@ function useTmdbPresencePoster(
     }
     return currentChannel;
   }, [failoverKeepViewSetting, failoverNavAnchor, currentChannels, currentChannel]);
+  const activeSearchJump = searchGuideJump?.categoryId === categoryId ? searchGuideJump : null;
+  const legacySearchPaused = !searchPanelEnabled && isSearchMode && pausedSearchQuery === debouncedSearchQuery;
 
   // ==========================================================================
   // Keyboard Shortcuts (using latest ref pattern)
@@ -5341,7 +5422,7 @@ function useTmdbPresencePoster(
           } else {
             setView('guide');
             setCats(!catHidden);
-            if (!curCatId && curChan?.category_ids) {
+            if (!curCatId && !searchTuneRef.current && curChan?.category_ids) {
               const catIds = parseCategoryIds(curChan.category_ids);
               if (catIds.length > 0) {
                 setCatId(catIds[0]);
@@ -5379,7 +5460,7 @@ function useTmdbPresencePoster(
             setCats(false);
           } else {
             setView('guide');
-            if (!curCatId && curChan?.category_ids) {
+            if (!curCatId && !searchTuneRef.current && curChan?.category_ids) {
               const catIds = parseCategoryIds(curChan.category_ids);
               if (catIds.length > 0) {
                 setCatId(catIds[0]);
@@ -6204,7 +6285,7 @@ function useTmdbPresencePoster(
                     // Open LiveTV, respect user's category hidden preference
                     setActiveView('guide');
                     setCategoriesOpen(!categoriesHidden);
-                    if (!categoryId && currentChannel?.category_ids) {
+                    if (!categoryId && !searchTuneRef.current && currentChannel?.category_ids) {
                       const catIds = parseCategoryIds(currentChannel.category_ids);
                       if (catIds.length > 0) {
                         setCategoryId(catIds[0]);
@@ -6687,16 +6768,17 @@ function useTmdbPresencePoster(
       {/* Multiview "send to screen" picker — shown when a sports play action
           happens while a multiview layout is active */}
       <MultiviewPlayTargetPicker
-        channel={multiviewPlayTarget}
+        channel={multiviewPlayTarget?.channel ?? null}
         layout={multiviewLayout}
         slots={multiviewSlots}
         mainChannelName={currentChannel?.name || null}
         onPlayMain={(channel) => {
-          handlePlayChannelWrapper(channel);
+          if (multiviewPlayTarget?.fromSearch) playSearchChannel(channel);
+          else handlePlayChannelWrapper(channel);
           setMultiviewPlayTarget(null);
         }}
         onSendToSlot={(slotId, channel) => {
-          void sendChannelToSlot(slotId, channel);
+          void sendSelectedChannelToSlot(slotId, channel, multiviewPlayTarget?.fromSearch);
           setMultiviewPlayTarget(null);
         }}
         onClose={() => setMultiviewPlayTarget(null)}
@@ -7216,7 +7298,7 @@ function useTmdbPresencePoster(
         isOpen={sportsRankChannels !== null}
         query={sportsSearchOrigin ?? ''}
         channels={sportsRankChannels ?? []}
-        onPlayChannel={handlePlayChannelWrapper}
+        onPlayChannel={playSearchChannel}
         onClose={() => setSportsRankChannels(null)}
       />}
 
@@ -7226,9 +7308,7 @@ function useTmdbPresencePoster(
         initialSourceId={channelProbeInitialSourceId}
         initialCategoryId={channelProbeInitialCategoryId}
         initialChannels={channelProbeInitialChannels}
-        onPlayChannel={(channel) => {
-          handlePlayChannelWrapper(channel);
-        }}
+        onPlayChannel={playSearchChannel}
         onClose={() => {
           setShowChannelProbeModal(false);
           setChannelProbeInitialChannels(undefined);
@@ -7339,6 +7419,7 @@ function useTmdbPresencePoster(
       {/* Category Strip */}
       <CategoryStrip
         selectedCategoryId={categoryId}
+        revealSelection={activeSearchJump}
         onSelectCategory={handleCategorySelect}
         visible={categoriesOpen && activeView === 'guide'}
         onEditSource={handleCategoryEditSource}
@@ -7349,14 +7430,19 @@ function useTmdbPresencePoster(
 
       {/* Channel Panel */}
       <ChannelPanel
-        categoryId={(isSearchMode && !searchPanelEnabled) || isWatchlistMode ? null : categoryId}
+        categoryId={isWatchlistMode ? null : categoryId}
         visible={activeView === 'guide'}
         categoryStripOpen={categoriesOpen && !categorySidebarAutohide}
         onPlayChannel={handlePlayChannelWrapper}
+        onPlaySearchChannel={playSearchChannel}
+        onLocateSearchChannel={jumpToSearchChannel}
+        onSendSearchChannelToSlot={sendSearchChannelToSlot}
+        searchJump={activeSearchJump}
+        onResumeSearch={legacySearchPaused ? () => setPausedSearchQuery(null) : undefined}
         popoutMode={popoutMode}
         onTogglePopoutMode={cyclePopoutMode}
-        onPlayInPopout={popoutSwapChannel}
-        onPlayInExternal={handlePlayInExternal}
+        onPlayInPopout={playGuideChannelInPopout}
+        onPlayInExternal={playGuideChannelInExternal}
         popoutIsOpen={popoutIsOpen}
         onPlayCatchup={handlePlayCatchup}
         onPreviewVideoRectChange={setPreviewVideoRect}
@@ -7388,7 +7474,7 @@ function useTmdbPresencePoster(
         onWatchlistRefresh={refreshWatchlist}
         currentLayout={multiviewLayout}
         multiviewEngineMode={multiviewEngineMode}
-        onSendToSlot={sendChannelToSlot}
+        onSendToSlot={sendSelectedChannelToSlot}
         multiviewSlots={multiviewSlots}
         onSwapWithMain={(slotId) => swapWithMain(slotId, multiviewSlots)}
         onStopSlot={stopSlot}
@@ -7402,7 +7488,7 @@ function useTmdbPresencePoster(
         epgMetadataBadgeBitrate={epgMetadataBadgeBitrate}
         epgMetadataBadgeAudioBitrate={epgMetadataBadgeAudioBitrate}
         currentChannel={currentChannel}
-        highlightChannel={guideHighlightChannel}
+        highlightChannel={activeSearchJump?.channel ?? guideHighlightChannel}
         onTogglePlay={handleTogglePlay}
         isPlaying={playing}
         onChannelUp={handleChannelUp}

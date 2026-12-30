@@ -6,6 +6,7 @@ import {
   formatChannelFullPath,
   formatChannelDisplayPath,
   parseCategoryIds,
+  searchChannelCategory,
 } from '../channelPath';
 
 describe('channelPath utility', () => {
@@ -302,5 +303,36 @@ describe('channelPath utility', () => {
       expect(parseCategoryIds('not-json')).toEqual([]);
       expect(parseCategoryIds('{"not": "an-array"}')).toEqual([]);
     });
+  });
+});
+
+describe('searchChannelCategory', () => {
+  const channel = { source_id: 'second', category_ids: '["7","8","9"]' };
+  const categories = [
+    { source_id: 'first', category_id: '7' },
+    { source_id: 'second', category_id: '8' },
+    { source_id: 'second', category_id: '9' },
+  ];
+
+  it('chooses the selected source and keeps a current category that contains the channel', () => {
+    expect(searchChannelCategory(channel, categories, '7', [])).toBe('8');
+    expect(searchChannelCategory(channel, categories, '9', [])).toBe('9');
+    expect(searchChannelCategory({ ...channel, category_ids: [7, 8] }, categories, null, [])).toBe('8');
+  });
+
+  it('falls back to the source list for disabled, missing or malformed categories', () => {
+    const disabled = [categories[0], { ...categories[1], enabled: false }];
+    expect(searchChannelCategory(channel, disabled, '8', ['__allsrc_second'])).toBe('__allsrc_second');
+    expect(searchChannelCategory({ ...channel, category_ids: 'bad data' }, categories, null, ['__allsrc_second'])).toBe('__allsrc_second');
+  });
+
+  it('uses a visible playlist link for a hidden native category and preserves a current linked view', () => {
+    expect(searchChannelCategory(channel, [], '8', ['__plcat_42'])).toBe('__plcat_42');
+    expect(searchChannelCategory(channel, categories, '__plcat_42', ['__plcat_42'])).toBe('__plcat_42');
+  });
+
+  it('distinguishes a visible global All Channels destination from no destination', () => {
+    expect(searchChannelCategory(channel, [], '8', [null])).toBeNull();
+    expect(searchChannelCategory(channel, [], '8', [])).toBeUndefined();
   });
 });

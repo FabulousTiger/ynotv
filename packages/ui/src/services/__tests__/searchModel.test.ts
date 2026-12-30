@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
-import { sortByProbe } from '../probeRank';
 import {
-  bestPlayableRow, collapseStations, duplicateMergeKey, filterRows, orderAfterRank, probeOrder, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, statusOf,
+  bestPlayableRow, collapseStations, duplicateMergeKey, filterRows, orderAfterRank, probeOrder, stationKey, groupRows, manualKey, mergeManualOrder, moveManualRow, orderRows, pinFirst, rowProgramme, rowQualityHint, rowTitle, splitStationCopies, statusOf,
   type SearchRow,
 } from '../searchModel';
 
@@ -51,7 +50,7 @@ it('combines filters while retaining input order and treats empty sets as unrest
   expect(filterRows(rows, { providers: new Set(), match: new Set(), status: new Set(), categories: new Set() })).toEqual(rows);
 });
 
-it('uses the probe rank buckets and matches sortByProbe quality order', () => {
+it('keeps the probe rank buckets and puts resolution ahead of frame rate', () => {
   const dead = row('blocked', {}, { status: 'drm' });
   const unknown = row('unprobed');
   const low = row('HD', {}, { height: 1080, fps: 25 });
@@ -60,9 +59,19 @@ it('uses the probe rank buckets and matches sortByProbe quality order', () => {
   const high = row('HFR', {}, { height: 720, fps: 50 });
   const rows = [dead, unknown, low, pending, audioOnly, high];
   expect(rows.map(statusOf)).toEqual(['dead', 'waiting', 'alive', 'waiting', 'dead', 'alive']);
-  // The shared bucket includes the WP1 audio-only demotion. Quality order adds no differences.
-  expect(orderRows(rows, 'quality')).toEqual(sortByProbe(rows, (item) => item.probe));
-  expect(orderRows(rows, 'quality')).toEqual([high, low, unknown, pending, dead, audioOnly]);
+  expect(orderRows(rows, 'quality')).toEqual([low, high, unknown, pending, dead, audioOnly]);
+});
+
+it('uses frame rate, then language, then bitrate within the same resolution', () => {
+  const other = row('DE: Sport', {}, { height: 1080, fps: 50, video_bitrate_kbps: 9000 });
+  const en = row('UK: Sport', {}, { height: 1080, fps: 50, video_bitrate_kbps: 7000 });
+  const dk = row('DK: Sport', {}, { height: 1080, fps: 50, video_bitrate_kbps: 6000 });
+  const no = row('NO: Sport', {}, { height: 1080, fps: 50, video_bitrate_kbps: 5000 });
+  const noFaster = row('NO: Sport A', {}, { height: 1080, fps: 50, video_bitrate_kbps: 6000 });
+  const higherFps = row('DE: Sport A', {}, { height: 1080, fps: 60 });
+  const rows = [other, en, dk, no, higherFps, noFaster];
+  expect(orderRows(rows, 'quality')).toEqual([higherFps, noFaster, no, dk, en, other]);
+  expect(orderRows(rows, 'manual', [en.key])).toEqual([en, higherFps, noFaster, no, dk, other]);
 });
 
 it('sorts by name or provider then name and appends unlisted manual rows in quality order', () => {
@@ -122,6 +131,63 @@ const named = (id: string, name: string, epg?: string, probe?: Partial<ProbeChan
   return { ...r, channel: { ...r.channel, name, epg_channel_id: epg } };
 };
 
+it.each([
+  ['Fulham vs Arsenal @ Dec 30 8:20 PM :Viaplay NO 04', 'NO| VIAPLAY PPV', 'Viaplay NO 04'],
+  ['NEXT | PREMIER LEAGUE FULHAM - ARSENAL | Wed 30 Dec 20:25 CET (DK) | 8K EXCLUSIVE', 'DK| VIAPLAY PPV', 'Viaplay DK'],
+  ['Live | Fulham x Arsenal | Premier League | 8K EXCLUSIVE | PT: DAZN PPV 9', 'PT| DAZN PPV', 'PT: DAZN PPV 9'],
+  ['EPL 03: 19:30 Fulham vs Arsenal', 'UK| EPL PREMIER LEAGUE PPV', 'EPL 03'],
+  ['SE: V Sport Premium ᴿᴬᵂ ⱽᴵᴾ ⁸ᴷ', 'SE| SWEDEN', 'SE: V Sport Premium'],
+  ['Viaplay NO 04 ᴴᴰ', 'NO| VIAPLAY PPV', 'Viaplay NO 04'],
+])('shows the station as the title for %s', (name, categoryLabel, title) => {
+  expect(rowTitle({ ...named('id', name), categoryLabel })).toBe(title);
+});
+
+it('uses a name quality hint and skips repeated programme text', () => {
+  expect(rowQualityHint('Sport ³⁸⁴⁰ᴾ')).toBe(2160);
+  expect(rowQualityHint('Sport 576p')).toBe(576);
+  expect(rowQualityHint('Sport ᴿᴬᵂ')).toBe(0);
+  const station = named('1', 'TV 2 Sport 1 ᴴᴰ');
+  const row = { ...station, matchedProgramTitle: 'TV 2 Sport 1', nowProgramTitle: 'Fulham vs Arsenal' };
+  expect(rowProgramme(row, rowTitle(row))).toBe('Fulham vs Arsenal');
+  expect(rowProgramme({ ...row, nowProgramTitle: 'TV 2 Sport 1 HD' }, rowTitle(row))).toBeUndefined();
+});
+
+it('uses the PPV category for language or tag suffixes and keeps fixtures distinct', () => {
+  const ppv = (id: string, fixture: string, suffix: string) => ({
+    ...named(id, `20:30 ${fixture} | ${suffix}`), categoryLabel: 'VIAPLAY PPV',
+  });
+  const arsenal = ppv('a', 'Fulham vs Arsenal', 'ENGLISH');
+  const copy = ppv('b', 'Fulham vs Arsenal', 'WORLD FEED');
+  const chelsea = ppv('c', 'Fulham vs Chelsea', 'ENGLISH');
+  expect(rowTitle(arsenal)).toBe('Viaplay');
+  expect(rowTitle(copy)).toBe('Viaplay');
+  expect(collapseStations([arsenal, copy, chelsea])).toHaveLength(2);
+});
+
+it('keeps copies with different measured resolution or fps visible, across providers', () => {
+  const name = 'NO: V Sport 1';
+  const lead = named('a', name, undefined, { height: 1080, fps: 50, bitrate_kbps: 7000 });
+  const same = named('b', name, undefined, { height: 1080, fps: 50 }, 'p2');
+  const lowerFps = named('c', name, undefined, { height: 1080, fps: 25 }, 'p2');
+  const lowerResolution = named('d', name, undefined, { height: 720, fps: 50 });
+  const waiting = named('e', name);
+  const [station] = collapseStations([waiting, same, lowerFps, lead, lowerResolution]);
+  expect(station.row).toBe(lead);
+  expect(splitStationCopies(station.row, station.variants)).toEqual({ visible: [lowerFps, lowerResolution], hidden: [same, waiting] });
+  expect(collapseStations([same, lead], [same.key])[0].row).toBe(same);
+});
+
+it('shows only one copy of a secondary measured resolution and frame rate', () => {
+  const name = 'NO: V Sport 1';
+  const lead = named('a', name, undefined, { height: 1080, fps: 50 });
+  const secondary = named('b', name, undefined, { height: 720, fps: 50 });
+  const duplicate = named('c', name, undefined, { height: 720, fps: 50 }, 'p2');
+  const otherFps = named('d', name, undefined, { height: 720, fps: 25 }, 'p2');
+  expect(splitStationCopies(lead, [secondary, duplicate, otherFps])).toEqual({
+    visible: [secondary, otherFps],
+    hidden: [duplicate],
+  });
+});
 // The panel listed every HD/FHD/RAW copy of one station as its own row.
 it('collapses copies of one station into the best probed copy, by EPG id or name and country', () => {
   const rows = [

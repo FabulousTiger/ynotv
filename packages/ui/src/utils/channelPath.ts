@@ -17,6 +17,19 @@ export function parseCategoryIds(categoryIdsJson: string | string[] | number[] |
   return [];
 }
 
+export function searchChannelCategory(
+  channel: { source_id: string; category_ids?: string | string[] | number[] },
+  categories: readonly { category_id: string; source_id?: string; enabled?: boolean }[],
+  currentCategoryId: string | null,
+  otherMemberships: readonly (string | null)[],
+): string | null | undefined {
+  const ids = parseCategoryIds(channel.category_ids);
+  const destinations = [...ids.filter((id) => categories.some((category) =>
+    category.category_id === id && category.source_id === channel.source_id && category.enabled !== false)),
+    ...otherMemberships];
+  return currentCategoryId !== null && destinations.includes(currentCategoryId) ? currentCategoryId : destinations[0];
+}
+
 export interface ResolveChannelCategoryOptions {
   channel: {
     category_ids?: string | string[] | number[];

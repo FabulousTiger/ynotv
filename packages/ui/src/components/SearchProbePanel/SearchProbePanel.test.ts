@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildProviderStyles } from '../../hooks/useProviderStyles';
 import i18n from '../../i18n';
-import type { SearchRow } from '../../services/searchModel';
+import { manualKey, type SearchRow } from '../../services/searchModel';
 import { useSearchPanelStore } from '../../stores/searchPanelStore';
 import { useSportsStreamFilterStore } from '../../stores/sportsStreamFilterStore';
 import { SearchProbePanel } from './SearchProbePanel';
@@ -47,7 +47,7 @@ function row(sourceId: string, providerName: string): SearchRow {
 
 const rows = [row('a', 'Provider A'), row('b', 'Provider B')];
 
-function render(results = rows, probeState: Record<string, unknown> = {}, extra: { matchLoading?: boolean } = {}) {
+function render(results = rows, probeState: Record<string, unknown> = {}, extra: { matchLoading?: boolean; layout?: 'main' | 'sbs' } = {}) {
   return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(SearchProbePanel, {
     rows: results, query: 'sports', scope: 'both', providerStyles: buildProviderStyles([]),
     probe: {
@@ -141,8 +141,7 @@ it('shows connection and last sync status for providers independently of filters
   expect(html).not.toContain('Channel b');
 });
 
-// Compact rows used to collapse the chips into a count, which hid the provider and category.
-it('renders compact filters and rows that still show the category', () => {
+it('renders compact filters and keeps the category in row tooltips', () => {
   useSearchPanelStore.getState().setCompact(true);
   const html = render();
   expect(html).toContain('class="search-probe-panel spp-compact"');
@@ -151,23 +150,44 @@ it('renders compact filters and rows that still show the category', () => {
   const state = useSearchPanelStore.getState();
   state.setFilters({ ...state.filters, providers: ['a'], hd: true });
   expect(render()).toContain('Filters (2 active)');
-  expect(html.match(/class="category-chip"/g)).toHaveLength(2);
+  expect(html.match(/class="spp-row-main"[^>]*title="Channel [ab]\nSports\nProvider [AB], 1080p"/g)).toHaveLength(2);
+  expect(html).not.toContain('class="category-chip"');
   expect(html).not.toContain('badges"');
 });
 
 // Every HD/FHD/RAW copy of a station used to be its own row; country copies must stay apart.
-it('shows one row per station with its best probed copy and a count of the other copies', () => {
+it('shows the lead and a different measured resolution, while keeping countries separate', () => {
   const copy = (id: string, name: string, height?: number) => ({ ...row(id, 'Provider A'), name, channel: { ...row(id, 'Provider A').channel, name },
     probe: height ? { ...row(id, 'Provider A').probe!, height } : undefined });
   const html = render([copy('x1', 'UK: Sky Sports F1 HD', 720), copy('x2', 'UK: SKY SPORTS F1 FHD', 1080), copy('n1', 'NO: Sky Sports F1 HD')]);
   expect(html).toContain('UK: SKY SPORTS F1 FHD');
-  expect(html).not.toContain('UK: Sky Sports F1 HD');
+  expect(html).toContain('UK: Sky Sports F1 HD');
   expect(html).toContain('NO: Sky Sports F1 HD');
-  expect(html).toMatch(/aria-expanded="false"[^>]*>\+1</);
+  expect(html).toContain('spp-row-variant');
+  expect(html).not.toContain('spp-variants');
 });
 
-// The copies of a match's channel were behind one "+N" chip, so the backups were easy to miss.
-it('opens the best copies under a match channel, with the rest behind Show all', () => {
+it('orders every visible measured copy with the other stations in quality and manual order', () => {
+  const feed = (id: string, name: string, height: number) => {
+    const base = row(id, 'Provider A');
+    return { ...base, name, channel: { ...base.channel, name }, probe: { ...base.probe!, height } };
+  };
+  const results = [
+    feed('high', 'UK: Sky Sports F1 FHD', 1080),
+    feed('low', 'UK: Sky Sports F1 SD', 480),
+    feed('other', 'UK: TNT Sports 1 HD', 720),
+    feed('dupe', 'UK: Sky Sports F1 RAW', 480),
+  ];
+  const titles = (html: string) => [...html.matchAll(/class="spp-row-main"[^>]*title="([^\n]+)/g)].map((match) => match[1]);
+  const quality = render(results);
+  expect(titles(quality)).toEqual([results[0].name, results[2].name, results[3].name]);
+  expect(quality).toMatch(/aria-expanded="false"[^>]*>\+1</);
+  useSearchPanelStore.getState().setOrder('manual');
+  useSearchPanelStore.getState().setManualOrder(manualKey('sports', 'both', 'none', 'all'), ['low', 'other', 'high']);
+  expect(titles(render(results))).toEqual([results[1].name, results[2].name, results[0].name]);
+});
+
+it('folds equivalent copies under one chip in both match and plain searches', () => {
   const copies = (n: number, extra: Partial<SearchRow>) => Array.from({ length: n }, (_, i) => {
     const base = row(`k${i}`, i % 2 ? 'Provider B' : 'Provider A');
     const name = 'UK: Sky Sports Main Event HD';
@@ -177,21 +197,57 @@ it('opens the best copies under a match channel, with the rest behind Show all',
   const match = { matchGroup: 'showing' as const, matchRank: 1 };
 
   const many = render(copies(30, match));
-  expect(count(many)).toBe(3);
-  expect(many).toContain('Show all (26 more)');
-  // The chip on the lead row counts every other copy, the three open ones included.
+  expect(count(many)).toBe(0);
+  expect(many).not.toContain('Show all (');
   expect(many).toMatch(/aria-expanded="false"[^>]*>\+29</);
-  expect(many).toMatch(/spp-row-variant[^]*Provider B[^]*1080p/);
 
   const few = render(copies(5, match));
-  expect(count(few)).toBe(4);
+  expect(count(few)).toBe(0);
   expect(few).not.toContain('Show all (');
-  expect(few).not.toContain('aria-expanded="false"');
+  expect(few).toMatch(/aria-expanded="false"[^>]*>\+4</);
+  expect(few).toContain('1080p');
 
-  // Other search results keep one row per station.
   const other = render(copies(30, {}));
   expect(count(other)).toBe(0);
   expect(other).toMatch(/aria-expanded="false"[^>]*>\+29</);
+});
+
+it('folds equivalent rows across providers even when provider grouping is active', () => {
+  useSearchPanelStore.getState().setGroup('provider');
+  const name = 'NO: V Sport 1';
+  const html = render(rows.map((item) => ({ ...item, name, channel: { ...item.channel, name } })));
+  expect(html.match(/class="spp-row-main"/g)).toHaveLength(1);
+  expect(html).toMatch(/aria-expanded="false"[^>]*>\+1</);
+  expect(html).toContain('Provider B');
+});
+
+it('folds equivalent measured copies across match groups', () => {
+  const name = 'NO: V Sport 1';
+  const html = render(rows.map((item, index) => ({
+    ...item, name, channel: { ...item.channel, name },
+    matchGroup: index ? 'might' : 'showing', matchRank: index,
+  })));
+  expect(html.match(/class="spp-row-main"/g)).toHaveLength(1);
+  expect(html).toMatch(/Showing this match[^]*aria-expanded="false"[^>]*>\+1</);
+});
+
+it('plays from the row, offers an icon to re-probe and only shows slot 2 in multiview', () => {
+  const single = render();
+  expect(single).toMatch(/class="spp-row-main" aria-label="Channel a"/);
+  expect(single).not.toContain('Play on main player');
+  expect(single).not.toContain('Send to player 2');
+  expect(single).toMatch(/class="spp-chip spp-reprobe"[^>]*><svg/);
+  expect(render(rows, {}, { layout: 'sbs' })).toMatch(/aria-label="Send to player 2">2</);
+});
+
+it('shows Live only for mixed results and displays one distinct programme line', () => {
+  const live = { ...row('a', 'Provider A'), match: 'live' as const, matchReason: 'Channel name',
+    matchedProgramTitle: 'Fulham vs Arsenal', nowProgramTitle: 'Fulham vs Arsenal' };
+  expect(render([live])).not.toContain('spp-live');
+  const mixed = render([live, rows[1]]);
+  expect(mixed.match(/spp-live/g)).toHaveLength(1);
+  expect(mixed.match(/class="spp-row-programme">Fulham vs Arsenal/g)).toHaveLength(1);
+  expect(mixed).not.toContain('Channel name');
 });
 
 it('progress counts only the queued rows, not cached ones', () => {
