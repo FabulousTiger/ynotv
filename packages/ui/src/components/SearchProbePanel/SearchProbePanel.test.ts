@@ -120,6 +120,17 @@ it('keeps probe order inside a match group once rows are probed', () => {
   expect(render([dead, alive])).toMatch(/Channel b[^]*Channel a/);
 });
 
+it('hides the grouping header and split view when there is only one group', () => {
+  for (const mode of ['provider', 'category', 'event'] as const) {
+    useSearchPanelStore.getState().setGroup(mode);
+    const html = render(rows.slice(0, 1));
+    expect(html).not.toContain('spp-group-heading');
+    expect(html).not.toContain('spp-provider-pane');
+    expect(html).toMatch(/class="spp-results">/);
+    expect(html.match(/class="spp-row-main"/g)).toHaveLength(1);
+  }
+});
+
 it('renders a header and an independent scroll region for each provider', () => {
   useSearchPanelStore.getState().setGroup('provider');
   const html = render();

@@ -171,15 +171,18 @@ export function SearchProbePanel({
       rows: manual ? <ManualRows key={key} rows={displayed} onMove={move}>{resultRows}</ManualRows> : resultRows,
     };
   }
-  const renderSections = (sections: ReturnType<typeof buildSection>[]) => (
-    group === 'provider' ? <ProviderPanes panes={sections.filter((section) => section.rowCount)} /> :
-      sections.filter((section) => section.rowCount).map((section) => (
+  // A lone group says nothing the rows do not, so it gets no heading or split view.
+  const renderSections = (sections: ReturnType<typeof buildSection>[]) => {
+    const shown = sections.filter((section) => section.rowCount);
+    const differ = group !== 'none' && shown.length > 1;
+    if (differ && group === 'provider') return <ProviderPanes panes={shown} />;
+    return shown.map((section) => (
       <section key={section.id}>
-        {(group !== 'none' || order === 'manual') && section.heading}
+        {(differ || order === 'manual') && section.heading}
         {section.rows}
       </section>
-    ))
-  );
+    ));
+  };
   const bucketSections = orderedBuckets.map(({ bucket, groups }) => ({
     bucket, sections: groups.map(({ section, key, saved, ordered }) => buildSection(section, key, saved, ordered)),
   }));
@@ -267,7 +270,8 @@ export function SearchProbePanel({
         </p>
       )}
       {matchLoading && <p className="spp-empty spp-match-loading">{t('panelMatchLoading')}</p>}
-      {!matchMode && group === 'provider' && !empty ? renderSections(bucketSections[0].sections) : (
+      {!matchMode && group === 'provider' && !empty && bucketSections[0].sections.filter((section) => section.rowCount).length > 1
+        ? renderSections(bucketSections[0].sections) : (
         <div className="spp-results">
           {empty && !matchLoading && (
             <p className="spp-empty">{!hasSearch ? t('panelHint') : rows.length ? t('rankEmpty') : t('panelNoResults')}</p>
